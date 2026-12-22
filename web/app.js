@@ -199,7 +199,7 @@ function channelsScreen() {
       const dot = el("span", { className: "color", ariaHidden: "true" }); dot.style.background = g.colors[0] ?? "transparent";
       return el("section", { className: "card" },
         el("div", { className: "row group-top" }, el("div", {}, el("h2", {}, dot, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: `Add channel to ${g.name}`, onclick: () => channelDialog(g) }, "Add channel"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, "Edit"))),
-        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.tone || c.visual ? " · own style" : ""}`)), el("div", { className: "options" }, el("a", { className: "button", href: `#accounts/${encodeURIComponent(c.id)}`, ariaLabel: `Publishing for ${c.name}` }, "Publishing"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit")))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
+        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.tone || c.visual ? " · own style" : ""}`)), el("div", { className: "options" }, el("a", { className: "button", href: `#kit/${encodeURIComponent(c.id)}`, ariaLabel: `Launch kit for ${c.name}` }, "Launch kit"), el("a", { className: "button", href: `#accounts/${encodeURIComponent(c.id)}`, ariaLabel: `Publishing for ${c.name}` }, "Publishing"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit")))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
     }) : [el("div", { className: "card body" }, el("p", {}, "Create the first group, such as Cooking or Technology, and put your channels in it."))]),
     ...(outside.length ? [el("details", {}, el("summary", {}, `Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.hint)), el("button", { type: "button", ariaLabel: `Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, "Restore")))))] : []),
   );
@@ -217,7 +217,20 @@ function openDialog(title, fields, saveForm, archive) {
     el("div", { className: "footer" }, archive ? el("div", {}, el("button", { type: "button", className: "quiet", onclick: () => { dialog.close(); archive(); } }, "Archive")) : el("div"), el("div", { className: "options" }, el("button", { type: "button", onclick: closeDialog }, "Cancel"), button))));
   dialog.oncancel = (e) => { e.preventDefault(); closeDialog(); };
   dialog.showModal();
-  dialog.querySelector("input[type=text]").focus();
+  dialog.querySelector("input[type=text], textarea").focus();
+}
+
+/** Fills in the form from an idea. Nothing is saved until the person reviews it. */
+function assistant(placeholder, name, group, fill) {
+  const idea = el("textarea", { rows: 2, maxLength: 1000, placeholder }), error = el("p", { className: "error", role: "alert" }), status = el("p", { className: "hint", role: "status" });
+  const go = el("button", { type: "button", onclick: () => busy(go, error, async () => {
+    if (idea.value.trim().length < 5) refuse(idea, "Describe your idea in a few words.");
+    if (name.value.trim() && !confirm("Replace what is already filled in?")) return;
+    status.textContent = "Thinking. This can take a minute.";
+    try { fill(await api("suggest", { idea: idea.value, group })); status.textContent = "Filled in below. Review it, change what you want and save."; }
+    catch (e) { status.textContent = ""; throw e; }
+  }) }, "Fill in with AI");
+  return el("div", { className: "assistant" }, field("Your idea", idea, "Optional. The AI suggests everything below, and you can change it."), el("div", {}, go), status, error);
 }
 
 function groupDialog(g, archiveItem) {
@@ -229,6 +242,10 @@ function groupDialog(g, archiveItem) {
   const colors = (g?.colors.length ? g.colors : ["#FFC93C", "#5A46C8", "#FF6B57", "#16A394", "#1B1B3A"]).map((c, i) => el("input", { type: "color", value: c.toLowerCase(), ariaLabel: `Color ${i + 1}` }));
   const approve = checkboxes("Always require my approval for", GATES, g?.alwaysApprove ?? []);
   openDialog(g ? `Edit ${g.name}` : "New group", [
+    !g && assistant("Quick recipes for people who live alone", name, "", (s) => {
+      name.value = s.name; tone.value = s.tone; visual.value = s.visual; rules.value = s.rules.join("\n"); channels.value = s.channels.join("\n");
+      colors.forEach((c, i) => { c.value = s.colors[i].toLowerCase(); }); approve.boxes.forEach((b) => { b.checked = s.alwaysApprove.includes(b.value); });
+    }),
     field("Group name", name), !g && field("Channels in this group", channels, "One per line. They start in Portuguese and on YouTube; you can change that later."),
     field("Tone", tone), field("Visual", visual), el("fieldset", {}, el("legend", {}, "Colors"), el("div", { className: "colors" }, colors)), field("Rules", rules, "One per line. The AI follows them all."), approve,
   ], async () => {
@@ -246,9 +263,11 @@ function channelDialog(g, c, archiveItem) {
   const group = el("select", {}, activeOnes().map((x) => el("option", { value: x.id, selected: x.id === g.id }, x.name)));
   const languages = choice("Usual languages", languageItems(), c?.languages ?? ["pt-BR"], { multiple: true }), networks = choice("Usual platforms", platformItems(), c?.platforms ?? ["youtube"], { multiple: true });
   const tone = el("input", { type: "text", maxLength: 300, value: c?.tone ?? "", placeholder: g.tone }), visual = el("textarea", { rows: 3, maxLength: 600, value: c?.visual ?? "", placeholder: g.visual }), rules = el("textarea", { rows: 3, value: c?.rules.join("\n") ?? "" });
+  const style = el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length)) }, el("summary", {}, "Own style ", el("span", { className: "hint" }, "empty follows the group")), el("div", { className: "body" }, field("Tone", tone), field("Visual", visual), field("Extra rules", rules, "One per line. Added to the group's rules.")));
   openDialog(c ? `Edit ${c.name}` : `New channel in ${g.name}`, [
+    !c && assistant("Only desserts, in under a minute", name, g.id, (s) => { name.value = s.name; tone.value = s.tone; visual.value = s.visual; rules.value = s.rules.join("\n"); style.open = Boolean(s.tone || s.visual || s.rules.length); }),
     field("Channel name", name), c && field("Group", group), languages, networks,
-    el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length)) }, el("summary", {}, "Own style ", el("span", { className: "hint" }, "empty follows the group")), el("div", { className: "body" }, field("Tone", tone), field("Visual", visual), field("Extra rules", rules, "One per line. Added to the group's rules."))),
+    style,
   ], async () => {
     if (!name.value.trim()) refuse(name, "Fill in the channel name.");
     // The language that was already the original stays first.
@@ -283,6 +302,54 @@ async function accountsScreen(id) {
     ...(c.problem ? [el("p", { className: "error card body", role: "alert" }, c.problem)] : []),
     ...c.platforms.map((p) => { const name = options.platforms[p.platform].name; return el("section", { className: "card" }, el("h2", { className: "part" }, name), p.missing && el("p", { className: "account" }, `Needs setup: ${p.missing}. The steps are in the README, under "Publish on ${name}".`), p.accounts.map((a) => row(p, name, a))); }),
     el("section", { className: "card body" }, el("h2", {}, listOf(byHand)), el("p", {}, "Upload these by hand. Each finished video has the file, captions and texts ready to download.")));
+}
+
+// ---------- Launch kit ----------
+const copyButton = (text, what, caption = "Copy") => el("button", { type: "button", ariaLabel: `${caption} ${what}`, onclick: async () => { try { await navigator.clipboard.writeText(text); notify(`Copied: ${what}.`); } catch { notify("Couldn't copy. Select the text and copy it."); } } }, caption);
+const drawing = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+/** Turns the drawing into a PNG here in the browser, where an SVG image can't run code or open addresses. */
+async function savePng(svg, name) {
+  const img = new Image(); img.src = drawing(svg); await img.decode();
+  const canvas = el("canvas", { width: img.naturalWidth, height: img.naturalHeight }); canvas.getContext("2d").drawImage(img, 0, 0);
+  const url = URL.createObjectURL(await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("Couldn't create the image."))), "image/png")));
+  el("a", { href: url, download: name }).click(); setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+async function kitScreen(id, language = "") {
+  const v0 = visit, route = `kits/${encodeURIComponent(id)}`, d = await api(`${route}?language=${encodeURIComponent(language)}`);
+  if (v0 !== visit) return;
+  const k = d.kit, error = el("p", { className: "error", role: "alert" }), status = el("p", { className: "hint", role: "status" });
+  const go = el("button", { type: "button", className: k ? "" : "primary", onclick: () => { if (!k || confirm("Create a new kit? The texts and images on this page will be replaced.")) make(); } }, k ? "Create another version" : "Create the kit");
+  const make = () => busy(go, error, async () => {
+    status.textContent = "Writing the texts and drawing the images. This can take a few minutes, and you can leave this page.";
+    try { await api(route, { language: d.language }); } catch (e) { status.textContent = ""; throw e; }
+    if (v0 !== visit) return;
+    await kitScreen(id, d.language); notify("The kit is ready."); screen.focus();
+  });
+  const pick = d.languages.length > 1 && choice("Language", d.languages.map((l) => ({ value: l, name: languageName(l) })), [d.language], { changed: ([l]) => { location.hash = `kit/${encodeURIComponent(id)}/${l}`; } });
+  const top = el("div", {}, el("a", { className: "back", href: "#channels" }, "Back to channels"), el("h1", {}, `Launch kit: ${d.name}`), el("p", { className: "hint" }, "You open the accounts. What to paste and upload is here."));
+  const maker = el("section", { className: "card body" }, !k && el("p", {}, "Get names, handles, profile texts, a picture, a cover and ideas for the first videos, for YouTube, TikTok and Instagram."), pick, el("div", {}, go), status, error);
+  const list = (items, what, at = "") => el("ul", { className: "copies" }, items.map((x) => el("li", {}, el("span", {}, at + x), copyButton(x, what))));
+  const image = (svg, alt, cssClass, name, help) => { const problem = el("p", { className: "error", role: "alert" }), b = el("button", { type: "button", onclick: () => busy(b, problem, () => savePng(svg, name)) }, `Download ${alt.toLowerCase()}`); return el("div", { className: "fields" }, el("h3", {}, alt), el("img", { className: cssClass, src: drawing(svg), alt: `${alt} for ${d.name}` }), el("p", { className: "hint" }, help), el("div", {}, b), problem); };
+  const platform = ([p, o]) => {
+    const name = options.platforms[p].name, problem = el("p", { className: "error", role: "alert" });
+    const step = (s) => { const c = el("input", { type: "checkbox", checked: k.done.includes(`${p}/${s.id}`), onchange: async () => { problem.textContent = ""; try { await api(`${route}/step`, { language: d.language, platform: p, step: s.id, done: c.checked }); } catch (e) { c.checked = !c.checked; problem.textContent = e.message; } } }); return el("li", {}, el("label", { className: "check" }, c, s.text), s.url && el("a", { href: s.url, target: "_blank", rel: "noreferrer", ariaLabel: `Open ${name} to create the account` }, `Open ${name}`)); };
+    return el("section", { className: "card body" }, el("h2", {}, name), el("ul", { className: "steps-list" }, o.steps.map(step)), problem,
+      el("div", { className: "fields" }, el("h3", {}, p === "youtube" ? "Description" : "Bio"), el("p", { className: "quote" }, k.bios[p]), el("div", {}, copyButton(k.bios[p], `${name} text`, "Copy text"))),
+      p === "youtube" ? el("p", {}, "Channel created? ", el("a", { href: `#accounts/${encodeURIComponent(id)}` }, "Connect it to publish from here"), ".") : el("p", { className: "hint" }, "Videos are uploaded by hand here. Each finished video has its files ready to download."));
+  };
+  const start = (topic) => {
+    const draft = saved();
+    if (draft.topic?.trim() && draft.topic !== topic && !confirm("Replace the topic you were writing in New video?")) return;
+    const { languages, platforms, ...rest } = draft;
+    localStorage.setItem(DRAFT, JSON.stringify({ ...rest, topic, channel: id })); location.hash = "new";
+  };
+  screen.replaceChildren(top, ...(k ? [
+    el("section", { className: "card body" }, el("h2", {}, "Name and handle"), el("div", { className: "two" }, el("div", {}, el("h3", {}, "Names"), list(k.names, "name")), el("div", {}, el("h3", {}, "Handles"), list(k.handles, "handle", "@"))), el("p", { className: "hint" }, "The platform tells you if a handle is taken when you open the account. Pick one that is free on all three.")),
+    el("section", { className: "card body" }, el("h2", {}, "Images"), el("div", { className: "two" }, image(k.photo, "Picture", "photo", `${id}-picture.png`, "For the three platforms. They crop it to a circle."), image(k.cover, "Cover", "cover", `${id}-cover.png`, "Only for YouTube. Phones show just the middle."))),
+    ...Object.entries(d.opening).map(platform),
+    el("section", { className: "card body" }, el("h2", {}, "First videos"), el("ul", { className: "copies" }, k.ideas.map((x) => el("li", {}, el("span", {}, x), el("button", { type: "button", ariaLabel: `Create this video: ${x}`, onclick: () => start(x) }, "Create"))))),
+  ] : []), maker);
+  if (d.working) make();
 }
 
 // ---------- Videos ----------
@@ -428,15 +495,15 @@ async function videoScreen(id) {
 
 // ---------- Navigation ----------
 async function open(moveFocus = true) {
-  const [which, id] = (/^#(channels|videos|video\/(.+)|accounts\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels" }[which] ?? which, v = ++visit;
+  const [which, id, extra] = (/^#(channels|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
   document.querySelectorAll("nav a").forEach((a) => (a.hash === `#${menu}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  document.title = `${{ channels: "Channels", videos: "Videos", video: "Video", accounts: "Publishing", new: "New video" }[which]} · Video Factory`;
+  document.title = `${{ channels: "Channels", videos: "Videos", video: "Video", accounts: "Publishing", kit: "Launch kit", new: "New video" }[which]} · Video Factory`;
   if (dialog.open) dialog.close();
   notice.replaceChildren();
   try {
     await reload();
     if (v !== visit) return;
-    if (which === "video") await videoScreen(decodeURIComponent(id)); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else await { channels: channelsScreen, videos: videosScreen, new: newVideo }[which]();
+    if (which === "video") await videoScreen(decodeURIComponent(id)); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else await { channels: channelsScreen, videos: videosScreen, new: newVideo }[which]();
     if (!menu.startsWith("video")) api("videos").then(updateCount, () => {});
   }
   catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, "Try again"))); }

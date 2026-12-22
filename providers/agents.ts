@@ -10,7 +10,7 @@ import type { TextRequest, Text } from "./types.ts";
 /** The agents don't need the other providers' keys. */
 function environment() {
   const env = { ...process.env };
-  for (const k of ["OPENROUTER_API_KEY", "PEXELS_API_KEY", "CLAUDECODE"]) delete env[k];
+  for (const k of ["OPENROUTER_API_KEY", "PEXELS_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "CLAUDECODE"]) delete env[k];
   return env;
 }
 /** Empty working folder: the agent can't see the project or the person's files. */

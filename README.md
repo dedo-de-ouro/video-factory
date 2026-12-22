@@ -43,6 +43,10 @@ A **group** is a category, such as Cooking. It holds the tone, visual style, col
 
 The six groups included are examples from `templates/`, copied only on first use. Change them, archive them or create others. Your groups and channels are stored in `data/`, outside Git.
 
+Not sure where to start? In **New group** or **Add channel**, write your idea and choose **Fill in with AI**. It suggests the name, tone, visual style, colors and rules with Claude Code or Codex. Nothing is saved until you review it.
+
+This registers the channel in the factory. To open it on YouTube, TikTok and Instagram, choose **Launch kit** on the channel. You get names, handles, profile texts within each platform's limit, a picture, a cover, a checklist and ideas for the first videos. You open the accounts yourself, because no platform lets a program do it.
+
 To add a group from the terminal, copy a file from `templates/`, change the names and run:
 
 ```
@@ -125,6 +129,8 @@ A group can always require your approval. In the examples, Kids and Religion req
 | Endpoint | Action |
 |---|---|
 | `GET /api/options` | Groups with channels, languages, platforms and providers |
+| `GET /api/kits/:channel?language=` | Launch kit. `POST` creates it, and `/step` marks a step |
+| `POST /api/suggest` | Suggest a group from an `idea`, or a channel when you also send `group`. Saves nothing |
 | `POST /api/groups`, `POST /api/channels` | Add a group or channel. With `/:id`, change it; with `/:id/archive`, archive or restore it |
 | `POST /api/videos` | Create and start. The body is the request |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
@@ -152,7 +158,7 @@ providers/    one file per AI service
 composition/  builds and renders the video with HyperFrames
 platforms/    rules for each platform
 learning/     scores and lessons
-skills/       AI instructions for script, scene, translation and review
+skills/       AI instructions for script, scene, translation, review, channel and launch
 templates/    example groups
 web/          the app screens
 api/          local API

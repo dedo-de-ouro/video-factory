@@ -9,6 +9,8 @@ import { archive, createChannel, createGroup, listGroups, updateChannel, updateG
 import { ROOT, languages, videoFolder } from "../core/config.ts";
 import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo, publish } from "../core/factory.ts";
 import { accountSettings, disconnect, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
+import { getKit, makeKit, markStep } from "../core/kit.ts";
+import { suggest } from "../core/suggest.ts";
 import { UsageError } from "../core/types.ts";
 import { platforms } from "../platforms/index.ts";
 import { providers } from "../providers/index.ts";
@@ -55,6 +57,7 @@ export function createApi() {
       const text = (k: string) => (body[k] === undefined || body[k] === null ? "" : String(body[k]));
       switch (route) {
         case "GET /api/options": return respond(200, options());
+        case "POST /api/suggest": return respond(200, await suggest(text("idea"), text("group")));
         case "POST /api/groups": return respond(201, { id: createGroup(body) });
         case "POST /api/groups/:id": updateGroup(id, body); return respond(200, { id });
         case "POST /api/channels": return respond(201, { id: createChannel(body) });
@@ -62,6 +65,9 @@ export function createApi() {
         case "POST /api/groups/:id/archive": case "POST /api/channels/:id/archive":
           if (typeof body.archived !== "boolean") throw new UsageError("Set archived to true or false.");
           archive(parts[1] as "groups" | "channels", id, body.archived); return respond(200, { id });
+        case "GET /api/kits/:id": return respond(200, getKit(id, query.get("language") ?? ""));
+        case "POST /api/kits/:id": await makeKit(id, text("language")); return respond(200, getKit(id, text("language")));
+        case "POST /api/kits/:id/step": markStep(id, text("language"), text("platform"), text("step"), body.done === true); return respond(200, { id });
         case "GET /api/accounts/:id": { const problem = problems.get(id) ?? null; problems.delete(id); return respond(200, { ...listAccounts(id), problem }); }
         case "POST /api/accounts/:id/connect": return respond(200, { url: startConnection(id, text("platform"), text("language"), `http://127.0.0.1:${(server.address() as AddressInfo).port}`) });
         case "POST /api/accounts/:id/disconnect": disconnect(id, text("platform"), text("language")); return respond(200, { id });

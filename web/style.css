@@ -126,3 +126,13 @@ figcaption { margin-top: .375rem; font-size: .875rem; color: var(--muted); }
 .post { margin: .5rem 0; display: grid; gap: .5rem; justify-items: start; }
 p.post { display: block; }
 .post > details { width: 100%; }
+.assistant { display: grid; gap: .75rem; padding: 1rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.assistant > :empty { display: none; }
+.copies, .steps-list { list-style: none; margin: 0; padding: 0; }
+.copies li, .steps-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; padding: .25rem 0; }
+.copies li + li { border-top: 1px solid var(--line); }
+.copies span { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }
+.photo { width: 160px; height: 160px; border-radius: 50%; }
+.cover { width: 100%; height: auto; border-radius: 8px; }
+.quote { white-space: pre-line; overflow-wrap: anywhere; padding-left: .875rem; border-left: 3px solid var(--line); }
+.body > .error:empty, .fields > .error:empty, .body > .hint:empty { display: none; }

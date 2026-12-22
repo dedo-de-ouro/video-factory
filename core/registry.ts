@@ -53,17 +53,17 @@ function reader(e: Input, allowed: string[]) {
   };
 }
 const rule = (x: string) => x.length <= 300;
-function getGroup(e: Input): Omit<Group, "id" | "archived"> {
+export function getGroup(e: Input): Omit<Group, "id" | "archived"> {
   const l = reader(e, ["name", "tone", "visual", "colors", "rules", "alwaysApprove"]);
   const g = { name: l.text("name", "the group name", 60, true), tone: l.text("tone", "the tone", 300, true), visual: l.text("visual", "the visual style", 600, true), colors: l.list("colors", "Colors", 6, (x) => /^#[0-9a-f]{6}$/i.test(x)), rules: l.list("rules", "Rules", 20, rule), alwaysApprove: l.list("alwaysApprove", "Approvals", 3, (x) => GATES.includes(x as Gate)) as Gate[] };
   l.end(); return g;
 }
-function readChannelData(e: Input): Omit<Channel, "id" | "archived" | "group"> {
+export function readChannelData(e: Input): Omit<Channel, "id" | "archived" | "group"> {
   const l = reader(e, ["name", "languages", "platforms", "tone", "visual", "rules"]);
   const c = { name: l.text("name", "the channel name", 60, true), languages: l.list("languages", "Languages", 20, (x) => Object.hasOwn(languages(), x), 1), platforms: l.list("platforms", "Platforms", 20, (x) => Object.hasOwn(platforms, x), 1), tone: l.text("tone", "the tone", 300), visual: l.text("visual", "the visual style", 600), rules: l.list("rules", "Rules", 20, rule) };
   l.end(); return c;
 }
-function assertUniqueName(table: "groups" | "channels", name: string, id = "") {
+export function assertUniqueName(table: "groups" | "channels", name: string, id = "") {
   const same = all<Row>(`SELECT id, data FROM ${table}`).find((x) => x.id !== id && (JSON.parse(x.data) as { name: string }).name.toLowerCase() === name.toLowerCase());
   if (same) throw new UsageError(`There is already ${table === "groups" ? "a group" : "a channel"} called "${name}". Check the archived ones too.`);
 }

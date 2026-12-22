@@ -41,6 +41,16 @@ export async function askChecked<T>(o: AIRequest, read: (text: string) => T): Pr
     try { return read(reply); } catch (e2) { throw new Error(`The AI didn't give a valid reply: ${(e2 as Error).message}`); }
   }
 }
+/** For help outside a video, where there is no spending limit: only uses AIs with no charge per use. Gives the AI one chance to fix a wrong reply. */
+export async function askPlan<T>(system: string, message: string, read: (text: string) => T): Promise<T> {
+  const target = [providers.text["claude-code"], providers.text.codex].find((p) => !p.ready() && !p.isPaid());
+  if (!target) throw new UsageError("This needs Claude Code or Codex installed and signed in to a plan, without a paid API key.");
+  const first = (await target.generate({ system, message })).text;
+  try { return read(first); } catch (e) {
+    const second = (await target.generate({ system, message: `${message}\n\n---\nYour previous reply was:\n${first.slice(0, 130_000)}\n\nIt was rejected:\n${(e as Error).message}\n\nReply again, complete and corrected.` })).text;
+    try { return read(second); } catch (e2) { throw new UsageError(`The AI didn't give a valid reply. Try again. ${(e2 as Error).message}`); }
+  }
+}
 export function extractJson(text: string): unknown {
   const i = text.indexOf("{"), f = text.lastIndexOf("}");
   if (i < 0 || f < i) throw new Error("The reply has no JSON object.");
