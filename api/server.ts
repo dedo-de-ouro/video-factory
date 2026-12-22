@@ -1,12 +1,14 @@
 // Local API. It only answers this computer; don't expose it to the internet without a login in front.
 import fs from "node:fs";
 import http from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
 import { giveScore, result } from "../learning/score.ts";
 import { archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
 import { ROOT, languages, videoFolder } from "../core/config.ts";
-import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo } from "../core/factory.ts";
+import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo, publish } from "../core/factory.ts";
+import { accountSettings, disconnect, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
 import { UsageError } from "../core/types.ts";
 import { platforms } from "../platforms/index.ts";
 import { providers } from "../providers/index.ts";
@@ -21,6 +23,8 @@ export function createApi() {
   let queue = Promise.resolve(); const waitingOnes = new Set<string>(), progress = new Map<string, string>();
   const enqueue = (id: string) => { if (waitingOnes.has(id)) return; waitingOnes.add(id); queue = queue.then(() => { waitingOnes.delete(id); return advance(id, (m) => progress.set(id, m)).finally(() => progress.delete(id)); }).catch((e) => console.error(`${id}: ${(e as Error).message}`)); };
 
+  // What went wrong on the way back from a platform, shown once on the channel's page.
+  const problems = new Map<string, string>();
   const server = http.createServer(async (req, res) => {
     const respond = (code: number, body: unknown) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
     try {
@@ -28,6 +32,13 @@ export function createApi() {
       const host = (req.headers.host ?? "").replace(/:\d+$/, ""), origin = req.headers.origin;
       if (!["127.0.0.1", "localhost"].includes(host) || (origin && origin !== `http://${req.headers.host}`)) return respond(403, { error: "Access denied" });
       const parts = new URL(req.url ?? "/", "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent), route = `${req.method} /${parts.map((p, i) => (i === 2 ? ":id" : p)).join("/")}`, id = parts[2];
+      const query = new URL(req.url ?? "/", "http://x").searchParams;
+      if (route === "GET /" && query.has("state")) {
+        const { channel, problem } = await finishConnection(query.get("state")!, query.get("code"));
+        if (channel && problem) problems.set(channel, problem);
+        res.writeHead(303, { Location: channel ? `/#accounts/${encodeURIComponent(channel)}` : "/#channels", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+        return void res.end();
+      }
       const page = req.method === "GET" && parts.length < 2 && Object.hasOwn(PAGE, parts[0] ?? "") ? PAGE[parts[0] ?? ""] : null;
       if (page) {
         res.writeHead(200, { "Content-Type": `${page[1]}; charset=utf-8`, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" });
@@ -51,6 +62,10 @@ export function createApi() {
         case "POST /api/groups/:id/archive": case "POST /api/channels/:id/archive":
           if (typeof body.archived !== "boolean") throw new UsageError("Set archived to true or false.");
           archive(parts[1] as "groups" | "channels", id, body.archived); return respond(200, { id });
+        case "GET /api/accounts/:id": { const problem = problems.get(id) ?? null; problems.delete(id); return respond(200, { ...listAccounts(id), problem }); }
+        case "POST /api/accounts/:id/connect": return respond(200, { url: startConnection(id, text("platform"), text("language"), `http://127.0.0.1:${(server.address() as AddressInfo).port}`) });
+        case "POST /api/accounts/:id/disconnect": disconnect(id, text("platform"), text("language")); return respond(200, { id });
+        case "POST /api/accounts/:id": accountSettings(id, text("platform"), text("language"), body.kids, body.auto ?? null); return respond(200, { id });
         case "POST /api/forecast": return respond(200, { usd: await estimateVideo(text("video"), Number(body.duration), Number(body.formats)) });
         case "GET /api/videos": return respond(200, listVideos().map((v) => ({ ...v, queued: waitingOnes.has(v.id) })));
         case "POST /api/videos": { const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
@@ -58,6 +73,10 @@ export function createApi() {
         case "POST /api/videos/:id/resume": readRequest(id); enqueue(id); return respond(202, { id });
         case "POST /api/videos/:id/approve": { const step = approve(id, text("step")); enqueue(id); return respond(202, { id, step }); }
         case "POST /api/videos/:id/redo": redo(id, text("step"), text("correction"), text("scene") || null); enqueue(id); return respond(202, { id });
+        case "POST /api/videos/:id/publish": {
+          publish(id, text("platform"), text("language"), { visibility: text("visibility"), ai: typeof body.ai === "boolean" ? body.ai : undefined, again: body.again === true }, (m) => progress.set(id, m)).catch((e) => console.error(`${id}: ${(e as Error).message}`)).finally(() => progress.delete(id));
+          return respond(202, { id });
+        }
         case "POST /api/videos/:id/limit": limit(id, Number(body.usd)); return respond(200, { id });
         case "POST /api/videos/:id/score": giveScore(id, Number(body.score), text("comment")); return respond(201, { id });
         case "POST /api/videos/:id/result": return respond(201, result(id, text("platform"), text("language"), text("period"), (body.metrics ?? {}) as object));

@@ -7,6 +7,7 @@ import { getChannel } from "./registry.ts";
 import { videoFolder } from "./config.ts";
 import { findStep, estimateMedia, steps } from "./steps.ts";
 import { spent } from "./ai.ts";
+import { listPosts, preparePost, publishAutomatically, settlePosts, type PublishOptions } from "./publish.ts";
 import { prepareRequest } from "./request.ts";
 import { providers, separate } from "../providers/index.ts";
 import { canSkipPerson } from "../learning/score.ts";
@@ -35,7 +36,7 @@ export async function getVideo(id: string) {
   const request = readRequest(id), list = status(id), current = list.find((e) => e.state !== "done");
   let forecast: Awaited<ReturnType<typeof estimateMedia>> | null = null;
   if (list[0].state !== "pending" && list.find((e) => e.step === "scenes")!.state !== "done") try { forecast = await estimateMedia(id, request); } catch { /* no script yet, or no internet */ }
-  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), forecast, scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
+  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), forecast, posts: listPosts(id, request, inProgress(id)), scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
 }
 /** Starting price of AI video scenes, with 8 s clips. Null when the model doesn't say. */
 export async function estimateVideo(name: string, duration: number, formats: number) {
@@ -65,6 +66,7 @@ function assertFree(id: string) { if (inProgress(id)) throw new UsageError("Wait
 /** Moves forward until it finishes, needs a person or fails. It can be called again at any time. */
 export async function advance(id: string, notify: (m: string) => void = () => {}): Promise<void> {
   readRequest(id); claim(id);
+  let finished = false;
   try {
     for (const e of steps) {
       const s = status(id).find((x) => x.step === e.name)!.state;
@@ -78,9 +80,18 @@ export async function advance(id: string, notify: (m: string) => void = () => {}
         mark(id, e.name, wait ? "waiting" : "done", detail);
         notify(`${e.name}: ${detail}`);
         if (wait) return;
+        finished = e === steps.at(-1);
       } catch (error) { mark(id, e.name, "error", (error as Error).message); throw error; }
     }
+    if (finished) await publishAutomatically(id, readRequest(id), notify);
   } finally { release(id); }
+}
+/** Publishes one version of a finished video. What is wrong shows up right away; the upload goes on in the promise. */
+export function publish(id: string, platform: string, language: string, o: PublishOptions, notify: (m: string) => void = () => {}): Promise<void> {
+  const p = readRequest(id); assertFree(id);
+  if (status(id).some((e) => e.state !== "done")) throw new UsageError("Finish and approve the video before publishing it.");
+  claim(id);
+  try { return preparePost(id, p, platform, language, o)(notify).finally(() => release(id)); } catch (e) { release(id); throw e; }
 }
 /** Whoever approves on the screen says which step they saw; if it changed in the meantime, nothing is approved. */
 export function approve(id: string, seen = "") {
@@ -100,6 +111,7 @@ export function redo(id: string, step: string, text = "", scene: string | null =
   if (list[i].state === "pending") throw new UsageError(`The step ${step} hasn't been done yet.`);
   run("INSERT INTO corrections (video, step, scene, text, timestamp) VALUES (?,?,?,?,?)", id, step, scene, text.trim(), now());
   for (const e of steps.slice(i)) mark(id, e.name, "pending");
+  settlePosts(id);
 }
 export function limit(id: string, usd: number) {
   const p = readRequest(id); assertFree(id);

@@ -1,0 +1,121 @@
+// Publishing against a simulated YouTube: nothing leaves this computer.
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { after, before, beforeEach, test } from "node:test";
+const data = fs.mkdtempSync(path.join(os.tmpdir(), "factory-publish-"));
+Object.assign(process.env, { FACTORY_DATA: data, YOUTUBE_CLIENT_ID: "id-test", YOUTUBE_CLIENT_SECRET: "secret-test" });
+const SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl", MB = 1024 * 1024;
+
+interface Sent { route: string; auth: string; body: Record<string, any> }
+const yt = { sent: [] as Sent[], bytes: 0, total: 0, videos: 0, challenge: "", scope: SCOPE, grants: [] as string[], fail: [] as number[], captions: 200, kept: "", revoked: false };
+const fake = http.createServer(async (req, res) => {
+  const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
+  const body = Buffer.concat(chunks), url = new URL(req.url!, "http://x"), json = (code: number, j: unknown, h = {}) => { res.writeHead(code, { "Content-Type": "application/json", ...h }); res.end(JSON.stringify(j)); };
+  if (url.pathname === "/token") {
+    const f = new URLSearchParams(body.toString()); yt.grants.push(f.get("grant_type")!);
+    if (yt.revoked) return json(400, { error: "invalid_grant" });
+    if (f.get("code") && crypto.createHash("sha256").update(f.get("code_verifier")!).digest("base64url") !== yt.challenge) return json(400, { error: "invalid_request" });
+    return json(200, { access_token: `access-${yt.grants.length}`, expires_in: 3600, scope: yt.scope, ...(f.get("code") ? { refresh_token: "refresh-secret" } : {}) });
+  }
+  if (url.pathname === "/youtube/v3/channels") return json(200, { items: [{ snippet: { title: "My Channel" } }] });
+  if (req.method === "POST") {
+    const kind = url.pathname.split("/").at(-1)!; yt.sent.push({ route: kind, auth: req.headers.authorization!, body: JSON.parse(body.toString()) });
+    if (kind === "captions" && yt.captions !== 200) return json(yt.captions, { error: { message: "no" } });
+    yt.total = Number(req.headers["x-upload-content-length"]); if (kind === "videos") yt.bytes = 0;
+    return json(200, {}, { Location: `http://127.0.0.1:${(fake.address() as AddressInfo).port}/session/${kind}` });
+  }
+  if (url.pathname === "/session/captions") return json(200, { id: "c" });
+  const range = /^bytes (\d+)-(\d+)\//.exec(req.headers["content-range"]!), code = range && yt.fail.shift();
+  if (code) { if (code === 503) yt.bytes += MB; return json(code, {}); }
+  if (range) { assert.equal(Number(range[1]), yt.bytes, "continues exactly where it stopped"); yt.bytes += body.length; }
+  if (yt.bytes === yt.total) { if (range) yt.videos++; return json(200, { id: "abc", status: { privacyStatus: yt.kept || yt.sent.findLast((s) => s.route === "videos")!.body.status.privacyStatus } }); }
+  res.writeHead(308, yt.bytes ? { Range: `bytes=0-${yt.bytes - 1}` } : {}); res.end();
+});
+
+const f = await import("../../core/factory.ts"), { run, all, closeDatabase } = await import("../../core/database.ts"), { videoFolder } = await import("../../core/config.ts"), { listAccounts, accountSettings, startConnection, finishConnection, publishAutomatically } = await import("../../core/publish.ts"), { fitTags } = await import("../../platforms/youtube.ts"), { createApi } = await import("../../api/server.ts");
+const api = createApi(); let base = "";
+before(async () => { await new Promise<void>((ok) => fake.listen(0, "127.0.0.1", ok)); process.env.YOUTUBE_API_ORIGIN = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`; await new Promise<void>((ok) => api.listen(0, "127.0.0.1", ok)); base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`; });
+after(() => { fake.close(); api.close(); closeDatabase(); fs.rmSync(data, { recursive: true, force: true }); });
+beforeEach(() => { run("DELETE FROM accounts"); Object.assign(yt, { sent: [], bytes: 0, videos: 0, scope: SCOPE, grants: [], fail: [], captions: 200, kept: "", revoked: false }); });
+
+function finished(origin = "code") {
+  const id = f.create({ channel: "curiosities", topic: "Topic test", languages: ["en-US"], platforms: ["youtube", "tiktok"] }), d = path.join(videoFolder(id), "publish/youtube/en-US");
+  run("UPDATE steps SET state='done' WHERE video=?", id); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(videoFolder(id), "script.en-US.json"), JSON.stringify({ tags: ["ice", "ice", "a<b"], scenes: [{ origin }] }));
+  fs.writeFileSync(path.join(d, "video.mp4"), Buffer.alloc(17 * MB, 7)); fs.writeFileSync(path.join(d, "captions.srt"), "1"); fs.writeFileSync(path.join(d, "title.txt"), "Why <ice> floats"); fs.writeFileSync(path.join(d, "description.txt"), "Text");
+  return id;
+}
+async function connect(kids: boolean | null = false, auto: string | null = null) {
+  const url = new URL(startConnection("curiosities", "youtube", "en-US", base)); yt.challenge = url.searchParams.get("code_challenge")!;
+  const r = await finishConnection(url.searchParams.get("state")!, "code"); if (kids !== null) accountSettings("curiosities", "youtube", "en-US", kids, auto); return r;
+}
+const post = async (id: string) => (await f.getVideo(id)).posts[0];
+
+test("connection: works once, checks the state and never shows the tokens", async () => {
+  const r = await fetch(`${base}/api/accounts/curiosities/connect`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"platform":"youtube","language":"en-US"}' }), url = new URL((await r.json() as { url: string }).url);
+  yt.challenge = url.searchParams.get("code_challenge")!; assert.equal(url.searchParams.get("redirect_uri"), base);
+  const back = `${base}/?state=${url.searchParams.get("state")}&code=x`;
+  assert.equal((await fetch(`${base}/?state=invented&code=x`, { redirect: "manual" })).headers.get("location"), "/#channels");
+  assert.equal((await fetch(back, { redirect: "manual" })).headers.get("location"), "/#accounts/curiosities");
+  assert.equal((await fetch(back, { redirect: "manual" })).headers.get("location"), "/#channels");
+  const text = await (await fetch(`${base}/api/accounts/curiosities`)).text();
+  assert.match(text, /My Channel/); assert.doesNotMatch(text + await (await fetch(`${base}/api/options`)).text(), /access-|refresh-secret|secret-test/);
+});
+test("connection: without the YouTube permission nothing is saved", async () => {
+  yt.scope = "openid"; assert.match((await connect(null)).problem!, /wasn't allowed/);
+  assert.equal(listAccounts("curiosities").platforms[0].accounts.find((a) => a.language === "en-US")?.name ?? null, null);
+});
+test("publishing: requires approval, an account, the audience and who can watch", async () => {
+  const id = finished();
+  assert.throws(() => f.publish(id, "youtube", "en-US", { visibility: "private" }), /Connect the YouTube account/);
+  await connect(null); assert.throws(() => f.publish(id, "youtube", "en-US", { visibility: "private" }), /made for kids/);
+  accountSettings("curiosities", "youtube", "en-US", false, null);
+  assert.throws(() => f.publish(id, "youtube", "en-US", {}), /who can watch/); assert.throws(() => f.publish(id, "tiktok", "en-US", { visibility: "private" }), /can't publish to TikTok/);
+  run("UPDATE steps SET state='waiting' WHERE video=? AND step='score'", id); assert.throws(() => f.publish(id, "youtube", "en-US", { visibility: "private" }), /approve the video/);
+  assert.equal(yt.sent.length, 0);
+});
+test("publishing: resumes after a failure, sends the captions and doesn't repeat", async () => {
+  await connect(true); const id = finished("image"); yt.fail = [503];
+  await f.publish(id, "youtube", "en-US", { visibility: "unlisted" });
+  const x = await post(id); assert.deepEqual([x.state, x.visibility, x.url], ["done", "unlisted", "https://www.youtube.com/watch?v=abc"]);
+  assert.deepEqual(yt.sent.map((s) => s.route), ["videos", "captions"]); assert.equal(yt.videos, 1);
+  const b = yt.sent[0].body; assert.deepEqual(b.status, { privacyStatus: "unlisted", selfDeclaredMadeForKids: true, containsSyntheticMedia: true }); assert.equal(b.snippet.title, "Why ice floats"); assert.deepEqual(b.snippet.tags, ["ice", "ab"]);
+  assert.throws(() => f.publish(id, "youtube", "en-US", { visibility: "public" }), /already on YouTube/);
+});
+test("publishing: a refusal keeps the upload, and trying again continues it", async () => {
+  await connect(); const id = finished(); yt.fail = [403];
+  await assert.rejects(f.publish(id, "youtube", "en-US", { visibility: "private" }), /403/);
+  let x = await post(id); assert.equal(x.state, "error"); assert.equal(x.started, true);
+  yt.captions = 500; await assert.rejects(f.publish(id, "youtube", "en-US", {}), /captions weren't sent/);
+  x = await post(id); assert.ok(x.url); yt.captions = 200;
+  await f.publish(id, "youtube", "en-US", {}); assert.equal((await post(id)).state, "done");
+  assert.equal(yt.videos, 1); assert.equal(yt.sent.filter((s) => s.route === "videos").length, 1);
+});
+test("publishing: renews the access, warns when it was removed and shows the visibility YouTube kept", async () => {
+  await connect(); const id = finished(), expire = () => run("UPDATE accounts SET token=json_set(token, '$.expires', 0)");
+  expire(); yt.revoked = true; await assert.rejects(f.publish(id, "youtube", "en-US", { visibility: "public" }), /Connect the account again/);
+  yt.revoked = false; yt.kept = "private"; await f.publish(id, "youtube", "en-US", { visibility: "public" });
+  assert.equal(yt.grants.at(-1), "refresh_token"); assert.equal((await post(id)).visibility, "private");
+  assert.equal(JSON.parse(all<{ token: string }>("SELECT token FROM accounts")[0].token).refresh, "refresh-secret");
+});
+test("automatic: only publishes where it was turned on, and only once", async () => {
+  await connect(false, null); const id = finished(), p = f.readRequest(id);
+  await publishAutomatically(id, p, () => {}); assert.equal(yt.videos, 0);
+  accountSettings("curiosities", "youtube", "en-US", false, "public"); await publishAutomatically(id, p, () => {}); await publishAutomatically(id, p, () => {});
+  assert.equal(yt.videos, 1); assert.equal((await post(id)).visibility, "public");
+});
+test("automatic: goes from approval to YouTube, and a redo doesn't publish again", async () => {
+  await connect(false, "private"); const id = finished();
+  run("UPDATE steps SET state='pending' WHERE video=? AND step='files'", id); // the files step needs the rendered videos
+  const d = videoFolder(id); for (const x of ["16x9", "9x16"]) { fs.mkdirSync(path.join(d, "final"), { recursive: true }); fs.writeFileSync(path.join(d, "final", `en-US-${x}.mp4`), "video"); }
+  fs.mkdirSync(path.join(d, "voice/en-US"), { recursive: true }); fs.writeFileSync(path.join(d, "voice/en-US/captions.srt"), "1");
+  fs.writeFileSync(path.join(d, "script.en-US.json"), JSON.stringify({ title: "T", description: "D", tags: [], sources: [], scenes: [] }));
+  await f.advance(id); assert.equal(yt.videos, 1); assert.equal((await post(id)).state, "done");
+  f.redo(id, "files"); await f.advance(id); assert.equal(yt.videos, 1);
+});
+test("tags: stay within the YouTube limit", () => { assert.ok(fitTags(Array.from({ length: 60 }, (_, i) => `word number ${i}`)).join(",").length <= 500); });

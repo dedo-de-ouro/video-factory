@@ -4,11 +4,11 @@ You send a request with a channel, a topic, languages and platforms. The factory
 
 ![A video page waiting for script approval](docs/screen.jpg)
 
-**What it does today:** takes a video from script to final files in Portuguese, English and Spanish, with your approval along the way.
+**What it does today:** takes a video from script to final files in Portuguese, English and Spanish, with your approval along the way, and publishes it on YouTube.
 
-**What it doesn't do yet:** publish to the platforms or fetch results from them.
+**What it doesn't do yet:** publish on TikTok and Instagram, or fetch results from any platform. For those two you get files ready to upload.
 
-**What has been tested for real:** script, scene and preview with Claude Code and the Edge voice, on Windows. OpenRouter has only been tested against a simulated server. Codex and Pexels haven't been tested yet.
+**What has been tested for real:** script, scene and preview with Claude Code and the Edge voice, on Windows. OpenRouter and publishing on YouTube have only been tested against simulated servers. Codex and Pexels haven't been tested yet.
 
 ## Install
 
@@ -50,6 +50,26 @@ node factory.ts register my-group.json
 node factory.ts channels
 ```
 
+## Publish on YouTube
+
+You set this up once. YouTube allows up to 100 uploads a day.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable **YouTube Data API v3**.
+2. Set up the OAuth consent screen with the **External** audience, then set its publishing status to **In production**. In **Testing**, the connection expires every 7 days.
+3. Create an OAuth client of the type **Desktop app**.
+4. Copy its ID and secret to `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` in `.env`, and open the app again.
+5. In **Channels**, choose **Publishing** on a channel and connect the account of each language. Google may warn that the app isn't verified: it is your own project.
+
+Say whether the videos are made for kids and what happens when one is approved: wait for you, which is the default, or publish by itself as private, unlisted or public. Title, description, tags and captions go along. If the connection drops, trying again continues from where it stopped.
+
+From the terminal:
+
+```
+node factory.ts publish <id> youtube en-US --visibility private
+```
+
+**Why not the others?** TikTok doesn't approve apps made for personal use. Instagram is possible, but needs a Meta business app and isn't done yet.
+
 ## Create a video from the terminal
 
 ```
@@ -79,6 +99,7 @@ If something fails, `node factory.ts resume <id>` resumes from the step that sto
 | `resume` | Resume |
 | `show`, `list` | Show one video, list all |
 | `limit` | Change the spending limit |
+| `publish` | Publish a finished video on YouTube |
 
 | Request field | What it is | Default |
 |---|---|---|
@@ -108,6 +129,8 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/videos` | Create and start. The body is the request |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
 | `POST /api/videos/:id/approve`, `resume`, `redo`, `limit`, `score`, `result` | Approve, resume, redo, set the limit, score, save results. In `approve`, send the `step` the person saw |
+| `POST /api/videos/:id/publish` | Publish. Send `platform`, `language` and `visibility` |
+| `GET /api/accounts/:channel` | Accounts connected to a channel. `POST` changes the settings; with `/connect` or `/disconnect`, connect or disconnect |
 | `GET /api/videos/:id/files/...` | Preview and final files |
 | `GET /api/lessons`, `POST /api/learn`, `POST /api/lessons/:id` | Lessons and learning |
 
@@ -134,6 +157,8 @@ templates/    example groups
 web/          the app screens
 api/          local API
 ```
+
+To publish to another platform, follow `platforms/types.ts` and register it in `platforms/publishers.ts`.
 
 To add a provider, create a file in `providers/` that follows `providers/types.ts` and register it in `providers/index.ts`.
 

@@ -120,3 +120,9 @@ figcaption { margin-top: .375rem; font-size: .875rem; color: var(--muted); }
   html { scroll-padding-bottom: 8rem; }
   .footer.fixed { position: sticky; bottom: var(--notice, 0); background: var(--card); border-radius: 0 0 12px 12px; }
 }
+.account { display: grid; gap: 1.25rem; padding: 1rem 1.25rem; }
+.account + .account { border-top: 1px solid var(--line); }
+.account > .error:empty { display: none; }
+.post { margin: .5rem 0; display: grid; gap: .5rem; justify-items: start; }
+p.post { display: block; }
+.post > details { width: 100%; }

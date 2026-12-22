@@ -199,7 +199,7 @@ function channelsScreen() {
       const dot = el("span", { className: "color", ariaHidden: "true" }); dot.style.background = g.colors[0] ?? "transparent";
       return el("section", { className: "card" },
         el("div", { className: "row group-top" }, el("div", {}, el("h2", {}, dot, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: `Add channel to ${g.name}`, onclick: () => channelDialog(g) }, "Add channel"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, "Edit"))),
-        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.tone || c.visual ? " · own style" : ""}`)), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit"))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
+        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.tone || c.visual ? " · own style" : ""}`)), el("div", { className: "options" }, el("a", { className: "button", href: `#accounts/${encodeURIComponent(c.id)}`, ariaLabel: `Publishing for ${c.name}` }, "Publishing"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit")))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
     }) : [el("div", { className: "card body" }, el("p", {}, "Create the first group, such as Cooking or Technology, and put your channels in it."))]),
     ...(outside.length ? [el("details", {}, el("summary", {}, `Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.hint)), el("button", { type: "button", ariaLabel: `Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, "Restore")))))] : []),
   );
@@ -256,6 +256,33 @@ function channelDialog(g, c, archiveItem) {
     await api(c ? `channels/${encodeURIComponent(c.id)}` : "channels", { group: c ? group.value : g.id, name: name.value, languages: [...before, ...chosen.filter((x) => !before.includes(x))], platforms: networks.read(), tone: tone.value, visual: visual.value, rules: rows(rules.value) });
     return `${name.value.trim()} was ${c ? "updated" : "created"}.`;
   }, c && (() => archiveItem("channels", c.id, c.name, true)));
+}
+
+// ---------- Publishing accounts ----------
+const VISIBILITY = { private: "Private: only you", unlisted: "Unlisted: anyone with the link", public: "Public: everyone" };
+async function accountsScreen(id) {
+  const v0 = visit, route = `accounts/${encodeURIComponent(id)}`, c = await api(route);
+  if (v0 !== visit) return;
+  const redraw = async (text) => { await accountsScreen(id); if (v0 === visit) { notify(text); screen.focus(); } };
+  const row = (p, name, a) => {
+    const where = { platform: p.platform, language: a.language }, error = el("p", { className: "error", role: "alert" }), language = languageName(a.language);
+    const connect = el("button", { type: "button", className: a.name ? "" : "primary", disabled: Boolean(p.missing), ariaLabel: `${a.name ? "Change" : "Connect"} the ${name} account for ${language}`, onclick: () => busy(connect, error, async () => { const { url } = await api(`${route}/connect`, where); location.href = url; }) }, a.name ? "Change account" : `Connect ${name}`);
+    if (!a.name) return el("section", { className: "account" }, el("div", { className: "row" }, el("div", {}, el("h3", {}, language), el("p", { className: "hint" }, "Not connected")), connect), error);
+    const kids = choice("Are these videos made for kids?", [{ value: "no", name: "No" }, { value: "yes", name: "Yes" }], a.kids === null ? [] : [a.kids ? "yes" : "no"]);
+    const auto = el("select", {}, el("option", { value: "" }, "Wait for me to publish"), Object.entries(VISIBILITY).map(([k, t]) => el("option", { value: k, selected: k === a.auto }, `Publish as ${t[0].toLowerCase()}${t.slice(1)}`)));
+    const saveIt = el("button", { type: "button", className: "primary", onclick: () => busy(saveIt, error, async () => {
+      if (!kids.read().length) refuse(kids.querySelector("input"), "Choose yes or no. YouTube requires this answer.");
+      await api(route, { ...where, kids: kids.read()[0] === "yes", auto: auto.value || null }); await redraw(`${language} was saved.`);
+    }) }, "Save");
+    const off = el("button", { type: "button", className: "quiet", ariaLabel: `Disconnect ${a.name}`, onclick: () => { if (confirm(`Disconnect ${a.name}? Published videos stay on ${name}.`)) busy(off, error, async () => { await api(`${route}/disconnect`, where); await redraw(`${a.name} was disconnected.`); }); } }, "Disconnect");
+    return el("section", { className: "account" }, el("div", { className: "row" }, el("div", {}, el("h3", {}, language), el("p", { className: "hint" }, `Connected to ${a.name}`)), el("div", { className: "options" }, connect, off)),
+      kids, field("When a video is approved", auto, "If you skip the publishing approval in a request, this happens without asking you."), error, el("div", {}, saveIt));
+  };
+  const byHand = Object.entries(options.platforms).filter(([k]) => !c.platforms.some((p) => p.platform === k)).map(([, d]) => d.name);
+  screen.replaceChildren(el("div", {}, el("a", { className: "back", href: "#channels" }, "Back to channels"), el("h1", {}, `Publishing: ${c.name}`), el("p", { className: "hint" }, "Each language can go to its own account.")),
+    ...(c.problem ? [el("p", { className: "error card body", role: "alert" }, c.problem)] : []),
+    ...c.platforms.map((p) => { const name = options.platforms[p.platform].name; return el("section", { className: "card" }, el("h2", { className: "part" }, name), p.missing && el("p", { className: "account" }, `Needs setup: ${p.missing}. The steps are in the README, under "Publish on ${name}".`), p.accounts.map((a) => row(p, name, a))); }),
+    el("section", { className: "card body" }, el("h2", {}, listOf(byHand)), el("p", {}, "Upload these by hand. Each finished video has the file, captions and texts ready to download.")));
 }
 
 // ---------- Videos ----------
@@ -328,6 +355,23 @@ async function videoScreen(id) {
     }, "Change requested.");
     return el("details", {}, el("summary", {}, "Ask for a change"), el("div", { className: "fields" }, !onlyScript && field("Where", where), field("What to change", text), el("div", {}, send)));
   }
+  /** Publishing one version. Without a connected account, says where to connect. */
+  function postView(x) {
+    const name = options.platforms[x.platform].name, version = `${name}, ${languageName(x.language)}`;
+    if (x.state === "sending") return el("p", { className: "post" }, el("span", { className: "badge" }, "Publishing"), " ", alive);
+    const watch = x.url && el("a", { href: x.url, target: "_blank", rel: "noreferrer", ariaLabel: `Watch ${version}` }, `Watch on ${name}`);
+    const send = (body, text, cssClass) => { const problem = el("p", { className: "error", role: "alert" }), b = el("button", { type: "button", className: cssClass, ariaLabel: `${text}: ${version}`, onclick: () => busy(b, problem, async () => { await api(`${route}/publish`, { platform: x.platform, language: x.language, ...body() }); if (v0 !== visit) return; await videoScreen(id); notify(`Publishing on ${name}.`); screen.focus(); }) }, text); return [b, problem]; };
+    const form = (again) => {
+      const who = el("select", {}, Object.entries(VISIBILITY).map(([k, t]) => el("option", { value: k }, t))), ai = el("input", { type: "checkbox", checked: x.looksReal });
+      return el("details", {}, el("summary", { ariaLabel: `${again ? "Publish again" : "Publish"}: ${version}` }, again ? "Publish again" : `Publish on ${name}`), el("div", { className: "fields" }, el("p", { className: "hint" }, `Goes to ${x.account}.${again ? " This creates a second video; the first one stays there." : ""}`), field("Who can watch", who), el("label", { className: "check" }, ai, "Tell viewers it has AI scenes that look real"), el("div", {}, send(() => ({ visibility: who.value, ai: ai.checked, again }), "Publish now", "primary"))));
+    };
+    if (x.state === "done") return el("div", { className: "post" }, el("p", {}, el("span", { className: "badge good" }, `Published, ${x.visibility}`), " ", watch), x.detail && el("p", { className: "hint" }, x.detail), x.account && x.configured && form(true));
+    const setup = (text) => el("p", { className: "post" }, el("a", { href: `#accounts/${encodeURIComponent(v.request.channel)}` }, text));
+    const problem = x.state === "error" && el("p", { className: "error", role: "alert" }, x.detail);
+    if (!x.account) return el("div", { className: "post" }, problem, setup(`Connect ${name} to publish from here`));
+    if (!x.configured) return setup("Finish the account settings to publish from here");
+    return el("div", { className: "post" }, watch, problem, x.started ? el("div", {}, send(() => ({}), "Try again", "primary")) : form(false));
+  }
   const link = (u) => { try { return ["http:", "https:"].includes(new URL(u).protocol) ? el("a", { href: u, target: "_blank", rel: "noreferrer" }, u) : u; } catch { return u; } };
   const scriptView = () => el("div", { className: "fields" }, el("div", {}, el("h3", {}, script.title), el("p", { className: "hint" }, script.description)),
     el("ol", { className: "scenes" }, script.scenes.map((c) => el("li", {}, el("p", {}, c.line), Object.keys(c.screen).length > 0 && el("p", { className: "hint" }, `On screen: ${Object.values(c.screen).join(" · ")}`), el("details", {}, el("summary", {}, "What the scene will look like"), el("p", { className: "hint" }, c.visual))))),
@@ -341,8 +385,8 @@ async function videoScreen(id) {
 
   const parts = [], alive = el("p", { className: "hint" }, v.progress);
   if (waitingOnes) {
-    const pre = v.forecast, name = { script: "Approve script", preview: "Approve preview", score: "Approve video" }[v.step];
-    const after = { script: "Next, the narration and the scenes are made.", preview: `Next, ${v.request.languages.length * formats.length > 1 ? "the final videos are rendered" : "the final video is rendered"}.`, score: "Next, the files for each platform are prepared. Nothing is published by itself." }[v.step];
+    const automatic = v.posts.filter((x) => x.auto && x.configured && !x.state), pre = v.forecast, name = { script: "Approve script", preview: "Approve preview", score: "Approve video" }[v.step];
+    const after = { script: "Next, the narration and the scenes are made.", preview: `Next, ${v.request.languages.length * formats.length > 1 ? "the final videos are rendered" : "the final video is rendered"}.`, score: `Next, the files for each platform are prepared. ${automatic.length ? `Then it is published by itself: ${automatic.map((x) => `${options.platforms[x.platform].name} in ${languageName(x.language)}, ${x.auto}`).join("; ")}.` : "Nothing is published by itself."}` }[v.step];
     parts.push(el("section", { className: "card" }, el("div", { className: "body" }, el("h2", {}, ASKS[v.step]), v.step === "script" ? scriptView() : films(), v.step === "score" && scoreView(), changeForm(),
       pre?.paidCount > 0 && el("p", {}, `Paid scenes to generate: ${pre.paidCount}, about ${dollars(pre.usd)}${pre.unknown ? `, plus ${pre.unknown} with no price known in advance` : ""}. Your spending limit is ${dollars(v.request.limit_usd)}.`), error),
       el("div", { className: "footer fixed" }, el("p", { className: "hint" }, after), button(name, () => api(`${route}/approve`, { step: v.step }), "Approved.", "primary"))));
@@ -351,7 +395,7 @@ async function videoScreen(id) {
     const score = el("input", { type: "range", min: 0, max: 100, step: 5, value: v.scores.filter((x) => x.author === "person").at(-1)?.score ?? 70, oninput: () => { value.textContent = score.value; } }), value = el("span", {}, score.value), comment = el("input", { type: "text", maxLength: 4000, placeholder: "The start was gripping, the ending ran long" });
     score.id = "score";
     parts.push(el("section", { className: "card body" }, el("h2", {}, "Finished videos"), films(), changeForm(), error),
-      el("section", { className: "card" }, el("h2", { className: "part" }, "Files to publish"), el("ul", { className: "channels" }, texts.map((t) => { const name = `${id}-${t.d}-${t.i}`; return el("li", {}, el("div", {}, el("h3", {}, `${options.platforms[t.d].name}, ${languageName(t.i)}`), el("p", {}, t.title), t.notices.map((x) => el("p", { className: "hint" }, x))), el("div", { className: "options" }, el("a", { className: "button", href: file("publish", t.d, t.i, "video.mp4"), download: `${name}.mp4` }, "Download video"), el("a", { className: "button", href: file("publish", t.d, t.i, "captions.srt"), download: `${name}.srt` }, "Download captions"), copy("Title", t.title), copy("Description text", t.description))); }))),
+      el("section", { className: "card" }, el("h2", { className: "part" }, "Files to publish"), el("ul", { className: "channels" }, texts.map((t) => { const posts = v.posts.filter((x) => x.platform === t.d && x.language === t.i), byHand = !posts.some((x) => x.configured || x.state === "done"), name = `${id}-${t.d}-${t.i}`; return el("li", {}, el("div", {}, el("h3", {}, `${options.platforms[t.d].name}, ${languageName(t.i)}`), el("p", {}, t.title), byHand && t.notices.map((x) => el("p", { className: "hint" }, x)), posts.map(postView)), el("div", { className: "options" }, el("a", { className: "button", href: file("publish", t.d, t.i, "video.mp4"), download: `${name}.mp4` }, "Download video"), el("a", { className: "button", href: file("publish", t.d, t.i, "captions.srt"), download: `${name}.srt` }, "Download captions"), copy("Title", t.title), copy("Description text", t.description))); }))),
       el("section", { className: "card body" }, el("h2", {}, "Scores"), scoreView(), el("div", {}, el("label", { className: "label", htmlFor: "score" }, "Your score: ", value), score), field("Comment", comment, "Optional. The score helps the factory learn what works on this channel."), el("div", {}, button("Save score", () => api(`${route}/score`, { score: Number(score.value), comment: comment.value }), "Score saved."))));
   } else if (isWorking(v)) {
     parts.push(el("section", { className: "card body" }, el("h2", {}, v.active ? `Working: ${STEPS[v.step].toLowerCase()}` : "In line"), el("p", {}, v.active ? "You can leave this page. The work continues while the factory is open in the terminal." : "Starts when the video ahead stops or finishes."), alive));
@@ -384,15 +428,15 @@ async function videoScreen(id) {
 
 // ---------- Navigation ----------
 async function open(moveFocus = true) {
-  const [which, id] = (/^#(channels|videos|video\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = which === "video" ? "videos" : which, v = ++visit;
+  const [which, id] = (/^#(channels|videos|video\/(.+)|accounts\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels" }[which] ?? which, v = ++visit;
   document.querySelectorAll("nav a").forEach((a) => (a.hash === `#${menu}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  document.title = `${{ channels: "Channels", videos: "Videos", video: "Video", new: "New video" }[which]} · Video Factory`;
+  document.title = `${{ channels: "Channels", videos: "Videos", video: "Video", accounts: "Publishing", new: "New video" }[which]} · Video Factory`;
   if (dialog.open) dialog.close();
   notice.replaceChildren();
   try {
     await reload();
     if (v !== visit) return;
-    if (which === "video") await videoScreen(decodeURIComponent(id)); else await { channels: channelsScreen, videos: videosScreen, new: newVideo }[which]();
+    if (which === "video") await videoScreen(decodeURIComponent(id)); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else await { channels: channelsScreen, videos: videosScreen, new: newVideo }[which]();
     if (!menu.startsWith("video")) api("videos").then(updateCount, () => {});
   }
   catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, "Try again"))); }

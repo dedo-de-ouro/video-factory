@@ -13,6 +13,7 @@ const HELP = `Video Factory
   factory approve <id>                   approves what is waiting and continues
   factory redo <id> <step> ["correction"] [--scene name]
   factory show <id> | list | options
+  factory publish <id> <platform> <language> --visibility private|unlisted|public
   factory limit <id> <dollars>           changes the spending limit
   factory score <id> <0-100> ["comment"]
   factory result <id> <platform> <language> <24h|7d|28d> --retention --clicks --engagement --followers
@@ -20,7 +21,7 @@ const HELP = `Video Factory
   factory lessons | lesson <number> <approved|rejected|undone>
   factory serve [--port 4600]            opens the screen and the API on this computer`;
 
-const { values: o, positionals: [command, ...a] } = (() => { try { return parseArgs({ allowPositionals: true, options: Object.fromEntries(["channel", "topic", "duration", "languages", "platforms", "scenes", "limit", "scene", "port", "retention", "clicks", "engagement", "followers"].map((n) => [n, { type: "string" as const }])) }); } catch (e) { console.error((e as Error).message); process.exit(2); } })() as { values: Record<string, string | undefined>; positionals: string[] };
+const { values: o, positionals: [command, ...a] } = (() => { try { return parseArgs({ allowPositionals: true, options: Object.fromEntries(["channel", "topic", "duration", "languages", "platforms", "scenes", "limit", "scene", "port", "retention", "clicks", "engagement", "followers", "visibility"].map((n) => [n, { type: "string" as const }])) }); } catch (e) { console.error((e as Error).message); process.exit(2); } })() as { values: Record<string, string | undefined>; positionals: string[] };
 const list = (v?: string) => v?.split(",").map((x) => x.trim()).filter(Boolean);
 const num = (v?: string) => (v === undefined ? undefined : Number(v.replace(",", ".")));
 const need = (v: string | undefined, name: string) => v ?? (() => { throw new UsageError(`Missing: ${name}\n\n${HELP}`); })();
@@ -54,6 +55,7 @@ async function primary() {
     case "redo": f.redo(need(a[0], "id"), need(a[1], "step"), a[2], o.scene ?? null); return proceed(a[0]);
     case "show": return show(need(a[0], "id"));
     case "list": { const v = f.listVideos(); return console.log(v.length ? v.map((x) => `${x.id}  ${x.step ? `${x.step}: ` : ""}${x.status}`).join("\n") : "No videos yet."); }
+    case "publish": await f.publish(need(a[0], "id"), need(a[1], "platform"), need(a[2], "language"), { visibility: o.visibility }, (m) => console.log(`  ${m}`)); return console.log((await f.getVideo(a[0])).posts.find((x) => x.platform === a[1] && x.language === a[2])!.url);
     case "limit": f.limit(need(a[0], "id"), num(need(a[1], "dollars"))!); return show(a[0]);
     case "score": n.giveScore(need(a[0], "id"), num(need(a[1], "score"))!, a[2]); return console.log("Score saved.");
     case "result": {

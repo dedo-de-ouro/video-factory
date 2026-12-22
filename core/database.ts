@@ -19,6 +19,8 @@ export function stock(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS corrections (id INTEGER PRIMARY KEY, video TEXT REFERENCES videos(id), step TEXT, scene TEXT, text TEXT, timestamp TEXT);
     CREATE TABLE IF NOT EXISTS scores (id INTEGER PRIMARY KEY, video TEXT REFERENCES videos(id), author TEXT, score REAL, criteria TEXT, comment TEXT, timestamp TEXT);
     CREATE TABLE IF NOT EXISTS results (video TEXT REFERENCES videos(id), platform TEXT, language TEXT, period TEXT, metrics TEXT, timestamp TEXT, PRIMARY KEY (video, platform, language, period));
+    CREATE TABLE IF NOT EXISTS accounts (channel TEXT REFERENCES channels(id), platform TEXT, language TEXT, name TEXT NOT NULL, token TEXT NOT NULL, kids INTEGER, auto TEXT, PRIMARY KEY (channel, platform, language));
+    CREATE TABLE IF NOT EXISTS posts (video TEXT REFERENCES videos(id), platform TEXT, language TEXT, state TEXT NOT NULL, visibility TEXT NOT NULL, ai INTEGER NOT NULL, session TEXT, external_id TEXT, url TEXT, detail TEXT, timestamp TEXT, PRIMARY KEY (video, platform, language));
     CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, channel TEXT, skill TEXT, text TEXT, evidence TEXT, state TEXT, timestamp TEXT);`);
   opened = { file, db };
   return db;
