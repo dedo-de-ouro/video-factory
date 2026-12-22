@@ -1,0 +1,28 @@
+{
+  "name": "History",
+  "tone": "narrative, with light humor",
+  "visual": "theater stage with simple thick-lined characters, maps and date cards",
+  "colors": [
+    "#F4E4C1",
+    "#B23A2E",
+    "#2F4858",
+    "#D9A441",
+    "#1F1A17"
+  ],
+  "rules": [
+    "Cite the source of every fact",
+    "Separate fact from legend"
+  ],
+  "alwaysApprove": [],
+  "channels": [
+    {
+      "name": "History",
+      "languages": [
+        "pt-BR"
+      ],
+      "platforms": [
+        "youtube"
+      ]
+    }
+  ]
+}

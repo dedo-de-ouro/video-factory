@@ -1,0 +1,65 @@
+// Claude Code and Codex, used through the installation and account of whoever runs the factory.
+// They only return text: the core writes the files, after checking the reply.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { findProgram, execute } from "../core/process.ts";
+import { UsageError } from "../core/types.ts";
+import type { TextRequest, Text } from "./types.ts";
+
+/** The agents don't need the other providers' keys. */
+function environment() {
+  const env = { ...process.env };
+  for (const k of ["OPENROUTER_API_KEY", "PEXELS_API_KEY", "CLAUDECODE"]) delete env[k];
+  return env;
+}
+/** Empty working folder: the agent can't see the project or the person's files. */
+async function inEmptyFolder<T>(images: string[], fn: (folder: string, names: string[]) => Promise<T>): Promise<T> {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "factory-agent-"));
+  try {
+    const names = images.map((a, i) => { const n = `frame-${i + 1}${path.extname(a)}`; fs.copyFileSync(a, path.join(folder, n)); return n; });
+    return await fn(folder, names);
+  } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+}
+
+export const claudeCode: Text = {
+  isPaid: () => Boolean(process.env.ANTHROPIC_API_KEY),
+  ready: () => (findProgram("claude") ? null : "Install Claude Code and sign in to your account."),
+  async generate({ system, message, model, search, images = [] }: TextRequest) {
+    const program = findProgram("claude");
+    if (!program) throw new UsageError("Claude Code not found. Install it or change the provider in the request.");
+    return inEmptyFolder(images, async (folder, names) => {
+      const use = [...(search ? ["WebSearch", "WebFetch"] : []), ...(names.length ? ["Read"] : [])];
+      const args = ["-p", "--safe-mode", "--no-session-persistence", "--output-format", "json", "--tools", use.join(",")];
+      const allowTools = [...(search ? ["WebSearch", "WebFetch"] : []), ...(names.length ? ["Read(./**)"] : [])];
+      if (allowTools.length) args.push("--allowedTools", allowTools.join(","));
+      if (model) args.push("--model", model);
+      const getVideo = names.length ? `\n\nBefore replying, read these images in the current folder: ${names.join(", ")}` : "";
+      const r = await execute(program, args, { input: `${system}\n\n---\n\n${message}${getVideo}`, folder, env: environment(), timeoutMs: 900_000, allowError: true });
+      let j: { result?: string; is_error?: boolean; total_cost_usd?: number };
+      try { j = JSON.parse(r.output); } catch { throw new Error(`Claude Code didn't reply as expected: ${(r.error || r.output).slice(-500)}`); }
+      if (j.is_error || !j.result) throw new Error(`Claude Code: ${j.result ?? "empty reply"}`);
+      // On a subscription, the reported amount is only a reference and isn't charged.
+      return { text: j.result, usd: process.env.ANTHROPIC_API_KEY ? j.total_cost_usd ?? 0 : 0 };
+    });
+  },
+};
+
+export const codex: Text = {
+  isPaid: () => Boolean(process.env.OPENAI_API_KEY),
+  ready: () => (findProgram("codex") ? null : "Install Codex and sign in to your account."),
+  async generate({ system, message, model, search, images = [] }: TextRequest) {
+    const program = findProgram("codex");
+    if (!program) throw new UsageError("Codex not found. Install it or change the provider in the request.");
+    return inEmptyFolder(images, async (folder, names) => {
+      const args = ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "reply.txt"];
+      if (search) args.push("-c", "tools.web_search=true");
+      if (model) args.push("--model", model);
+      for (const n of names) args.push("--image", n);
+      await execute(program, [...args, "-"], { input: `${system}\n\n---\n\n${message}`, folder, env: environment(), timeoutMs: 900_000 });
+      const text = fs.readFileSync(path.join(folder, "reply.txt"), "utf8");
+      if (!text.trim()) throw new Error("Codex returned an empty reply.");
+      return { text, usd: 0 };
+    });
+  },
+};

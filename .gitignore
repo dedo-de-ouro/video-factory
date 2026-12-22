@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+# Keys and user data: never go to Git
+.env
+.env.*
+!.env.example
+data/
+music/*
+!music/README.md
+*.log
+.DS_Store

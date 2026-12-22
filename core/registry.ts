@@ -1,0 +1,123 @@
+// Groups and channels. The data belongs to the user and stays in the local database; the templates/ folder is only the starting point.
+import fs from "node:fs";
+import path from "node:path";
+import { platforms } from "../platforms/index.ts";
+import { stock, run, all, one } from "./database.ts";
+import { ROOT, languages, readJson } from "./config.ts";
+import { UsageError, type Channel, type ReadyChannel, type Group, type Gate } from "./types.ts";
+
+type Input = Record<string, unknown>;
+interface Row { id: string; data: string; archived: number; group_id: string }
+const GATES: Gate[] = ["script", "preview", "publishing"];
+
+function atomically<T>(fn: () => T): T {
+  const db = stock();
+  db.exec("BEGIN IMMEDIATE");
+  try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; }
+}
+/** Copies the templates the first time. After that, whatever the person changes or archives doesn't come back by itself. */
+function prepare() {
+  const createdId = () => one<{ user_version: number }>("PRAGMA user_version")!.user_version < 1;
+  if (!createdId()) return;
+  atomically(() => {
+    if (!createdId()) return;
+    const folder = path.join(ROOT, "templates");
+    for (const a of fs.readdirSync(folder).filter((x) => x.endsWith(".json"))) insert(readJson<Input>(path.join(folder, a)));
+    stock().exec("PRAGMA user_version=1");
+  });
+}
+
+function freeId(table: "groups" | "channels", name: string) {
+  const base = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || (table === "groups" ? "group" : "channel");
+  let id = base;
+  for (let i = 2; one(`SELECT 1 FROM ${table} WHERE id=?`, id); i++) id = `${base}-${i}`;
+  return id;
+}
+/** Reads the accepted fields and joins all errors in one message. */
+function reader(e: Input, allowed: string[]) {
+  const errors = Object.keys(e).filter((k) => !allowed.includes(k)).map((k) => `Unknown field: ${k}.`);
+  return {
+    errors,
+    text(k: string, name: string, max: number, required = false) {
+      const v = e[k] ?? "";
+      if (typeof v !== "string" || v.length > max) { errors.push(`${name} can have up to ${max} characters.`); return ""; }
+      if (required && !v.trim()) errors.push(`Fill in ${name}.`);
+      return v.replace(/\s+/g, " ").trim();
+    },
+    list(k: string, name: string, max: number, isValid: (x: string) => boolean, minimum = 0) {
+      const v = e[k] ?? [];
+      if (!Array.isArray(v) || v.length > max || v.length < minimum || v.some((x) => typeof x !== "string" || !isValid(x))) { errors.push(minimum && Array.isArray(v) && !v.length ? `Choose at least one item in ${name}.` : `${name} contains something that isn't accepted.`); return []; }
+      return [...new Set((v as string[]).map((x) => x.trim()).filter(Boolean))];
+    },
+    end() { if (errors.length) throw new UsageError(errors.join("\n")); },
+  };
+}
+const rule = (x: string) => x.length <= 300;
+function getGroup(e: Input): Omit<Group, "id" | "archived"> {
+  const l = reader(e, ["name", "tone", "visual", "colors", "rules", "alwaysApprove"]);
+  const g = { name: l.text("name", "the group name", 60, true), tone: l.text("tone", "the tone", 300, true), visual: l.text("visual", "the visual style", 600, true), colors: l.list("colors", "Colors", 6, (x) => /^#[0-9a-f]{6}$/i.test(x)), rules: l.list("rules", "Rules", 20, rule), alwaysApprove: l.list("alwaysApprove", "Approvals", 3, (x) => GATES.includes(x as Gate)) as Gate[] };
+  l.end(); return g;
+}
+function readChannelData(e: Input): Omit<Channel, "id" | "archived" | "group"> {
+  const l = reader(e, ["name", "languages", "platforms", "tone", "visual", "rules"]);
+  const c = { name: l.text("name", "the channel name", 60, true), languages: l.list("languages", "Languages", 20, (x) => Object.hasOwn(languages(), x), 1), platforms: l.list("platforms", "Platforms", 20, (x) => Object.hasOwn(platforms, x), 1), tone: l.text("tone", "the tone", 300), visual: l.text("visual", "the visual style", 600), rules: l.list("rules", "Rules", 20, rule) };
+  l.end(); return c;
+}
+function assertUniqueName(table: "groups" | "channels", name: string, id = "") {
+  const same = all<Row>(`SELECT id, data FROM ${table}`).find((x) => x.id !== id && (JSON.parse(x.data) as { name: string }).name.toLowerCase() === name.toLowerCase());
+  if (same) throw new UsageError(`There is already ${table === "groups" ? "a group" : "a channel"} called "${name}". Check the archived ones too.`);
+}
+const groupExists = (id: string) => { const g = one<Row>("SELECT * FROM groups WHERE id=?", id); if (!g) throw new UsageError(`Group "${id}" doesn't exist.`); return g; };
+const channelExists = (id: string) => { const c = one<Row>("SELECT * FROM channels WHERE id=?", id); if (!c) throw new UsageError(`Channel "${id}" doesn't exist. See yours with: factory channels`); return c; };
+
+function insertChannel(group: string, e: Input) {
+  const c = readChannelData(e); assertUniqueName("channels", c.name);
+  const id = freeId("channels", c.name);
+  run("INSERT INTO channels (id, group_id, data) VALUES (?,?,?)", id, group, JSON.stringify(c));
+  return id;
+}
+function insert({ channels = [], ...e }: Input) {
+  const g = getGroup(e); assertUniqueName("groups", g.name);
+  if (!Array.isArray(channels) || channels.length > 50 || channels.some((c) => typeof c !== "object" || !c || Array.isArray(c))) throw new UsageError("channels must be a list of up to 50 channels.");
+  const id = freeId("groups", g.name);
+  run("INSERT INTO groups (id, data) VALUES (?,?)", id, JSON.stringify(g));
+  for (const c of channels) insertChannel(id, c as Input);
+  return id;
+}
+
+/** Creates the group and, if they come along, its channels. Either everything goes in or nothing does. */
+export function createGroup(e: Input) { prepare(); return atomically(() => insert(e)); }
+export function updateGroup(id: string, e: Input) {
+  prepare(); groupExists(id);
+  const g = getGroup(e); assertUniqueName("groups", g.name, id);
+  run("UPDATE groups SET data=? WHERE id=?", JSON.stringify(g), id);
+}
+export function createChannel({ group, ...e }: Input) {
+  prepare();
+  if (groupExists(String(group ?? "")).archived) throw new UsageError("This group is archived. Restore it first.");
+  return atomically(() => insertChannel(String(group), e));
+}
+export function updateChannel(id: string, { group, ...e }: Input) {
+  prepare(); channelExists(id); groupExists(String(group ?? ""));
+  const c = readChannelData(e); assertUniqueName("channels", c.name, id);
+  run("UPDATE channels SET group_id=?, data=? WHERE id=?", String(group), JSON.stringify(c), id);
+}
+/** Archiving hides without deleting: videos and lessons stay, and it can be restored. */
+export function archive(kind: "groups" | "channels", id: string, yes: boolean) {
+  prepare(); (kind === "groups" ? groupExists : channelExists)(id);
+  run(`UPDATE ${kind} SET archived=? WHERE id=?`, yes ? 1 : 0, id);
+}
+
+export function listGroups(): (Group & { channels: Channel[] })[] {
+  prepare();
+  const sorted = <T extends { name: string }>(l: T[]) => l.sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const channels = sorted(all<Row>("SELECT * FROM channels").map((c) => ({ ...(JSON.parse(c.data) as Channel), id: c.id, group: c.group_id, archived: Boolean(c.archived) })));
+  return sorted(all<Row>("SELECT * FROM groups").map((g) => ({ ...(JSON.parse(g.data) as Group), id: g.id, archived: Boolean(g.archived), channels: channels.filter((c) => c.group === g.id) })));
+}
+export function getChannel(id: string, allowArchived = false): ReadyChannel {
+  prepare();
+  const c = channelExists(id), g = groupExists(c.group_id);
+  if (!allowArchived && (c.archived || g.archived)) throw new UsageError(`The channel "${id}" is archived. Restore it to create videos.`);
+  const channel = JSON.parse(c.data) as Channel, group = JSON.parse(g.data) as Group;
+  return { name: channel.name, group: group.name, tone: channel.tone || group.tone, visual: channel.visual || group.visual, colors: group.colors, rules: [...group.rules, ...channel.rules], alwaysApprove: group.alwaysApprove, fallback: { languages: channel.languages, platforms: channel.platforms } };
+}

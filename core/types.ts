@@ -1,0 +1,59 @@
+export type Format = "16:9" | "9:16";
+export type Origin = "code" | "image" | "video" | "stock";
+export type Gate = "script" | "preview" | "publishing";
+
+/** What the person asks for. The screen, the terminal and the API all create this same object. */
+export interface VideoRequest {
+  channel: string;
+  topic: string;
+  /** Desired video length in seconds. */
+  duration: number;
+  languages: string[];
+  platforms: string[];
+  /** Where the scenes come from. "auto" lets the script choose scene by scene. */
+  scenes: "auto" | Origin;
+  providers: { script: string; scenes: string; translation: string; review: string; voice: string; image: string; video: string };
+  /** Where the process stops and waits for a person. */
+  approve: Gate[];
+  /** Spending allowed for this video. Zero blocks any paid use. */
+  limit_usd: number;
+  /** Minimum score to publish without human approval. */
+  min_score: number;
+  music: string | null;
+}
+
+export interface Scene {
+  id: string;
+  line: string;
+  visual: string;
+  origin: Origin;
+  /** Texts shown on screen, kept apart so they can be translated. */
+  screen: Record<string, string>;
+}
+
+export interface Script {
+  title: string;
+  description: string;
+  tags: string[];
+  scenes: Scene[];
+  sources: { claim: string; url: string }[];
+}
+
+export interface Caption { start: number; end: number; text: string }
+export interface Timings {
+  language: string;
+  duration: number;
+  scenes: { id: string; start: number; end: number }[];
+  captions: Caption[];
+}
+
+/** Category with the style its channels have in common. */
+export interface Group { id: string; name: string; tone: string; visual: string; colors: string[]; rules: string[]; alwaysApprove: Gate[]; archived: boolean }
+/** Empty tone and visual inherit from the group; the channel's rules add to the group's. */
+export interface Channel { id: string; group: string; name: string; languages: string[]; platforms: string[]; tone: string; visual: string; rules: string[]; archived: boolean }
+/** The channel already merged with its group, as video creation uses it. */
+export interface ReadyChannel { name: string; group: string; tone: string; visual: string; colors: string[]; rules: string[]; alwaysApprove: Gate[]; fallback: { languages: string[]; platforms: string[] } }
+export interface Language { name: string; voice: string; speed: string }
+
+/** An error the person can fix. The message says how. */
+export class UsageError extends Error {}

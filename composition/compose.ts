@@ -1,0 +1,73 @@
+import fs from "node:fs";
+import path from "node:path";
+import { platforms } from "../platforms/index.ts";
+import { ROOT, save, readJson, videoFolder } from "../core/config.ts";
+import { execute, ffmpeg } from "../core/process.ts";
+import type { Format, VideoRequest, Script, Timings } from "../core/types.ts";
+import { parseScene } from "./scene.ts";
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+// Inside <script>, "<" must become an escape so that a text can't close the tag.
+const data = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
+const n = (v: number) => Number(v.toFixed(3));
+/** No network: the page only uses what is in its own folder. */
+const POLICY = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' data: blob:; form-action 'none'; frame-src 'none'; object-src 'none'";
+
+export const projectFolder = (id: string, language: string, f: Format) => path.join(videoFolder(id), "composition", `${language}-${f.replace(":", "x")}`);
+export const mediaFile = (id: string, scene: string, f: Format, origin: string) => path.join(videoFolder(id), "scenes", `${scene}-${f.replace(":", "x")}.${origin === "image" ? "png" : "mp4"}`);
+
+/** Builds a HyperFrames project for one language and one format. */
+export async function compose(id: string, p: VideoRequest, language: string, format: Format): Promise<string> {
+  const base = videoFolder(id), platform = projectFolder(id, language, format), [W, H] = format === "9:16" ? [1080, 1920] : [1920, 1080];
+  const r = readJson<Script>(path.join(base, `script.${language}.json`)), t = readJson<Timings>(path.join(base, "voice", language, "timings.json")), t0 = readJson<Timings>(path.join(base, "voice", p.languages[0], "timings.json"));
+  fs.rmSync(platform, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  fs.mkdirSync(path.join(platform, "assets"), { recursive: true }); fs.mkdirSync(path.join(platform, "compositions"));
+  fs.copyFileSync(path.join(ROOT, "node_modules/gsap/dist/gsap.min.js"), path.join(platform, "assets/gsap.min.js"));
+  fs.copyFileSync(path.join(import.meta.dirname, "stage.js"), path.join(platform, "assets/stage.js"));
+  fs.copyFileSync(path.join(base, "voice", language, "full.wav"), path.join(platform, "assets/voice.wav"));
+
+  const scenes: Record<string, unknown> = {}, hosts: string[] = [];
+  for (const [i, c] of r.scenes.entries()) {
+    const { start, end } = t.scenes[i], real = n(end - start), b = t0.scenes[i], duration = n(b.end - b.start), k = duration / real;
+    const lines = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => ({ start: n((l.start - start) * k), end: n((l.end - start) * k), text: l.text }));
+    scenes[c.id] = { base: duration, real, texts: c.screen, lines };
+    let inner: { style: string; body: string; script: string };
+    if (c.origin === "code") inner = parseScene(fs.readFileSync(path.join(base, "scenes", `${c.id}.html`), "utf8"), c.id);
+    else inner = await mediaScene(id, c.id, c.origin, format, real, platform, W, H);
+    const media = c.origin !== "code", texts = media ? Object.keys(c.screen).map((x) => `<div class="strip"><span data-text="${x}"></span></div>`).join("") : "";
+    const style = media ? `${inner.style} .strips{position:absolute;${format === "9:16" ? "left:120px;right:300px;bottom:910px" : "left:200px;right:200px;bottom:120px"};display:grid;gap:14px} .strip span{display:inline-block;padding:12px 26px;border-radius:16px;background:#10131CE6;color:#fff;font:900 56px/1.15 "Inter"}` : inner.style;
+    const script = media ? `Factory.scene((tl, api) => { tl.fromTo(api.q(".zoom"), { scale: 1 }, { scale: 1.08, duration: api.duration, ease: "none" }, 0); tl.fromTo(api.q(".strip"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .4, stagger: .25 }, .3); });` : inner.script;
+    // The style is nested in the scene's stage, so it doesn't leak into the others.
+    save(path.join(platform, "compositions", `${c.id}.html`), `<template>
+<style>#stage-${c.id}{position:absolute;inset:0;overflow:hidden;font-family:"Inter"} #stage-${c.id}{${style}}</style>
+<div id="scene-${c.id}-root" data-composition-id="scene-${c.id}" data-width="${W}" data-height="${H}" data-duration="${real}" style="position:absolute;inset:0"><div id="stage-${c.id}">${inner.body}${texts && `<div class="strips">${texts}</div>`}</div></div>
+<script>(() => { const Factory = window.FactoryStage("${c.id}");
+${script}
+})();</script>
+</template>`);
+    hosts.push(`<div id="scene-${c.id}" class="clip" data-composition-id="scene-${c.id}" data-composition-src="compositions/${c.id}.html" data-start="${n(start)}" data-duration="${real}" data-track-index="0" data-track-kind="graphics" data-width="${W}" data-height="${H}"></div>`);
+  }
+  // In portrait, the TikTok, Reels and Shorts buttons cover everything below 1250 px and the right side.
+  const burned = p.platforms.some((d) => platforms[d].format === format && platforms[d].burnedCaptions);
+  const captions = burned ? t.captions.map((l, i) => { const end = Math.min(l.end + 0.3, t.captions[i + 1]?.start ?? t.duration); return `<div id="caption-${i}" class="clip caption" data-start="${n(l.start)}" data-duration="${n(end - l.start)}" data-track-index="1"><span>${esc(l.text)}</span></div>`; }) : [];
+  save(path.join(platform, "index.html"), `<!doctype html>
+<html lang="${language}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><title>${esc(r.title)}</title>
+<style>body{margin:0}#root{position:relative;width:${W}px;height:${H}px;overflow:hidden;background:#000}#root>.clip{position:absolute;inset:0}
+#root>.caption{inset:${format === "9:16" ? "1030px 300px 672px 120px" : "850px 260px 108px"};display:grid;place-items:center;z-index:10}.caption span{padding:16px 30px;border-radius:24px;background:#10131CF2;color:#fff;font:900 ${format === "9:16" ? 50 : 56}px/1.2 "Inter";text-align:center;text-wrap:balance}</style>
+<script src="assets/gsap.min.js"></script><script>window.DATA=${data({ W, H, scenes })};</script><script src="assets/stage.js"></script></head>
+<body><div id="root" data-composition-id="primary" data-start="0" data-width="${W}" data-height="${H}" data-duration="${n(t.duration)}">
+${hosts.join("\n")}
+${captions.join("\n")}
+<audio id="voice" src="assets/voice.wav" data-start="0" data-duration="${n(t.duration)}" data-track-index="5"></audio>
+</div><script>window.__timelines["primary"]=gsap.timeline({paused:true}).set({},{},${n(t.duration)});</script></body></html>`);
+  return platform;
+}
+
+async function mediaScene(id: string, scene: string, origin: string, f: Format, dur: number, platform: string, W: number, H: number) {
+  const input = mediaFile(id, scene, f, origin), image = origin === "image", name = `${scene}.${image ? "png" : "mp4"}`, output = path.join(platform, "assets", name);
+  if (image) fs.copyFileSync(input, output);
+  // Repeats the clip until it covers the line and fills the screen without distortion.
+  else await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-stream_loop", "-1", "-i", input, "-t", String(dur), "-an", "-vf", `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=30`, "-c:v", "libx264", "-crf", "17", "-preset", "fast", "-pix_fmt", "yuv420p", "-g", "30", output]);
+  const body = image ? `<div class="zoom"><img src="assets/${name}" alt=""></div>` : `<video id="${scene}-clip" class="clip" src="assets/${name}" muted playsinline data-start="0" data-duration="${dur}" data-track-index="0"></video>`;
+  return { style: ".zoom{position:absolute;inset:0} img,video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}", body, script: "" };
+}

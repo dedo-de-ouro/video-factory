@@ -1,0 +1,55 @@
+import fs from "node:fs";
+import path from "node:path";
+import { platforms } from "../platforms/index.ts";
+import { providers } from "../providers/index.ts";
+import { getChannel } from "./registry.ts";
+import { ROOT, languages } from "./config.ts";
+import { UsageError, type Format, type VideoRequest, type Gate } from "./types.ts";
+
+const DEFAULTS: Omit<VideoRequest, "channel" | "topic"> = {
+  duration: 90, languages: ["pt-BR"], platforms: ["youtube"], scenes: "code",
+  providers: { script: "claude-code", scenes: "claude-code", translation: "claude-code", review: "claude-code", voice: "edge", image: "openrouter/google/gemini-nano-banana-3", video: "openrouter/google/veo-3.1-lite" },
+  approve: ["script", "preview", "publishing"], limit_usd: 0, min_score: 75, music: null,
+};
+const GATES: Gate[] = ["script", "preview", "publishing"];
+const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Fills the request with the channel's defaults and points out all errors at once. */
+export function prepareRequest(input: unknown, allowArchived = false): VideoRequest {
+  if (!object(input)) throw new UsageError("The request must be an object with channel and topic.");
+  const errors: string[] = [];
+  const known = ["channel", "topic", ...Object.keys(DEFAULTS)];
+  for (const k of Object.keys(input)) if (!known.includes(k)) errors.push(`Unknown field: ${k}. Use: ${known.join(", ")}`);
+  const channel = getChannel(String(input.channel ?? ""), allowArchived);
+  if (input.providers !== undefined && !object(input.providers)) errors.push("providers must be an object.");
+  const p = { ...DEFAULTS, ...channel.fallback, ...input, providers: { ...DEFAULTS.providers, ...(object(input.providers) ? input.providers : {}) } } as VideoRequest;
+
+  if (typeof p.topic !== "string" || p.topic.trim().length < 3 || p.topic.length > 500) errors.push("topic must have between 3 and 500 characters.");
+  if (typeof p.duration !== "number" || !(p.duration >= 5 && p.duration <= 1200)) errors.push("duration must be between 5 and 1200 seconds.");
+  if (typeof p.limit_usd !== "number" || !(p.limit_usd >= 0 && p.limit_usd <= 1000)) errors.push("limit_usd must be between 0 and 1000.");
+  if (typeof p.min_score !== "number" || !(p.min_score >= 0 && p.min_score <= 100)) errors.push("min_score must be between 0 and 100.");
+  if (!["auto", "code", "image", "video", "stock"].includes(p.scenes)) errors.push("scenes accepts: auto, code, image, video, stock.");
+  const list = (name: string, value: unknown, allowed: string[], allowEmpty = false) => {
+    if (!Array.isArray(value) || (!allowEmpty && !value.length)) return void errors.push(`${name} must be a list.`);
+    const outside = value.filter((v) => !allowed.includes(v));
+    if (outside.length) errors.push(`${name} doesn't accept ${outside.join(", ")}. Options: ${allowed.join(", ")}`);
+    if (new Set(value).size !== value.length) errors.push(`${name} has repeated items.`);
+  };
+  list("languages", p.languages, Object.keys(languages()));
+  list("platforms", p.platforms, Object.keys(platforms));
+  list("approve", p.approve, GATES, true);
+  for (const [role, name] of Object.entries(p.providers)) {
+    const kind = role === "voice" || role === "image" || role === "video" ? role : "text";
+    if (!(role in DEFAULTS.providers)) errors.push(`providers has no role called ${role}.`);
+    else if (typeof name !== "string" || !/^[\w.:/#-]+$/.test(name)) errors.push(`Invalid provider in ${role}.`);
+    else if (!providers[kind][name.split("/")[0]]) errors.push(`${name.split("/")[0]} doesn't support ${role}. Options: ${Object.keys(providers[kind]).join(", ")}`);
+  }
+  if (p.music !== null && (typeof p.music !== "string" || path.basename(p.music) !== p.music || !fs.existsSync(path.join(ROOT, "music", p.music)))) errors.push("music must be the name of a file in the music/ folder.");
+  if (errors.length) throw new UsageError(errors.join("\n"));
+  // Sensitive channels require a person, even if the request says otherwise.
+  p.approve = GATES.filter((x) => p.approve.includes(x) || channel.alwaysApprove.includes(x));
+  p.topic = p.topic.trim();
+  return p;
+}
+
+export const formatsOf = (p: VideoRequest): Format[] => [...new Set(p.platforms.map((d) => platforms[d].format))];

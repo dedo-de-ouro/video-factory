@@ -1,0 +1,19 @@
+{
+  "channel": "curiosities",
+  "topic": "How long it takes to count to one billion",
+  "duration": 60,
+  "languages": ["pt-BR", "en-US", "es-MX"],
+  "platforms": ["youtube", "tiktok", "instagram"],
+  "scenes": "code",
+  "providers": {
+    "script": "claude-code",
+    "scenes": "claude-code",
+    "translation": "claude-code",
+    "review": "claude-code",
+    "voice": "edge",
+    "image": "openrouter/google/gemini-nano-banana-3",
+    "video": "openrouter/google/veo-3.1-lite"
+  },
+  "approve": ["script", "preview", "publishing"],
+  "limit_usd": 0
+}

@@ -1,0 +1,88 @@
+// Local API. It only answers this computer; don't expose it to the internet without a login in front.
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
+import { giveScore, result } from "../learning/score.ts";
+import { archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
+import { ROOT, languages, videoFolder } from "../core/config.ts";
+import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo } from "../core/factory.ts";
+import { UsageError } from "../core/types.ts";
+import { platforms } from "../platforms/index.ts";
+import { providers } from "../providers/index.ts";
+
+const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "style.css": ["style.css", "text/css"] };
+type Body = Record<string, unknown>;
+const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8" };
+export const options = () => ({ groups: listGroups(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
+
+export function createApi() {
+  // One video at a time: each one already uses several processor cores.
+  let queue = Promise.resolve(); const waitingOnes = new Set<string>(), progress = new Map<string, string>();
+  const enqueue = (id: string) => { if (waitingOnes.has(id)) return; waitingOnes.add(id); queue = queue.then(() => { waitingOnes.delete(id); return advance(id, (m) => progress.set(id, m)).finally(() => progress.delete(id)); }).catch((e) => console.error(`${id}: ${(e as Error).message}`)); };
+
+  const server = http.createServer(async (req, res) => {
+    const respond = (code: number, body: unknown) => { res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" }); res.end(JSON.stringify(body)); };
+    try {
+      // Stops a website open in the browser from using the factory behind the scenes.
+      const host = (req.headers.host ?? "").replace(/:\d+$/, ""), origin = req.headers.origin;
+      if (!["127.0.0.1", "localhost"].includes(host) || (origin && origin !== `http://${req.headers.host}`)) return respond(403, { error: "Access denied" });
+      const parts = new URL(req.url ?? "/", "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent), route = `${req.method} /${parts.map((p, i) => (i === 2 ? ":id" : p)).join("/")}`, id = parts[2];
+      const page = req.method === "GET" && parts.length < 2 && Object.hasOwn(PAGE, parts[0] ?? "") ? PAGE[parts[0] ?? ""] : null;
+      if (page) {
+        res.writeHead(200, { "Content-Type": `${page[1]}; charset=utf-8`, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache", "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" });
+        return void res.end(fs.readFileSync(path.join(ROOT, "web", page[0])));
+      }
+      let body: Body = {};
+      if (req.method === "POST") {
+        if (!req.headers["content-type"]?.startsWith("application/json")) return respond(415, { error: "Send application/json" });
+        const chunks: Buffer[] = []; let n = 0;
+        for await (const p of req) { n += (p as Buffer).length; if (n > 200_000) return respond(413, { error: "The request is too large" }); chunks.push(p as Buffer); }
+        try { body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as Body; } catch { return respond(400, { error: "Invalid JSON" }); }
+        if (typeof body !== "object" || !body || Array.isArray(body)) return respond(400, { error: "Send a JSON object" });
+      }
+      const text = (k: string) => (body[k] === undefined || body[k] === null ? "" : String(body[k]));
+      switch (route) {
+        case "GET /api/options": return respond(200, options());
+        case "POST /api/groups": return respond(201, { id: createGroup(body) });
+        case "POST /api/groups/:id": updateGroup(id, body); return respond(200, { id });
+        case "POST /api/channels": return respond(201, { id: createChannel(body) });
+        case "POST /api/channels/:id": updateChannel(id, body); return respond(200, { id });
+        case "POST /api/groups/:id/archive": case "POST /api/channels/:id/archive":
+          if (typeof body.archived !== "boolean") throw new UsageError("Set archived to true or false.");
+          archive(parts[1] as "groups" | "channels", id, body.archived); return respond(200, { id });
+        case "POST /api/forecast": return respond(200, { usd: await estimateVideo(text("video"), Number(body.duration), Number(body.formats)) });
+        case "GET /api/videos": return respond(200, listVideos().map((v) => ({ ...v, queued: waitingOnes.has(v.id) })));
+        case "POST /api/videos": { const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
+        case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), queued: waitingOnes.has(id), progress: progress.get(id) ?? null });
+        case "POST /api/videos/:id/resume": readRequest(id); enqueue(id); return respond(202, { id });
+        case "POST /api/videos/:id/approve": { const step = approve(id, text("step")); enqueue(id); return respond(202, { id, step }); }
+        case "POST /api/videos/:id/redo": redo(id, text("step"), text("correction"), text("scene") || null); enqueue(id); return respond(202, { id });
+        case "POST /api/videos/:id/limit": limit(id, Number(body.usd)); return respond(200, { id });
+        case "POST /api/videos/:id/score": giveScore(id, Number(body.score), text("comment")); return respond(201, { id });
+        case "POST /api/videos/:id/result": return respond(201, result(id, text("platform"), text("language"), text("period"), (body.metrics ?? {}) as object));
+        case "GET /api/lessons": return respond(200, listLessons());
+        case "POST /api/learn": return respond(200, await learn(text("channel"), text("provider") || undefined));
+        case "POST /api/lessons/:id": { const e = text("state"); if (e !== "approved" && e !== "rejected" && e !== "undone") throw new UsageError("state accepts approved, rejected or undone."); decideLesson(Number(id), e); return respond(200, { id }); }
+      }
+      if (req.method === "GET" && parts[0] === "api" && parts[1] === "videos" && parts[3] === "files") return sendFile(req, res, id, parts.slice(4)) || respond(404, { error: "File not found" });
+      respond(404, { error: "Address not found" });
+    } catch (e) {
+      if (e instanceof UsageError || e instanceof URIError) return respond(400, { error: e.message });
+      console.error(e); respond(500, { error: "Internal error. Check the terminal." });
+    }
+  });
+  server.on("listening", () => { for (const v of listVideos()) if (v.status === "running") enqueue(v.id); });
+  return server;
+}
+
+function sendFile(req: http.IncomingMessage, res: http.ServerResponse, id: string, parts: string[]): boolean {
+  readRequest(id);
+  const base = videoFolder(id), target = path.resolve(base, ...parts), kind = TYPES[path.extname(target)];
+  if (!target.startsWith(base + path.sep) || !kind || !fs.existsSync(target) || !fs.statSync(target).isFile()) return false;
+  const total = fs.statSync(target).size, m = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/), ini = m ? Number(m[1]) : 0, end = m?.[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+  if (ini > end) { res.writeHead(416, { "Content-Range": `bytes */${total}` }).end(); return true; }
+  res.writeHead(m ? 206 : 200, { "Content-Type": kind, "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes", "Content-Length": end - ini + 1, ...(m ? { "Content-Range": `bytes ${ini}-${end}/${total}` } : {}) });
+  fs.createReadStream(target, { start: ini, end: end }).on("error", () => res.destroy()).pipe(res);
+  return true;
+}

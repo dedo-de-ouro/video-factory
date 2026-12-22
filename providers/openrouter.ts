@@ -1,0 +1,112 @@
+import fs from "node:fs";
+import path from "node:path";
+import { save, readJson } from "../core/config.ts";
+import { UsageError } from "../core/types.ts";
+import type { Media, Text, Voice } from "./types.ts";
+
+const origin = () => process.env.OPENROUTER_API_ORIGIN || "https://openrouter.ai";
+const key = () => process.env.OPENROUTER_API_KEY || (() => { throw new UsageError("OPENROUTER_API_KEY is missing from the .env file"); })();
+const ready = () => (process.env.OPENROUTER_API_KEY ? null : "OPENROUTER_API_KEY is missing from the .env file");
+
+async function call(route: string, body?: unknown, timeoutMs = 300_000): Promise<Response> {
+  const url = route.startsWith("http") ? route : `${origin()}/api/v1${route}`;
+  // The key may only go to OpenRouter itself, even if the reply points to another address.
+  if (new URL(url).origin !== new URL(origin()).origin) throw new Error("OpenRouter pointed to an unexpected address.");
+  const r = await fetch(url, { method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  if (r.ok) return r;
+  const text = (await r.text()).slice(0, 400);
+  if (r.status === 401) throw new UsageError("OpenRouter refused the key. Check OPENROUTER_API_KEY in .env");
+  if (r.status === 402) throw new UsageError("No OpenRouter credit, or the key's limit was reached.");
+  throw new Error(`OpenRouter ${r.status}: ${text}`);
+}
+const requireModel = (m?: string) => m || (() => { throw new UsageError('Enter the model, for example "openrouter/anthropic/claude-sonnet-5-6".'); })();
+
+export const text: Text = {
+  isPaid: (m) => !m?.endsWith(":free"),
+  ready,
+  async generate({ system, message, model, search, images = [] }) {
+    const pictures = images.map((a) => ({ type: "image_url", image_url: { url: `data:image/${path.extname(a).slice(1).replace("jpg", "jpeg")};base64,${fs.readFileSync(a, "base64")}` } }));
+    const j = await (await call("/chat/completions", {
+      model: requireModel(model), messages: [{ role: "system", content: system }, { role: "user", content: pictures.length ? [{ type: "text", text: message }, ...pictures] : message }],
+      ...(search ? { plugins: [{ id: "web" }] } : {}), usage: { include: true },
+    }, 900_000)).json() as { choices?: { message?: { content?: string } }[]; usage?: { cost?: number } };
+    const t = j.choices?.[0]?.message?.content;
+    if (!t) throw new Error("OpenRouter returned an empty reply.");
+    return { text: t, usd: j.usage?.cost ?? 0 };
+  },
+};
+
+export const voice: Voice = {
+  isPaid: true, ready,
+  async speak({ text: t, voice: v, output }) {
+    // Here the voice comes as "author/model#voice-name".
+    const [model, name] = requireModel(v).split("#");
+    const r = await call("/audio/speech", { model: model, input: t, ...(name ? { voice: name } : {}), response_format: "mp3" });
+    fs.writeFileSync(output, Buffer.from(await r.arrayBuffer()));
+    const id = r.headers.get("x-generation-id");
+    let usd = 0;
+    if (id) try { usd = ((await (await call(`/generation?id=${encodeURIComponent(id)}`)).json()) as { data?: { total_cost?: number } }).data?.total_cost ?? 0; } catch { /* the cost may take a while to show up */ }
+    return { usd };
+  },
+};
+
+export const image: Media = {
+  ready,
+  estimate: async () => null,
+  async generate({ description, format, model, output }) {
+    const j = await (await call("/images", { model: requireModel(model), prompt: description, aspect_ratio: format, n: 1, response_format: "b64_json" })).json() as { data?: { b64_json?: string }[]; usage?: { cost?: number } };
+    const b = j.data?.[0]?.b64_json;
+    if (!b) throw new Error("OpenRouter didn't return the image.");
+    fs.writeFileSync(output, Buffer.from(b, "base64"));
+    return { usd: j.usage?.cost ?? 0 };
+  },
+};
+
+interface VideoModel { id: string; supported_durations: number[] | null; pricing_skus?: Record<string, string> }
+let catalog: Promise<VideoModel[]> | undefined;
+async function videoModel(id: string) {
+  // The catalog is public; it doesn't need the key.
+  catalog ??= fetch(`${origin()}/api/v1/videos/models`, { signal: AbortSignal.timeout(30_000) }).then(async (r) => { if (!r.ok) throw new Error(`Video catalog unavailable (${r.status})`); return ((await r.json()) as { data: VideoModel[] }).data; }).catch((e) => { catalog = undefined; throw e; });
+  const m = (await catalog).find((x) => x.id === id);
+  if (!m) throw new UsageError(`OpenRouter doesn't have the video model "${id}".`);
+  return m;
+}
+/** Shortest accepted duration that covers the request; if none does, the longest. */
+export function acceptedDuration(accepted: number[] | null, seconds: number) {
+  const ord = (accepted ?? []).filter((d) => d > 0).sort((a, b) => a - b);
+  return ord.length ? ord.find((d) => d >= seconds) ?? ord.at(-1)! : Math.ceil(seconds);
+}
+/** Price per second at 720p without sound. Null when it isn't charged per second. */
+export function pricePerSecond(skus: Record<string, string> = {}): number | null {
+  for (const k of ["duration_seconds_without_audio_720p", "duration_seconds_720p", "video_output_seconds_720p", "duration_seconds_without_audio", "duration_seconds_with_audio_720p", "duration_seconds"]) if (skus[k]) return Number(skus[k]);
+  for (const k of ["cents_per_video_output_second_720p", "cents_per_second_output_720p", "cents_per_second_output"]) if (skus[k]) return Number(skus[k]) / 100;
+  return null;
+}
+export const video: Media = {
+  ready,
+  async estimate({ model, seconds }) {
+    const m = await videoModel(requireModel(model)), price = pricePerSecond(m.pricing_skus);
+    return price === null ? null : price * acceptedDuration(m.supported_durations, seconds);
+  },
+  async generate({ description, format, model, seconds, output }) {
+    const m = await videoModel(requireModel(model)), receipt = `${output}.job.json`;
+    // The receipt keeps the job already paid for: if the factory crashes, it resumes instead of paying again.
+    if (!fs.existsSync(receipt)) {
+      const j = await (await call("/videos", { model: m.id, prompt: description, duration: acceptedDuration(m.supported_durations, seconds), resolution: "720p", aspect_ratio: format, generate_audio: false })).json() as { polling_url?: string };
+      if (!j.polling_url) throw new Error("OpenRouter didn't start the video job.");
+      save(receipt, { polling_url: j.polling_url });
+    }
+    const { polling_url } = readJson<{ polling_url: string }>(receipt), limit = Date.now() + 30 * 60_000;
+    for (;;) {
+      const s = await (await call(polling_url)).json() as { status: string; unsigned_urls?: string[]; error?: string; usage?: { cost?: number } };
+      if (s.status === "completed" && s.unsigned_urls?.[0]) {
+        fs.writeFileSync(output, Buffer.from(await (await call(s.unsigned_urls[0])).arrayBuffer()));
+        fs.rmSync(receipt);
+        return { usd: s.usage?.cost ?? 0 };
+      }
+      if (["failed", "cancelled", "expired"].includes(s.status)) { fs.rmSync(receipt); throw new Error(`The AI video wasn't generated (${s.status}): ${s.error ?? "no details"}`); }
+      if (Date.now() > limit) throw new Error("The AI video isn't ready yet. Run it again to keep waiting, without paying twice.");
+      await new Promise((r) => setTimeout(r, Number(process.env.FACTORY_WAIT_MS) || 15_000));
+    }
+  },
+};

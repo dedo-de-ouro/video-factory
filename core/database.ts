@@ -1,0 +1,30 @@
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs";
+import path from "node:path";
+import { dataFolder } from "./config.ts";
+
+let opened: { file: string; db: DatabaseSync } | undefined;
+export function stock(): DatabaseSync {
+  const file = path.join(dataFolder(), "factory.db");
+  if (opened?.file === file) return opened.db;
+  opened?.db.close();
+  fs.mkdirSync(dataFolder(), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, request TEXT NOT NULL, created TEXT NOT NULL, pid INTEGER);
+    CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, data TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS channels (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups(id), data TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS steps (video TEXT REFERENCES videos(id), step TEXT, state TEXT NOT NULL, detail TEXT, changed TEXT NOT NULL, PRIMARY KEY (video, step));
+    CREATE TABLE IF NOT EXISTS spending (video TEXT REFERENCES videos(id), step TEXT, provider TEXT, usd REAL, timestamp TEXT);
+    CREATE TABLE IF NOT EXISTS corrections (id INTEGER PRIMARY KEY, video TEXT REFERENCES videos(id), step TEXT, scene TEXT, text TEXT, timestamp TEXT);
+    CREATE TABLE IF NOT EXISTS scores (id INTEGER PRIMARY KEY, video TEXT REFERENCES videos(id), author TEXT, score REAL, criteria TEXT, comment TEXT, timestamp TEXT);
+    CREATE TABLE IF NOT EXISTS results (video TEXT REFERENCES videos(id), platform TEXT, language TEXT, period TEXT, metrics TEXT, timestamp TEXT, PRIMARY KEY (video, platform, language, period));
+    CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, channel TEXT, skill TEXT, text TEXT, evidence TEXT, state TEXT, timestamp TEXT);`);
+  opened = { file, db };
+  return db;
+}
+export const closeDatabase = () => { opened?.db.close(); opened = undefined; };
+export const now = () => new Date().toISOString();
+export const all = <T>(sql: string, ...v: (string | number | null)[]) => stock().prepare(sql).all(...v) as T[];
+export const one = <T>(sql: string, ...v: (string | number | null)[]) => stock().prepare(sql).get(...v) as T | undefined;
+export const run = (sql: string, ...v: (string | number | null)[]) => stock().prepare(sql).run(...v);

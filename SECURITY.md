@@ -1,0 +1,10 @@
+# Security
+
+Found a vulnerability? Don't open a public issue. Use **Security > Report a vulnerability** in this repository.
+
+## Before you use it
+
+- Keys live only in `.env`, which is kept out of Git. If a key leaks, revoke it with the provider.
+- The app and the API only answer on your own computer and have no login. Don't expose them to the internet.
+- Scenes are code written by AI. The factory checks that code and blocks internet access in the page that runs it. This lowers the risk but doesn't remove it.
+- Set a spending limit in your provider account too.

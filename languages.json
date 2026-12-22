@@ -1,0 +1,17 @@
+{
+  "pt-BR": {
+    "name": "Brazilian Portuguese",
+    "voice": "pt-BR-AntonioNeural",
+    "speed": "+6%"
+  },
+  "en-US": {
+    "name": "US English",
+    "voice": "en-US-AndrewNeural",
+    "speed": "+0%"
+  },
+  "es-MX": {
+    "name": "Mexican Spanish",
+    "voice": "es-MX-JorgeNeural",
+    "speed": "+0%"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "video-factory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Creates animated videos from one request, with swappable AI providers and HyperFrames rendering",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "bin": {
+    "factory": "factory.ts"
+  },
+  "scripts": {
+    "start": "node factory.ts serve",
+    "factory": "node factory.ts",
+    "types": "tsc --noEmit",
+    "test": "node --test \"tests/unit/*.test.ts\"",
+    "test:full": "node --test tests/full.test.ts"
+  },
+  "dependencies": {
+    "gsap": "3.15.1",
+    "hyperframes": "0.10.63"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}

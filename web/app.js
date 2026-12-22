@@ -1,0 +1,379 @@
+const screen = document.getElementById("screen"), dialog = document.getElementById("dialog"), notice = document.getElementById("notice");
+let options;
+
+/** Creates an element. Text always goes in as text, never as HTML. */
+function el(name, attributes = {}, ...children) {
+  const e = document.createElement(name);
+  for (const [k, v] of Object.entries(attributes)) {
+    if (v === undefined || v === false || v === null) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k in e && k !== "list" && k !== "form") e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...children.flat().filter((f) => f !== null && f !== undefined && f !== false));
+  return e;
+}
+async function api(route, body) {
+  let r;
+  try { r = await fetch(`/api/${route}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); }
+  catch { throw new Error("The factory didn't respond. Check that it is open in the terminal."); }
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+const reload = async () => { options = await api("options"); };
+let timer;
+function notify(text, undo) {
+  clearTimeout(timer);
+  notice.replaceChildren(text, ...(undo ? [el("button", { type: "button", onclick: undo }, "Undo")] : []));
+  timer = setTimeout(() => notice.replaceChildren(), 10_000);
+}
+/** Runs an action with the button locked, so a double click doesn't repeat it. */
+async function busy(button, error, fn) {
+  error.textContent = ""; button.disabled = true;
+  try { await fn(); } catch (e) { error.textContent = e.message; error.scrollIntoView({ block: "nearest" }); } finally { button.disabled = false; }
+}
+
+let serial = 0;
+function field(caption, input, help) {
+  input.id ||= `c${++serial}`;
+  const hint = help && el("p", { className: "hint", id: `${input.id}-help` }, help);
+  if (hint) input.setAttribute("aria-describedby", hint.id);
+  return el("div", {}, el("label", { className: "label", htmlFor: input.id }, caption), input, hint);
+}
+/** Choice buttons. items: [{value, name, hint, color, missing}]. */
+function choice(title, items, checkedOnes, { multiple = false, frames = false, changed = () => {} } = {}) {
+  const name = `e${++serial}`;
+  const inputs = items.map((i) => el("input", { type: multiple ? "checkbox" : "radio", name: name, value: i.value, checked: checkedOnes.includes(i.value), disabled: Boolean(i.missing), onchange: () => changed(read()) }));
+  const read = () => inputs.filter((x) => x.checked).map((x) => x.value);
+  const box = el("fieldset", {}, el("legend", {}, title), el("div", { className: frames ? "frames" : "options" }, items.map((i, k) => {
+    const dot = i.color && el("span", { className: "color", ariaHidden: "true" }); if (dot) dot.style.background = i.color;
+    return el("label", { className: "option" }, inputs[k], dot, el("span", {}, i.name), (i.missing || i.hint) && el("small", {}, i.missing || i.hint));
+  })));
+  return Object.assign(box, { read });
+}
+const checkboxes = (title, items, checkedOnes) => {
+  const e = items.map(([value, name]) => ({ name, c: el("input", { type: "checkbox", value: value, checked: checkedOnes.includes(value) }) }));
+  return Object.assign(el("fieldset", {}, el("legend", {}, title), e.map((x) => el("label", { className: "check" }, x.c, x.name))), { read: () => e.filter((x) => x.c.checked).map((x) => x.c.value), boxes: e.map((x) => x.c) });
+};
+const rows = (t) => t.split("\n").map((x) => x.trim()).filter(Boolean);
+const GATES = [["script", "Script"], ["preview", "Preview"], ["publishing", "Publishing"]];
+const activeOnes = () => options.groups.filter((g) => !g.archived).map((g) => ({ ...g, channels: g.channels.filter((c) => !c.archived) }));
+const languageName = (id) => { const n = options.languages[id]?.name ?? id; return n[0].toUpperCase() + n.slice(1); };
+const languageItems = () => Object.keys(options.languages).map((v) => ({ value: v, name: languageName(v) }));
+const platformItems = () => Object.entries(options.platforms).map(([v, d]) => ({ value: v, name: d.name }));
+const dollars = (v) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+// ---------- New video ----------
+const DRAFT = "factory-draft";
+const saved = () => { try { return JSON.parse(localStorage.getItem(DRAFT)) ?? {}; } catch { return {}; } };
+const NAMES = { "claude-code": "Claude Code", codex: "Codex", openrouter: "OpenRouter", edge: "Edge, free" };
+
+function newVideo() {
+  const groups = activeOnes().filter((g) => g.channels.length);
+  if (!groups.length) return screen.replaceChildren(el("h1", {}, "New video"), el("div", { className: "card body" }, el("p", {}, "To create a video, add a group and at least one channel in it."), el("div", {}, el("button", { type: "button", className: "primary", onclick: () => { location.hash = "channels"; } }, "Add channels"))));
+
+  const r = saved(), S = { topic: "", duration: 90, scenes: "code", limit: 0, ...r };
+  const channelOf = (id) => groups.flatMap((g) => g.channels).find((c) => c.id === id);
+  let channel = channelOf(S.channel) ?? groups[0].channels[0], group = groups.find((g) => g.id === channel.group);
+  const ofChannel = !channelOf(r.channel);
+  S.languages = (ofChannel ? channel.languages : S.languages ?? channel.languages).filter((x) => options.languages[x]);
+  S.platforms = (ofChannel ? channel.platforms : S.platforms ?? channel.platforms).filter((x) => options.platforms[x]);
+
+  const topic = el("textarea", { rows: 2, maxLength: 500, value: S.topic, placeholder: "Why ice floats", oninput: () => { S.topic = topic.value; error.textContent = ""; store(); } });
+  const channelSlot = el("div"), languageSlot = el("div"), platformSlot = el("div"), approveSlot = el("div");
+  const languages = () => languageSlot.replaceChildren(choice("Languages", languageItems().map((i) => ({ ...i, hint: S.languages.length > 1 && S.languages[0] === i.value ? "original" : null })), S.languages, { multiple: true, changed: (v) => {
+    // Keeps the order of choice: the first is the original.
+    S.languages = [...S.languages.filter((x) => v.includes(x)), ...v.filter((x) => !S.languages.includes(x))];
+    const focused = document.activeElement?.value; languages(); languageSlot.querySelector(`input[value="${CSS.escape(focused ?? "")}"]`)?.focus(); summary();
+  } }));
+  const networks = () => platformSlot.replaceChildren(choice("Where you'll publish", platformItems(), S.platforms, { multiple: true, changed: (v) => { S.platforms = v; summary(); } }));
+  const approve = () => {
+    const f = checkboxes("Stop for my approval", GATES, [...(S.approve ?? GATES.map((p) => p[0])), ...group.alwaysApprove]);
+    f.boxes.forEach((c) => { c.disabled = group.alwaysApprove.includes(c.value); c.addEventListener("change", () => { S.approve = f.read(); summary(); }); });
+    if (group.alwaysApprove.length) f.append(el("p", { className: "hint" }, `The group ${group.name} always requires: ${GATES.filter((p) => group.alwaysApprove.includes(p[0])).map((p) => p[1].toLowerCase()).join(" e ")}.`));
+    approveSlot.replaceChildren(f);
+  };
+  const useChannel = (c) => { channel = c; S.channel = c.id; S.languages = [...c.languages]; S.platforms = [...c.platforms]; languages(); networks(); approve(); summary(); };
+  const channels = () => channelSlot.replaceChildren(choice("Channel", group.channels.map((c) => ({ value: c.id, name: c.name })), [channel.id], { changed: ([v]) => useChannel(channelOf(v)) }));
+  const groupChoice = choice("Group", groups.map((g) => ({ value: g.id, name: g.name, color: g.colors[0] })), [group.id], { changed: ([v]) => { group = groups.find((g) => g.id === v); channel = group.channels[0]; channels(); useChannel(channel); } });
+
+  const missing = (kind) => { const p = options.providers[kind]; return p.some((x) => !x.missing) ? null : `Unavailable: ${p[0].missing}`; };
+  const sceneItems = [{ value: "code", name: "Animation", hint: "Made in code" }, { value: "image", name: "AI images", hint: "OpenRouter, paid", missing: missing("image") }, { value: "video", name: "AI video", hint: "OpenRouter, paid", missing: missing("video") }, { value: "stock", name: "Stock footage", hint: "Pexels, free", missing: missing("stock") }];
+  if (sceneItems.find((i) => i.value === S.scenes)?.missing !== null && S.scenes !== "code") S.scenes = "code";
+  const scenes = choice("How the scenes are made", sceneItems, [S.scenes], { frames: true, changed: ([v]) => { S.scenes = v; media(); summary(); } });
+  const time = el("span"), duration = el("input", { type: "range", min: 15, max: 600, step: 15, value: S.duration, oninput: () => { S.duration = Number(duration.value); summary(); } });
+  const ceiling = el("span"), limit = el("input", { type: "range", min: 0, max: 50, step: 1, value: S.limit, oninput: () => { S.limit = Number(limit.value); summary(); } });
+
+  S.providers = { script: "claude-code", scenes: "claude-code", translation: "claude-code", review: "claude-code", voice: "edge", ...S.providers };
+  const who = (role, name, kind) => {
+    const [current, ...m] = S.providers[role].split("/"), id = `q-${role}`;
+    const model = el("input", { type: "text", className: "full", value: m.join("/"), placeholder: kind === "voice" ? "author/model#voice" : "author/model", ariaLabel: `OpenRouter model for ${name.toLowerCase()}`, hidden: current !== "openrouter", oninput: () => run() });
+    const list = el("select", { id, onchange: () => run() }, options.providers[kind].map((p) => el("option", { value: p.name, disabled: Boolean(p.missing), selected: p.name === current }, `${NAMES[p.name] ?? p.name}${p.missing ? " (unavailable)" : ""}`)));
+    const run = () => { model.hidden = list.value !== "openrouter"; S.providers[role] = list.value === "openrouter" ? `openrouter/${model.value.trim()}` : list.value; summary(); };
+    return [el("label", { htmlFor: id }, name), list, model];
+  };
+  const missingList = [...new Set(["text", "voice"].flatMap((t) => options.providers[t]).filter((p) => p.missing).map((p) => `${NAMES[p.name] ?? p.name}: ${p.missing}`))];
+  const mediaSlot = el("div");
+  const media = () => {
+    if (S.scenes !== "image" && S.scenes !== "video") return mediaSlot.replaceChildren();
+    const role = S.scenes; S.providers[role] ??= role === "image" ? "openrouter/google/gemini-nano-banana-3" : "openrouter/google/veo-3.1-lite";
+    const m = el("input", { type: "text", value: S.providers[role].replace("openrouter/", ""), oninput: () => { S.providers[role] = `openrouter/${m.value.trim()}`; summary(); } });
+    mediaSlot.replaceChildren(field(role === "image" ? "OpenRouter image model" : "OpenRouter video model", m));
+  };
+
+  const total = el("strong"), cost = el("p", { className: "hint" }), hint = el("span", { className: "hint" }), error = el("p", { className: "error", role: "alert" });
+  const formats = () => new Set(S.platforms.map((d) => options.platforms[d].format));
+  const store = () => { try { localStorage.setItem(DRAFT, JSON.stringify(S)); } catch { /* no space: carry on without a draft */ } };
+  let poll = 0, wait;
+  function summary() {
+    S.channel = channel.id; error.textContent = "";
+    const f = formats(), n = f.size * S.languages.length, m = Math.floor(S.duration / 60), s = S.duration % 60;
+    time.textContent = [m && `${m} min`, s && `${s} s`].filter(Boolean).join(" ");
+    ceiling.textContent = dollars(S.limit);
+    total.textContent = n ? `${n} ${n > 1 ? "videos" : "video"} to ${channel.name}: ${S.languages.length} ${S.languages.length > 1 ? "languages" : "language"}, ${[f.has("16:9") && "landscape", f.has("9:16") && "portrait"].filter(Boolean).join(" e ")}` : "Choose at least one language and one platform.";
+    const p = new Set([...(S.approve ?? GATES.map((x) => x[0])), ...group.alwaysApprove]).size;
+    hint.textContent = `${p} ${p === 1 ? "stop" : "stops"}, up to ${dollars(S.limit)}`;
+    const v = ++poll; clearTimeout(wait);
+    const anyPaid = ["script", "scenes", "translation", "review", "voice"].some((x) => S.providers[x].startsWith("openrouter"));
+    if (S.scenes === "video" && n) {
+      cost.textContent = "Calculating the price…";
+      wait = setTimeout(async () => {
+        let t;
+        try { const { usd } = await api("forecast", { video: S.providers.video, duration: S.duration, formats: f.size }); t = usd === null ? "This model doesn't say its price in advance." : `Scenes from ${dollars(usd)}.${usd > S.limit ? " Raise the spending limit to allow it." : ""}`; } catch (e) { t = e.message; }
+        if (v === poll) cost.textContent = t;
+      }, 400);
+    } else if (S.scenes === "image" || anyPaid) cost.textContent = S.limit ? "The cost shows up after each use, up to the spending limit." : "Raise the spending limit to allow paid use.";
+    else cost.textContent = "No charge per use. It counts toward your AI plan's limit.";
+    store();
+  }
+
+  const create = el("button", { type: "button", className: "primary", onclick: () => busy(create, error, async () => {
+    const stop = (x, e) => { e.focus(); throw new Error(x); };
+    if (topic.value.trim().length < 3) stop("Write what the video is about.", topic);
+    if (!S.languages.length) stop("Choose at least one language.", languageSlot.querySelector("input"));
+    if (!S.platforms.length) stop("Choose at least one platform.", platformSlot.querySelector("input"));
+    const { id } = await api("videos", { channel: channel.id, topic: topic.value.trim(), duration: S.duration, languages: S.languages, platforms: S.platforms, scenes: S.scenes, providers: S.providers, approve: S.approve ?? GATES.map((x) => x[0]), limit_usd: S.limit });
+    topic.value = S.topic = ""; store();
+    location.hash = `video/${encodeURIComponent(id)}`;
+  }) }, "Create video");
+
+  screen.replaceChildren(el("h1", {}, "New video"), el("div", { className: "card" },
+    el("div", { className: "body" }, field("What is the video about?", topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), scenes, mediaSlot,
+      el("div", {}, el("label", { className: "label", htmlFor: (duration.id = "duration") }, "Length: ", time), duration),
+      el("details", {}, el("summary", {}, "AIs, approvals and spending ", hint), el("div", { className: "two" },
+        el("div", {}, el("div", { className: "pair" }, who("script", "Script", "text"), who("scenes", "Animation", "text"), who("translation", "Translation", "text"), who("review", "Review and score", "text"), who("voice", "Voice", "voice")), missingList.map((x) => el("p", { className: "hint" }, x))),
+        el("div", {}, approveSlot, el("label", { className: "label", htmlFor: (limit.id = "limit") }, "Spending limit: ", ceiling), limit)))),
+    el("div", { className: "footer" }, el("div", {}, total, cost, error), create)));
+  channels(); languages(); networks(); approve(); media(); summary();
+}
+
+// ---------- Channels ----------
+function channelsScreen() {
+  const groups = activeOnes(), outside = options.groups.flatMap((g) => g.archived ? [{ kind: "groups", id: g.id, name: g.name, hint: "group and its channels" }] : g.channels.filter((c) => c.archived).map((c) => ({ kind: "channels", id: c.id, name: c.name, hint: `channel in ${g.name}` })));
+  const archiveItem = async (kind, id, name, yes) => {
+    try { await api(`${kind}/${encodeURIComponent(id)}/archive`, { archived: yes }); await reload(); channelsScreen(); notify(`${name} ${yes ? "was archived" : "back"}.`, yes ? () => archiveItem(kind, id, name, false) : null); }
+    catch (e) { notify(e.message); }
+  };
+  screen.replaceChildren(
+    el("div", { className: "row" }, el("div", {}, el("h1", {}, "Channels"), el("p", { className: "hint" }, "The group sets the style. Its channels follow it.")), el("button", { type: "button", className: "primary", onclick: () => groupDialog() }, "New group")),
+    ...(groups.length ? groups.map((g) => {
+      const dot = el("span", { className: "color", ariaHidden: "true" }); dot.style.background = g.colors[0] ?? "transparent";
+      return el("section", { className: "card" },
+        el("div", { className: "row group-top" }, el("div", {}, el("h2", {}, dot, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: `Add channel to ${g.name}`, onclick: () => channelDialog(g) }, "Add channel"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, "Edit"))),
+        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.tone || c.visual ? " · own style" : ""}`)), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit"))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
+    }) : [el("div", { className: "card body" }, el("p", {}, "Create the first group, such as Cooking or Technology, and put your channels in it."))]),
+    ...(outside.length ? [el("details", {}, el("summary", {}, `Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.score)), el("button", { type: "button", ariaLabel: `Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, "Restore")))))] : []),
+  );
+}
+
+function openDialog(title, fields, saveForm, archive) {
+  let touched = false;
+  const error = el("p", { className: "error", role: "alert" }), button = el("button", { type: "submit", className: "primary" }, "Save");
+  const closeDialog = () => { if (!touched || confirm("Discard your changes?")) dialog.close(); };
+  dialog.replaceChildren(el("form", { noValidate: true, oninput: () => { touched = true; }, onsubmit: (e) => { e.preventDefault(); busy(button, error, async () => { const text = await saveForm(); dialog.close(); await reload(); channelsScreen(); notify(text); }); } },
+    el("div", { className: "body" }, el("h2", { id: "dialog-title" }, title), fields, error),
+    el("div", { className: "footer" }, archive ? el("div", {}, el("button", { type: "button", className: "quiet", onclick: () => { dialog.close(); archive(); } }, "Archive")) : el("div"), el("div", { className: "options" }, el("button", { type: "button", onclick: closeDialog }, "Cancel"), button))));
+  dialog.oncancel = (e) => { e.preventDefault(); closeDialog(); };
+  dialog.showModal();
+  dialog.querySelector("input[type=text]").focus();
+}
+
+function groupDialog(g, archiveItem) {
+  const name = el("input", { type: "text", maxLength: 60, value: g?.name ?? "", placeholder: "Café" });
+  const channels = el("textarea", { rows: 3, placeholder: "Quick recipes\nWorld kitchen" });
+  const tone = el("input", { type: "text", maxLength: 300, value: g?.tone ?? "clear and direct" });
+  const visual = el("textarea", { rows: 3, maxLength: 600, value: g?.visual ?? "flat shapes, strong colors and simple characters" });
+  const rules = el("textarea", { rows: 4, value: g?.rules.join("\n") ?? "Cite the source of every fact" });
+  const colors = (g?.colors.length ? g.colors : ["#FFC93C", "#5A46C8", "#FF6B57", "#16A394", "#1B1B3A"]).map((c, i) => el("input", { type: "color", value: c.toLowerCase(), ariaLabel: `Color ${i + 1}` }));
+  const approve = checkboxes("Always require my approval for", GATES, g?.alwaysApprove ?? []);
+  openDialog(g ? `Edit ${g.name}` : "New group", [
+    field("Group name", name), !g && field("Channels in this group", channels, "One per line. They start in Portuguese and on YouTube; you can change that later."),
+    field("Tone", tone), field("Visual", visual), el("fieldset", {}, el("legend", {}, "Colors"), el("div", { className: "colors" }, colors)), field("Rules", rules, "One per line. The AI follows them all."), approve,
+  ], async () => {
+    const data = { name: name.value, tone: tone.value, visual: visual.value, colors: colors.map((c) => c.value.toUpperCase()), rules: rows(rules.value), alwaysApprove: approve.read() };
+    if (g) { await api(`groups/${encodeURIComponent(g.id)}`, data); return `${name.value.trim()} was updated.`; }
+    const list = rows(channels.value).map((n) => ({ name: n, languages: ["pt-BR"], platforms: ["youtube"] }));
+    await api("groups", { ...data, channels: list });
+    return `${name.value.trim()} was created with ${list.length} ${list.length === 1 ? "channel" : "channels"}.`;
+  }, g && (() => archiveItem("groups", g.id, g.name, true)));
+}
+
+function channelDialog(g, c, archiveItem) {
+  const name = el("input", { type: "text", maxLength: 60, value: c?.name ?? "", placeholder: "Quick recipes" });
+  const group = el("select", {}, activeOnes().map((x) => el("option", { value: x.id, selected: x.id === g.id }, x.name)));
+  const languages = choice("Usual languages", languageItems(), c?.languages ?? ["pt-BR"], { multiple: true }), networks = choice("Usual platforms", platformItems(), c?.platforms ?? ["youtube"], { multiple: true });
+  const tone = el("input", { type: "text", maxLength: 300, value: c?.tone ?? "", placeholder: g.tone }), visual = el("textarea", { rows: 3, maxLength: 600, value: c?.visual ?? "", placeholder: g.visual }), rules = el("textarea", { rows: 3, value: c?.rules.join("\n") ?? "" });
+  openDialog(c ? `Edit ${c.name}` : `New channel in ${g.name}`, [
+    field("Channel name", name), c && field("Group", group), languages, networks,
+    el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length)) }, el("summary", {}, "Own style ", el("span", { className: "hint" }, "empty follows the group")), el("div", { className: "body" }, field("Tone", tone), field("Visual", visual), field("Extra rules", rules, "One per line. Added to the group's rules."))),
+  ], async () => {
+    // The language that was already the original stays first.
+    const chosen = languages.read(), before = (c?.languages ?? []).filter((x) => chosen.includes(x));
+    await api(c ? `channels/${encodeURIComponent(c.id)}` : "channels", { group: c ? group.value : g.id, name: name.value, languages: [...before, ...chosen.filter((x) => !before.includes(x))], platforms: networks.read(), tone: tone.value, visual: visual.value, rules: rows(rules.value) });
+    return `${name.value.trim()} was ${c ? "updated" : "created"}.`;
+  }, c && (() => archiveItem("channels", c.id, c.name, true)));
+}
+
+// ---------- Videos ----------
+const STEPS = { script: "Script", translation: "Translation", voice: "Narration", scenes: "Scenes", preview: "Preview", generate: "Final video", score: "Score", files: "Files" };
+const ASKS = { script: "Check the script", preview: "Check the preview", score: "Check the final video" };
+const CRITERIA = { hook: "Hook", clarity: "Clarity", visual: "Visual", pacing: "Pacing", originality: "Originality" };
+const FORMAT = { "16:9": "landscape", "9:16": "portrait" };
+const isWorking = (v) => v.active || v.queued;
+/** Status in words. "stopped" is a video nobody is working on now, as after closing the terminal. */
+function state(v) {
+  if (v.status === "ready") return { kind: "good", text: "Ready" };
+  if (v.status === "waiting") return { kind: "waiting", text: ASKS[v.step] ?? "Waiting for you" };
+  if (v.active) return { kind: "", text: `Working: ${STEPS[v.step].toLowerCase()}` };
+  if (v.queued) return { kind: "", text: "In line" };
+  if (v.status === "error") return { kind: "bad", text: `Stopped at ${STEPS[v.step].toLowerCase()}` };
+  return { kind: "bad", text: "Stopped" };
+}
+const badge = (v) => { const e = state(v); return el("span", { className: `badge ${e.kind}` }, e.text); };
+const formatDate = (d) => new Date(d).toLocaleString("en-US", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+let visit = 0, nextPoll;
+/** Repeats the query while the person is on this screen. */
+function repeatLater(ms, fn) { const v = visit; clearTimeout(nextPoll); nextPoll = setTimeout(() => { if (v === visit) fn(); }, ms); }
+const updateCount = (l) => { const n = l.filter((v) => v.status === "waiting").length; document.querySelector('nav a[href="#videos"]').textContent = n ? `Videos (${n})` : "Videos"; };
+
+async function videosScreen() {
+  const v0 = visit;
+  let before = "";
+  const draw = (list) => {
+    const part = (title, l) => l.length ? el("section", { className: "card" }, el("h2", { className: "part" }, title), el("ul", { className: "channels" }, l.map((v) => el("li", {}, el("div", {}, el("h3", {}, el("a", { href: `#video/${encodeURIComponent(v.id)}` }, v.topic)), el("p", { className: "hint" }, `${v.channel} · ${formatDate(v.created)}`)), badge(v))))) : null;
+    const wait = list.filter((v) => v.status === "waiting"), finished = list.filter((v) => v.status === "ready"), working = list.filter((v) => !wait.includes(v) && !finished.includes(v) && isWorking(v)), stopped = list.filter((v) => ![...wait, ...finished, ...working].includes(v));
+    const focused = document.activeElement?.getAttribute("href");
+    screen.replaceChildren(...[el("h1", {}, "Videos"), part("Waiting for you", wait), part("Stopped halfway", stopped), part("In progress", working), part("Ready", finished), list.length ? null : el("div", { className: "card body" }, el("p", {}, "Your videos show up here, from script to finished files."), el("div", {}, el("button", { type: "button", className: "primary", onclick: () => { location.hash = "new"; } }, "Create the first video")))].filter(Boolean));
+    if (focused) screen.querySelector(`a[href="${CSS.escape(focused)}"]`)?.focus();
+  };
+  const refresh = async () => {
+    const list = await api("videos"), now = JSON.stringify(list);
+    if (v0 !== visit) return;
+    updateCount(list);
+    if (now !== before) { before = now; draw(list); }
+    repeatLater(list.some(isWorking) ? 4000 : 20_000, () => refresh().catch((e) => { notify(e.message); repeatLater(10_000, refresh); }));
+  };
+  await refresh();
+}
+
+async function videoScreen(id) {
+  const v0 = visit, route = `videos/${encodeURIComponent(id)}`, v = await api(route);
+  const file = (...p) => `/api/${route}/files/${p.map(encodeURIComponent).join("/")}`;
+  const read = async (...p) => { const r = await fetch(file(...p)); if (!r.ok) throw new Error("A file from this video wasn't found."); return r; };
+  const did = (name) => ["done", "waiting"].includes(v.steps.find((e) => e.step === name).state);
+  const script = did("script") ? await (await read(`script.${v.request.languages[0]}.json`)).json() : null;
+  const ready = v.status === "ready", waitingOnes = v.status === "waiting";
+  const texts = ready ? await Promise.all(v.request.platforms.flatMap((d) => v.request.languages.map(async (i) => ({ d, i, title: await (await read("publish", d, i, "title.txt")).text(), description: await (await read("publish", d, i, "description.txt")).text(), notices: rows(await (await read("publish", d, i, "before-publishing.txt")).text()) })))) : [];
+  if (v0 !== visit) return;
+
+  const error = el("p", { className: "error", role: "alert" });
+  const act = (button, body, action) => busy(button, error, async () => { await body(); if (v0 !== visit) return; notify(action); await videoScreen(id); screen.focus(); });
+  const button = (text, action, notice, cssClass = "") => { const b = el("button", { type: "button", className: cssClass, onclick: () => act(b, action, notice) }, text); return b; };
+  const formats = [...new Set(v.request.platforms.map((d) => options.platforms[d].format))];
+  // The version in the address keeps the browser from showing the old preview after a redo.
+  const film = (caption, f, step, ...p) => el("figure", { className: f === "9:16" ? "film tall" : "film" }, el("video", { controls: true, preload: "metadata", playsInline: true, src: `${file(...p)}?v=${encodeURIComponent(v.steps.find((e) => e.step === step).changed)}`, ariaLabel: caption }), el("figcaption", {}, caption));
+
+  /** Change request: says what to change and where. The text is also used for learning. */
+  function changeForm() {
+    const onlyScript = v.step === "script", text = el("textarea", { rows: 3, maxLength: 4000, placeholder: onlyScript ? "Start with the question and remove the second scene" : "Make the number bigger and keep it on screen longer" });
+    const where = el("select", {}, el("option", { value: "scenes" }, "All scenes"), script.scenes.map((c, i) => el("option", { value: `scenes:${c.id}` }, `Scene ${i + 1}: ${c.line.length > 50 ? `${c.line.slice(0, 50)}…` : c.line}`)), el("option", { value: "script" }, "The script (redoes everything after it)"));
+    const send = button("Ask for a change", async () => {
+      if (text.value.trim().length < 3) { text.focus(); throw new Error("Write what should change."); }
+      const [step, scene] = onlyScript ? ["script"] : where.value.split(":");
+      await api(`${route}/redo`, { step, scene, correction: text.value.trim() });
+    }, "Change requested.");
+    return el("details", {}, el("summary", {}, "Ask for a change"), el("div", { className: "fields" }, !onlyScript && field("Where", where), field("What to change", text), el("div", {}, send)));
+  }
+  const link = (u) => { try { return ["http:", "https:"].includes(new URL(u).protocol) ? el("a", { href: u, target: "_blank", rel: "noreferrer" }, u) : u; } catch { return u; } };
+  const scriptView = () => el("div", { className: "fields" }, el("div", {}, el("h3", {}, script.title), el("p", { className: "hint" }, script.description)),
+    el("ol", { className: "scenes" }, script.scenes.map((c) => el("li", {}, el("p", {}, c.line), Object.keys(c.screen).length > 0 && el("p", { className: "hint" }, `On screen: ${Object.values(c.screen).join(" · ")}`), el("details", {}, el("summary", {}, "What the scene will look like"), el("p", { className: "hint" }, c.visual))))),
+    el("div", {}, el("h3", {}, "Sources"), script.sources.length ? el("ul", { className: "sources" }, script.sources.map((f) => el("li", {}, `${f.claim}: `, link(f.url)))) : el("p", { className: "error" }, "No sources. Check the facts before approving.")));
+  const scoreView = () => { const n = v.scores.filter((x) => x.author !== "person").at(-1); if (!n) return null; const c = JSON.parse(n.criteria ?? "{}"); return el("div", {}, el("h3", {}, `Score from the AI reviewer: ${n.score.toLocaleString("en-US")}`), el("p", { className: "hint" }, Object.entries(c).map(([k, x]) => `${CRITERIA[k] ?? k} ${x}`).join(" · ")), n.comment && el("ul", { className: "sources" }, rows(n.comment).map((x) => el("li", {}, x)))); };
+  const films = () => {
+    if (did("generate")) return el("div", { className: "films" }, v.request.languages.flatMap((i) => formats.map((f) => film(`${languageName(i)}, ${FORMAT[f]}`, f, "generate", "final", `${i}-${f.replace(":", "x")}.mp4`))));
+    if (did("preview")) return el("div", { className: "films" }, formats.map((f) => film(`Preview, ${FORMAT[f]}`, f, "preview", "preview", `${f.replace(":", "x")}.mp4`)));
+    return null;
+  };
+
+  const parts = [], alive = el("p", { className: "hint" }, v.progress);
+  if (waitingOnes) {
+    const pre = v.forecast, name = { script: "Approve script", preview: "Approve preview", score: "Approve video" }[v.step];
+    const after = { script: "Next, the narration and the scenes are made.", preview: `Next, ${v.request.languages.length * formats.length > 1 ? "the final videos are rendered" : "the final video is rendered"}.`, score: "Next, the files for each platform are prepared. Nothing is published by itself." }[v.step];
+    parts.push(el("section", { className: "card" }, el("div", { className: "body" }, el("h2", {}, ASKS[v.step]), v.step === "script" ? scriptView() : films(), v.step === "score" && scoreView(), changeForm(),
+      pre?.paidCount > 0 && el("p", {}, `Paid scenes to generate: ${pre.paidCount}, about ${dollars(pre.usd)}${pre.unknown ? `, plus ${pre.unknown} with no price known in advance` : ""}. Your spending limit is ${dollars(v.request.limit_usd)}.`), error),
+      el("div", { className: "footer" }, el("p", { className: "hint" }, after), button(name, () => api(`${route}/approve`, { step: v.step }), "Approved.", "primary"))));
+  } else if (ready) {
+    const copy = (caption, text) => { const b = el("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(text); notify(`${caption} copied.`); } catch { notify("Couldn't copy. Download the text file."); } } }, `Copy ${caption.toLowerCase()}`); return b; };
+    const score = el("input", { type: "range", min: 0, max: 100, step: 5, value: v.scores.filter((x) => x.author === "person").at(-1)?.score ?? 70, oninput: () => { value.textContent = score.value; } }), value = el("span", {}, score.value), comment = el("input", { type: "text", maxLength: 4000, placeholder: "The start was gripping, the ending ran long" });
+    score.id = "score";
+    parts.push(el("section", { className: "card body" }, el("h2", {}, "Finished videos"), films(), changeForm(), error),
+      el("section", { className: "card" }, el("h2", { className: "part" }, "Files to publish"), el("ul", { className: "channels" }, texts.map((t) => { const name = `${id}-${t.d}-${t.i}`; return el("li", {}, el("div", {}, el("h3", {}, `${options.platforms[t.d].name}, ${languageName(t.i)}`), el("p", {}, t.title), t.notices.map((x) => el("p", { className: "hint" }, x))), el("div", { className: "options" }, el("a", { className: "button", href: file("publish", t.d, t.i, "video.mp4"), download: `${name}.mp4` }, "Download video"), el("a", { className: "button", href: file("publish", t.d, t.i, "captions.srt"), download: `${name}.srt` }, "Download captions"), copy("Title", t.title), copy("Description text", t.description))); }))),
+      el("section", { className: "card body" }, el("h2", {}, "Scores"), scoreView(), el("div", {}, el("label", { className: "label", htmlFor: "score" }, "Your score: ", value), score), field("Comment", comment, "Optional. The score helps the factory learn what works on this channel."), el("div", {}, button("Save score", () => api(`${route}/score`, { score: Number(score.value), comment: comment.value }), "Score saved."))));
+  } else if (isWorking(v)) {
+    parts.push(el("section", { className: "card body" }, el("h2", {}, v.active ? `Working: ${STEPS[v.step].toLowerCase()}` : "In line"), el("p", {}, v.active ? "You can leave this page. The work continues while the factory is open in the terminal." : "Starts when the video ahead stops or finishes."), alive));
+  } else {
+    const fail = v.steps.find((e) => e.step === v.step), noBudget = v.status === "error" && /in the limit/.test(fail.detail ?? "");
+    const ceiling = el("input", { type: "number", min: 0, max: 1000, step: 1, value: Math.max(1, v.request.limit_usd) });
+    parts.push(el("section", { className: "card body" }, el("h2", {}, v.status === "error" ? `Stopped at ${STEPS[v.step].toLowerCase()}` : "Stopped"), el("p", {}, v.status === "error" ? (fail.detail ?? "").replace(/ Raise it with: .*/, "") : "This video stopped halfway. What was already done is saved."), noBudget && field("New spending limit, in dollars", ceiling, "This is the total for this video, including what was already spent."), error,
+      el("div", {}, button(noBudget ? "Change the limit and resume" : v.status === "error" ? "Try again" : "Resume", async () => { if (noBudget) await api(`${route}/limit`, { usd: Number(ceiling.value.replace(",", ".")) }); await api(`${route}/resume`, {}); }, "Resuming from where it stopped.", "primary"))));
+  }
+
+  const stateName = { done: "done", running: v.active ? "working" : "stopped", waiting: "waiting for you", error: "stopped", pending: "" };
+  screen.replaceChildren(el("div", {}, el("a", { className: "back", href: "#videos" }, "Back to videos"), el("div", { className: "row" }, el("h1", {}, v.request.topic), badge(v)), el("p", { className: "hint" }, `${v.channel} · ${v.request.languages.map(languageName).join(", ")} · ${v.request.platforms.map((d) => options.platforms[d].name).join(", ")}${v.spent_usd || v.request.limit_usd ? ` · spent ${dollars(v.spent_usd)} of ${dollars(v.request.limit_usd)}` : ""}`)),
+    el("ol", { className: "steps", ariaLabel: "Steps" }, v.steps.map((e) => el("li", { className: e.state }, STEPS[e.step], stateName[e.state] && el("small", {}, stateName[e.state])))), ...parts,
+    ...(script && v.step !== "script" ? [el("details", { className: "card fold" }, el("summary", {}, "See the script"), scriptView())] : []));
+
+  // While it works, only the progress changes; the whole page is redrawn when the step changes.
+  const signature = (x) => [x.step, x.status, x.active, x.queued].join();
+  const refresh = async () => {
+    try {
+      const n = await api(route);
+      if (v0 !== visit) return;
+      if (signature(n) !== signature(v)) { await videoScreen(id); if (n.status === "waiting" || n.status === "ready") notify(n.status === "ready" ? "The video is ready." : `${ASKS[n.step]}.`); return; }
+      alive.textContent = n.progress ?? "";
+    } catch (e) { if (v0 !== visit) return; alive.textContent = e.message; }
+    repeatLater(3000, refresh);
+  };
+  if (isWorking(v)) repeatLater(3000, refresh);
+  api("videos").then(updateCount, () => {});
+}
+
+// ---------- Navigation ----------
+async function open(moveFocus = true) {
+  const [which, id] = (/^#(channels|videos|video\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = which === "video" ? "videos" : which, v = ++visit;
+  document.querySelectorAll("nav a").forEach((a) => (a.hash === `#${menu}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  document.title = `${{ channels: "Channels", videos: "Videos", video: "Video", new: "New video" }[which]} · Video Factory`;
+  if (dialog.open) dialog.close();
+  notice.replaceChildren();
+  try {
+    await reload();
+    if (v !== visit) return;
+    if (which === "video") await videoScreen(decodeURIComponent(id)); else await { channels: channelsScreen, videos: videosScreen, new: newVideo }[which]();
+    if (!menu.startsWith("video")) api("videos").then(updateCount, () => {});
+  }
+  catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, "Try again"))); }
+  if (moveFocus) screen.focus();
+}
+addEventListener("hashchange", () => open());
+open(false);

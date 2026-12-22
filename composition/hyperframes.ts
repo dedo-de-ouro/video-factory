@@ -1,0 +1,42 @@
+import fs from "node:fs";
+import path from "node:path";
+import { ROOT } from "../core/config.ts";
+import { execute, ffmpeg } from "../core/process.ts";
+import type { Format } from "../core/types.ts";
+
+const CLI = path.join(ROOT, "node_modules/hyperframes/bin/hyperframes.mjs");
+function environment(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1", HYPERFRAMES_NO_WARM_CHECK: "1" };
+  // Whoever renders the video doesn't need the keys.
+  for (const k of ["OPENROUTER_API_KEY", "PEXELS_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) delete env[k];
+  env.PATH = `${path.dirname(ffmpeg("ffmpeg"))}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ""}`;
+  delete env.Path;
+  const chrome = [process.env.FACTORY_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((c) => c && fs.existsSync(c));
+  if (chrome) env.HYPERFRAMES_BROWSER_PATH = chrome;
+  return env;
+}
+export const generateVideo = (project: string, output: string, draft = false) => {
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  return execute(process.execPath, [CLI, "render", project, "-o", output, "--quality", draft ? "draft" : "high"], { env: environment(), timeoutMs: 3_600_000 });
+};
+
+export interface Finding { scene: string | null; serious: boolean; code: string; message: string; tip: string }
+type Report = Record<string, { findings?: { code: string; severity: string; message: string; fixHint?: string; text?: string }[] }>;
+/** Translates the HyperFrames report and says which scene each problem belongs to. */
+export function readFindings(j: Report, scenes: string[]): Finding[] {
+  const output: Finding[] = [];
+  for (const group of ["lint", "runtime", "layout", "motion", "contrast"]) for (const a of j[group]?.findings ?? []) {
+    const everything = JSON.stringify(a), scene = scenes.find((c) => new RegExp(`compositions/${c}\\.html|(stage|scene)-${c}(?![a-z0-9])`).test(everything)) ?? null, margin = a.code === "outside_safe_zone";
+    if (a.severity === "info") continue;
+    output.push({ scene, serious: a.severity === "error" || margin, code: a.code, message: `${a.message}${a.text ? ` Text: "${a.text}"` : ""}`, tip: a.fixHint ?? "" });
+  }
+  return output;
+}
+/** Checks the project in the browser: code errors, cut or overlapping text, and contrast. */
+export async function check(project: string, format: Format, scenes: string[]): Promise<Finding[]> {
+  const r = await execute(process.execPath, [CLI, "check", project, "--json", "--no-cache", "--samples", String(Math.min(40, Math.max(9, scenes.length * 3))), ...(format === "9:16" ? [] : ["--safe-zone", "standard"])], { env: environment(), timeoutMs: 600_000, allowError: true });
+  const i = r.output.indexOf("{"), f = r.output.lastIndexOf("\n}");
+  let j: Report;
+  try { j = JSON.parse(r.output.slice(i, f + 2)); } catch { throw new Error(`The HyperFrames check failed: ${(r.error || r.output).slice(-600)}`); }
+  return readFindings(j, scenes);
+}

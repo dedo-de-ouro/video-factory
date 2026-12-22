@@ -1,0 +1,107 @@
+// The factory's actions. The terminal and the API only call these functions.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { UsageError, type VideoRequest } from "./types.ts";
+import { now, stock, run, all, one } from "./database.ts";
+import { getChannel } from "./registry.ts";
+import { videoFolder } from "./config.ts";
+import { findStep, estimateMedia, steps } from "./steps.ts";
+import { spent } from "./ai.ts";
+import { prepareRequest } from "./request.ts";
+import { providers, separate } from "../providers/index.ts";
+import { canSkipPerson } from "../learning/score.ts";
+
+type State = "pending" | "running" | "waiting" | "done" | "error";
+interface StepRow { step: string; state: State; detail: string | null; changed: string | null }
+
+export function create(input: unknown): string {
+  const p = prepareRequest(input);
+  const name = p.topic.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+  const id = `${p.channel}-${name || "video"}-${crypto.randomBytes(3).toString("hex")}`;
+  run("INSERT INTO videos (id, request, created) VALUES (?,?,?)", id, JSON.stringify(p), now());
+  for (const e of steps) mark(id, e.name, "pending");
+  fs.mkdirSync(videoFolder(id), { recursive: true });
+  return id;
+}
+const mark = (id: string, step: string, state: State, detail: string | null = null) => run("INSERT INTO steps VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET state=excluded.state, detail=excluded.detail, changed=excluded.changed", id, step, state, detail, now());
+export function readRequest(id: string): VideoRequest {
+  const v = one<{ request: string }>("SELECT request FROM videos WHERE id=?", id);
+  if (!v) throw new UsageError(`Video "${id}" doesn't exist. See yours with: factory list`);
+  return JSON.parse(v.request) as VideoRequest;
+}
+const status = (id: string) => { const l = all<StepRow>("SELECT step, state, detail, changed FROM steps WHERE video=?", id); return steps.map((e) => l.find((x) => x.step === e.name) ?? { step: e.name, state: "pending" as State, detail: null, changed: null }); };
+
+export async function getVideo(id: string) {
+  const request = readRequest(id), list = status(id), current = list.find((e) => e.state !== "done");
+  let forecast: Awaited<ReturnType<typeof estimateMedia>> | null = null;
+  if (list[0].state !== "pending" && list.find((e) => e.step === "scenes")!.state !== "done") try { forecast = await estimateMedia(id, request); } catch { /* no script yet, or no internet */ }
+  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), forecast, scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
+}
+/** Starting price of AI video scenes, with 8 s clips. Null when the model doesn't say. */
+export async function estimateVideo(name: string, duration: number, formats: number) {
+  const { provider, model } = separate(name), target = providers.video[provider];
+  if (!target || !model || !(duration > 0 && duration <= 1200) || ![1, 2].includes(formats)) throw new UsageError("Enter the model, the duration and the formats.");
+  const clip = await target.estimate({ model, format: "16:9", seconds: 8 });
+  return clip === null ? null : clip * Math.ceil(duration / 8) * formats;
+}
+export const listVideos = () => all<{ id: string; created: string; request: string }>("SELECT id, created, request FROM videos ORDER BY created DESC").map(({ request, ...v }) => { const p = JSON.parse(request) as VideoRequest; const a = status(v.id).find((e) => e.state !== "done"); return { ...v, topic: p.topic, channel: getChannel(p.channel, true).name, active: inProgress(v.id), step: a?.step ?? null, status: a?.state ?? "ready", detail: a?.detail ?? null }; });
+
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
+const inUse = new Set<string>();
+function claim(id: string) {
+  const db = stock();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const owner = one<{ pid: number | null }>("SELECT pid FROM videos WHERE id=?", id)?.pid;
+    if (inUse.has(id) || (owner && owner !== process.pid && alive(owner))) throw new UsageError("This video is already being made in another window.");
+    run("UPDATE videos SET pid=? WHERE id=?", process.pid, id); inUse.add(id);
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; }
+}
+const release = (id: string) => { inUse.delete(id); run("UPDATE videos SET pid=NULL WHERE id=?", id); };
+const inProgress = (id: string) => { const d = one<{ pid: number | null }>("SELECT pid FROM videos WHERE id=?", id)?.pid; return inUse.has(id) || Boolean(d && d !== process.pid && alive(d)); };
+function assertFree(id: string) { if (inProgress(id)) throw new UsageError("Wait for the current step to finish."); }
+
+/** Moves forward until it finishes, needs a person or fails. It can be called again at any time. */
+export async function advance(id: string, notify: (m: string) => void = () => {}): Promise<void> {
+  readRequest(id); claim(id);
+  try {
+    for (const e of steps) {
+      const s = status(id).find((x) => x.step === e.name)!.state;
+      if (s === "done") continue;
+      if (s === "waiting") return;
+      const p = readRequest(id);
+      mark(id, e.name, "running"); notify(`${e.does}...`);
+      try {
+        const detail = await e.advance(id, p, notify);
+        const wait = e.gate && (p.approve.includes(e.gate) || (e.gate === "publishing" && !canSkipPerson(id, p)));
+        mark(id, e.name, wait ? "waiting" : "done", detail);
+        notify(`${e.name}: ${detail}`);
+        if (wait) return;
+      } catch (error) { mark(id, e.name, "error", (error as Error).message); throw error; }
+    }
+  } finally { release(id); }
+}
+/** Whoever approves on the screen says which step they saw; if it changed in the meantime, nothing is approved. */
+export function approve(id: string, seen = "") {
+  readRequest(id); assertFree(id);
+  const e = status(id).find((x) => x.state !== "done");
+  if (e?.state !== "waiting") throw new UsageError("Nothing is waiting for approval in this video.");
+  if (seen && seen !== e.step) throw new UsageError("This video moved to another step. Refresh the page and check again.");
+  mark(id, e.step, "done", e.detail);
+  return e.step;
+}
+/** Goes back to a step, with or without a correction. The correction is also used for learning. */
+export function redo(id: string, step: string, text = "", scene: string | null = null) {
+  readRequest(id); assertFree(id); findStep(step);
+  if (text.length > 4000) throw new UsageError("The correction can have up to 4000 characters.");
+  if (scene && step !== "scenes") throw new UsageError("The scene option only works for the scenes step.");
+  const i = steps.findIndex((e) => e.name === step), list = status(id);
+  if (list[i].state === "pending") throw new UsageError(`The step ${step} hasn't been done yet.`);
+  run("INSERT INTO corrections (video, step, scene, text, timestamp) VALUES (?,?,?,?,?)", id, step, scene, text.trim(), now());
+  for (const e of steps.slice(i)) mark(id, e.name, "pending");
+}
+export function limit(id: string, usd: number) {
+  const p = readRequest(id); assertFree(id);
+  run("UPDATE videos SET request=? WHERE id=?", JSON.stringify(prepareRequest({ ...p, limit_usd: usd }, true)), id);
+}

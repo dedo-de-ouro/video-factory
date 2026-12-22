@@ -1,0 +1,27 @@
+{
+  "name": "Curiosities",
+  "tone": "curious and direct",
+  "visual": "flat shapes, strong solid colors, a charismatic character in a coral hoodie, large objects and visual comparisons of scale",
+  "colors": [
+    "#FFC93C",
+    "#5A46C8",
+    "#FF6B57",
+    "#16A394",
+    "#1B1B3A"
+  ],
+  "rules": [
+    "Every numeric claim needs a source or a calculation"
+  ],
+  "alwaysApprove": [],
+  "channels": [
+    {
+      "name": "Curiosities",
+      "languages": [
+        "pt-BR"
+      ],
+      "platforms": [
+        "youtube"
+      ]
+    }
+  ]
+}

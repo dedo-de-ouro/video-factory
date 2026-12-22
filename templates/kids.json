@@ -1,0 +1,32 @@
+{
+  "name": "Kids",
+  "tone": "cheerful and simple, with short sentences",
+  "visual": "colorful paper cutouts, friendly animals and large shapes",
+  "colors": [
+    "#FFD23F",
+    "#3BCEAC",
+    "#EE4266",
+    "#0EAD69",
+    "#540D6E"
+  ],
+  "rules": [
+    "Nothing scary, violent or that encourages buying",
+    "Vocabulary of a 6-year-old",
+    "No fast screen flashes"
+  ],
+  "alwaysApprove": [
+    "script",
+    "publishing"
+  ],
+  "channels": [
+    {
+      "name": "Kids",
+      "languages": [
+        "pt-BR"
+      ],
+      "platforms": [
+        "youtube"
+      ]
+    }
+  ]
+}

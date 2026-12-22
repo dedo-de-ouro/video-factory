@@ -1,0 +1,28 @@
+{
+  "name": "Football",
+  "tone": "analytical and lively",
+  "visual": "pitch seen from above with a tactics board, arrows and generic players",
+  "colors": [
+    "#0B6E3B",
+    "#FFFFFF",
+    "#FFD400",
+    "#E4002B",
+    "#101820"
+  ],
+  "rules": [
+    "Don't use club badges, broadcast footage or portraits of players",
+    "Cite the source and date of every statistic"
+  ],
+  "alwaysApprove": [],
+  "channels": [
+    {
+      "name": "Football",
+      "languages": [
+        "pt-BR"
+      ],
+      "platforms": [
+        "youtube"
+      ]
+    }
+  ]
+}

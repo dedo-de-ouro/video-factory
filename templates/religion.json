@@ -1,0 +1,31 @@
+{
+  "name": "Religion",
+  "tone": "respectful and serene",
+  "visual": "textured paper cutouts, soft light and calm gestures",
+  "colors": [
+    "#F6EDDC",
+    "#7A5C3E",
+    "#C9A24B",
+    "#3E5C76",
+    "#2B2118"
+  ],
+  "rules": [
+    "Give the book and verse or document of every quote",
+    "Don't attack other beliefs"
+  ],
+  "alwaysApprove": [
+    "script",
+    "publishing"
+  ],
+  "channels": [
+    {
+      "name": "Religion",
+      "languages": [
+        "pt-BR"
+      ],
+      "platforms": [
+        "youtube"
+      ]
+    }
+  ]
+}

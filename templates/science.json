@@ -1,0 +1,28 @@
+{
+  "name": "Science",
+  "tone": "educational and full of wonder",
+  "visual": "vector cosmos with a soft glow, deep gradients and rounded organisms and planets",
+  "colors": [
+    "#120B3C",
+    "#2EC4F1",
+    "#FF5C8A",
+    "#FFD166",
+    "#F4F1FF"
+  ],
+  "rules": [
+    "Cite the source of every fact",
+    "Say when something is still a hypothesis"
+  ],
+  "alwaysApprove": [],
+  "channels": [
+    {
+      "name": "Science",
+      "languages": [
+        "pt-BR"
+      ],
+      "platforms": [
+        "youtube"
+      ]
+    }
+  ]
+}
