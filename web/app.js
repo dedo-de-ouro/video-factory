@@ -493,6 +493,18 @@ async function videoScreen(id) {
   api("videos").then(updateCount, () => {});
 }
 
+// ---------- Theme ----------
+const THEMES = { classic: ["Classic", "light-dark(#175a9c, #85b7eb)"], ocean: ["Ocean", "light-dark(#0b6477, #6fcbe0)"], forest: ["Forest", "light-dark(#2c6b2f, #8fd08f)"], sunset: ["Sunset", "light-dark(#a5401a, #f5a97f)"], grape: ["Grape", "light-dark(#6a3bb0, #c3a5f3)"], contrast: ["High contrast", "light-dark(#0033a0, #ffe14d)"] };
+function appearancePanel() {
+  const { theme, mode } = document.documentElement.dataset;
+  const set = (change) => { try { localStorage.setItem(APPEARANCE, JSON.stringify({ ...document.documentElement.dataset, ...change })); applyAppearance(); } catch { Object.assign(document.documentElement.dataset, change); } };
+  document.getElementById("appearance").replaceChildren(
+    choice("Colors", Object.entries(THEMES).map(([value, [name, color]]) => ({ value, name, color })), [theme], { changed: ([v]) => set({ theme: v }) }),
+    choice("Brightness", [{ value: "system", name: "Same as device" }, { value: "light", name: "Light" }, { value: "dark", name: "Dark" }], [mode], { changed: ([v]) => set({ mode: v }) }),
+    el("p", { className: "hint" }, "Saved in this browser. It doesn't change your videos."));
+}
+appearancePanel();
+
 // ---------- Navigation ----------
 async function open(moveFocus = true) {
   const [which, id, extra] = (/^#(channels|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;

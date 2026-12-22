@@ -35,6 +35,8 @@ Open `http://127.0.0.1:4600`.
 - **New video**: make a request.
 - **Videos**: follow progress, approve, ask for changes and download the files.
 
+**Theme**, at the top, changes the colors and switches between light and dark.
+
 Keep the terminal open while videos are being made.
 
 ## Groups and channels

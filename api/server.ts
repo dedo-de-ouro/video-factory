@@ -15,7 +15,7 @@ import { UsageError } from "../core/types.ts";
 import { platforms } from "../platforms/index.ts";
 import { providers } from "../providers/index.ts";
 
-const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "style.css": ["style.css", "text/css"] };
+const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "theme.js": ["theme.js", "text/javascript"], "style.css": ["style.css", "text/css"], "themes.css": ["themes.css", "text/css"] };
 type Body = Record<string, unknown>;
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8" };
 export const options = () => ({ groups: listGroups(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
