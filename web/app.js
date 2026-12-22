@@ -23,15 +23,32 @@ async function api(route, body) {
 }
 const reload = async () => { options = await api("options"); };
 let timer;
+/** The fixed footer moves up while a notice is showing, so neither covers the other. */
+const noticeSpace = () => document.documentElement.style.setProperty("--notice", `${notice.offsetHeight}px`);
+new MutationObserver(noticeSpace).observe(notice, { childList: true });
+addEventListener("resize", noticeSpace);
 function notify(text, undo) {
   clearTimeout(timer);
   notice.replaceChildren(text, ...(undo ? [el("button", { type: "button", onclick: undo }, "Undo")] : []));
   timer = setTimeout(() => notice.replaceChildren(), 10_000);
 }
+/** An error already shown next to its field. */
+class FieldError extends Error {}
+/** Shows the error next to the field, marks it and takes the person there. */
+function refuse(input, message) {
+  const box = input.closest("fieldset") ?? input.parentElement, before = input.getAttribute("aria-describedby");
+  if (!box.querySelector(".field-error")) {
+    const p = el("p", { className: "error field-error", id: `e${++serial}`, role: "alert" }, message);
+    box.append(p); input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", [before, p.id].filter(Boolean).join(" "));
+    box.addEventListener("input", () => { p.remove(); input.removeAttribute("aria-invalid"); before ? input.setAttribute("aria-describedby", before) : input.removeAttribute("aria-describedby"); }, { once: true });
+  }
+  input.focus({ preventScroll: true }); box.scrollIntoView({ block: "center" });
+  throw new FieldError(message);
+}
 /** Runs an action with the button locked, so a double click doesn't repeat it. */
 async function busy(button, error, fn) {
   error.textContent = ""; button.disabled = true;
-  try { await fn(); } catch (e) { error.textContent = e.message; error.scrollIntoView({ block: "nearest" }); } finally { button.disabled = false; }
+  try { await fn(); } catch (e) { if (e instanceof FieldError) return; error.textContent = e.message; error.scrollIntoView({ block: "nearest" }); } finally { button.disabled = false; }
 }
 
 let serial = 0;
@@ -62,6 +79,7 @@ const activeOnes = () => options.groups.filter((g) => !g.archived).map((g) => ({
 const languageName = (id) => { const n = options.languages[id]?.name ?? id; return n[0].toUpperCase() + n.slice(1); };
 const languageItems = () => Object.keys(options.languages).map((v) => ({ value: v, name: languageName(v) }));
 const platformItems = () => Object.entries(options.platforms).map(([v, d]) => ({ value: v, name: d.name }));
+const listOf = (l) => new Intl.ListFormat("en").format(l);
 const dollars = (v) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 // ---------- New video ----------
@@ -91,17 +109,18 @@ function newVideo() {
   const approve = () => {
     const f = checkboxes("Stop for my approval", GATES, [...(S.approve ?? GATES.map((p) => p[0])), ...group.alwaysApprove]);
     f.boxes.forEach((c) => { c.disabled = group.alwaysApprove.includes(c.value); c.addEventListener("change", () => { S.approve = f.read(); summary(); }); });
-    if (group.alwaysApprove.length) f.append(el("p", { className: "hint" }, `The group ${group.name} always requires: ${GATES.filter((p) => group.alwaysApprove.includes(p[0])).map((p) => p[1].toLowerCase()).join(" e ")}.`));
+    if (group.alwaysApprove.length) f.append(el("p", { className: "hint" }, `The group ${group.name} always requires: ${listOf(GATES.filter((p) => group.alwaysApprove.includes(p[0])).map((p) => p[1].toLowerCase()))}.`));
     approveSlot.replaceChildren(f);
   };
   const useChannel = (c) => { channel = c; S.channel = c.id; S.languages = [...c.languages]; S.platforms = [...c.platforms]; languages(); networks(); approve(); summary(); };
   const channels = () => channelSlot.replaceChildren(choice("Channel", group.channels.map((c) => ({ value: c.id, name: c.name })), [channel.id], { changed: ([v]) => useChannel(channelOf(v)) }));
   const groupChoice = choice("Group", groups.map((g) => ({ value: g.id, name: g.name, color: g.colors[0] })), [group.id], { changed: ([v]) => { group = groups.find((g) => g.id === v); channel = group.channels[0]; channels(); useChannel(channel); } });
 
-  const missing = (kind) => { const p = options.providers[kind]; return p.some((x) => !x.missing) ? null : `Unavailable: ${p[0].missing}`; };
+  const missing = (kind) => { const p = options.providers[kind]; return p.some((x) => !x.missing) ? null : p[0].missing; };
   const sceneItems = [{ value: "code", name: "Animation", hint: "Made in code" }, { value: "image", name: "AI images", hint: "OpenRouter, paid", missing: missing("image") }, { value: "video", name: "AI video", hint: "OpenRouter, paid", missing: missing("video") }, { value: "stock", name: "Stock footage", hint: "Pexels, free", missing: missing("stock") }];
   if (sceneItems.find((i) => i.value === S.scenes)?.missing !== null && S.scenes !== "code") S.scenes = "code";
-  const scenes = choice("How the scenes are made", sceneItems, [S.scenes], { frames: true, changed: ([v]) => { S.scenes = v; media(); summary(); } });
+  const reasons = [...new Set(sceneItems.map((i) => i.missing).filter(Boolean))].map((r) => `${listOf(sceneItems.filter((i) => i.missing === r).map((i) => i.name))}: ${r}`);
+  const scenes = choice("How the scenes are made", sceneItems.map((i) => ({ ...i, missing: i.missing && "Needs setup" })), [S.scenes], { frames: true, changed: ([v]) => { S.scenes = v; media(); summary(); } });
   const time = el("span"), duration = el("input", { type: "range", min: 15, max: 600, step: 15, value: S.duration, oninput: () => { S.duration = Number(duration.value); summary(); } });
   const ceiling = el("span"), limit = el("input", { type: "range", min: 0, max: 50, step: 1, value: S.limit, oninput: () => { S.limit = Number(limit.value); summary(); } });
 
@@ -131,7 +150,7 @@ function newVideo() {
     const f = formats(), n = f.size * S.languages.length, m = Math.floor(S.duration / 60), s = S.duration % 60;
     time.textContent = [m && `${m} min`, s && `${s} s`].filter(Boolean).join(" ");
     ceiling.textContent = dollars(S.limit);
-    total.textContent = n ? `${n} ${n > 1 ? "videos" : "video"} to ${channel.name}: ${S.languages.length} ${S.languages.length > 1 ? "languages" : "language"}, ${[f.has("16:9") && "landscape", f.has("9:16") && "portrait"].filter(Boolean).join(" e ")}` : "Choose at least one language and one platform.";
+    total.textContent = n ? `${n} ${n > 1 ? "videos" : "video"} to ${channel.name}: ${S.languages.length} ${S.languages.length > 1 ? "languages" : "language"}, ${listOf([f.has("16:9") && "landscape", f.has("9:16") && "portrait"].filter(Boolean))}` : "Choose at least one language and one platform.";
     const p = new Set([...(S.approve ?? GATES.map((x) => x[0])), ...group.alwaysApprove]).size;
     hint.textContent = `${p} ${p === 1 ? "stop" : "stops"}, up to ${dollars(S.limit)}`;
     const v = ++poll; clearTimeout(wait);
@@ -149,17 +168,16 @@ function newVideo() {
   }
 
   const create = el("button", { type: "button", className: "primary", onclick: () => busy(create, error, async () => {
-    const stop = (x, e) => { e.focus(); throw new Error(x); };
-    if (topic.value.trim().length < 3) stop("Write what the video is about.", topic);
-    if (!S.languages.length) stop("Choose at least one language.", languageSlot.querySelector("input"));
-    if (!S.platforms.length) stop("Choose at least one platform.", platformSlot.querySelector("input"));
+    if (topic.value.trim().length < 3) refuse(topic, "Write what the video is about.");
+    if (!S.languages.length) refuse(languageSlot.querySelector("input"), "Choose at least one language.");
+    if (!S.platforms.length) refuse(platformSlot.querySelector("input"), "Choose at least one platform.");
     const { id } = await api("videos", { channel: channel.id, topic: topic.value.trim(), duration: S.duration, languages: S.languages, platforms: S.platforms, scenes: S.scenes, providers: S.providers, approve: S.approve ?? GATES.map((x) => x[0]), limit_usd: S.limit });
     topic.value = S.topic = ""; store();
     location.hash = `video/${encodeURIComponent(id)}`;
   }) }, "Create video");
 
   screen.replaceChildren(el("h1", {}, "New video"), el("div", { className: "card" },
-    el("div", { className: "body" }, field("What is the video about?", topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), scenes, mediaSlot,
+    el("div", { className: "body" }, field("What is the video about?", topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), el("div", {}, scenes, reasons.map((x) => el("p", { className: "hint reason" }, x))), mediaSlot,
       el("div", {}, el("label", { className: "label", htmlFor: (duration.id = "duration") }, "Length: ", time), duration),
       el("details", {}, el("summary", {}, "AIs, approvals and spending ", hint), el("div", { className: "two" },
         el("div", {}, el("div", { className: "pair" }, who("script", "Script", "text"), who("scenes", "Animation", "text"), who("translation", "Translation", "text"), who("review", "Review and score", "text"), who("voice", "Voice", "voice")), missingList.map((x) => el("p", { className: "hint" }, x))),
@@ -172,7 +190,7 @@ function newVideo() {
 function channelsScreen() {
   const groups = activeOnes(), outside = options.groups.flatMap((g) => g.archived ? [{ kind: "groups", id: g.id, name: g.name, hint: "group and its channels" }] : g.channels.filter((c) => c.archived).map((c) => ({ kind: "channels", id: c.id, name: c.name, hint: `channel in ${g.name}` })));
   const archiveItem = async (kind, id, name, yes) => {
-    try { await api(`${kind}/${encodeURIComponent(id)}/archive`, { archived: yes }); await reload(); channelsScreen(); notify(`${name} ${yes ? "was archived" : "back"}.`, yes ? () => archiveItem(kind, id, name, false) : null); }
+    try { await api(`${kind}/${encodeURIComponent(id)}/archive`, { archived: yes }); await reload(); channelsScreen(); notify(`${name} ${yes ? "was archived" : "was restored"}.`, yes ? () => archiveItem(kind, id, name, false) : null); }
     catch (e) { notify(e.message); }
   };
   screen.replaceChildren(
@@ -183,14 +201,17 @@ function channelsScreen() {
         el("div", { className: "row group-top" }, el("div", {}, el("h2", {}, dot, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: `Add channel to ${g.name}`, onclick: () => channelDialog(g) }, "Add channel"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, "Edit"))),
         el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.tone || c.visual ? " · own style" : ""}`)), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit"))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
     }) : [el("div", { className: "card body" }, el("p", {}, "Create the first group, such as Cooking or Technology, and put your channels in it."))]),
-    ...(outside.length ? [el("details", {}, el("summary", {}, `Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.score)), el("button", { type: "button", ariaLabel: `Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, "Restore")))))] : []),
+    ...(outside.length ? [el("details", {}, el("summary", {}, `Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.hint)), el("button", { type: "button", ariaLabel: `Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, "Restore")))))] : []),
   );
 }
 
+/** True while the open form has changes that weren't saved. */
+let touched = false;
+const canLeave = () => !dialog.open || !touched || confirm("Discard your changes?");
 function openDialog(title, fields, saveForm, archive) {
-  let touched = false;
+  touched = false;
   const error = el("p", { className: "error", role: "alert" }), button = el("button", { type: "submit", className: "primary" }, "Save");
-  const closeDialog = () => { if (!touched || confirm("Discard your changes?")) dialog.close(); };
+  const closeDialog = () => { if (canLeave()) dialog.close(); };
   dialog.replaceChildren(el("form", { noValidate: true, oninput: () => { touched = true; }, onsubmit: (e) => { e.preventDefault(); busy(button, error, async () => { const text = await saveForm(); dialog.close(); await reload(); channelsScreen(); notify(text); }); } },
     el("div", { className: "body" }, el("h2", { id: "dialog-title" }, title), fields, error),
     el("div", { className: "footer" }, archive ? el("div", {}, el("button", { type: "button", className: "quiet", onclick: () => { dialog.close(); archive(); } }, "Archive")) : el("div"), el("div", { className: "options" }, el("button", { type: "button", onclick: closeDialog }, "Cancel"), button))));
@@ -211,6 +232,7 @@ function groupDialog(g, archiveItem) {
     field("Group name", name), !g && field("Channels in this group", channels, "One per line. They start in Portuguese and on YouTube; you can change that later."),
     field("Tone", tone), field("Visual", visual), el("fieldset", {}, el("legend", {}, "Colors"), el("div", { className: "colors" }, colors)), field("Rules", rules, "One per line. The AI follows them all."), approve,
   ], async () => {
+    if (!name.value.trim()) refuse(name, "Fill in the group name.");
     const data = { name: name.value, tone: tone.value, visual: visual.value, colors: colors.map((c) => c.value.toUpperCase()), rules: rows(rules.value), alwaysApprove: approve.read() };
     if (g) { await api(`groups/${encodeURIComponent(g.id)}`, data); return `${name.value.trim()} was updated.`; }
     const list = rows(channels.value).map((n) => ({ name: n, languages: ["pt-BR"], platforms: ["youtube"] }));
@@ -228,6 +250,7 @@ function channelDialog(g, c, archiveItem) {
     field("Channel name", name), c && field("Group", group), languages, networks,
     el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length)) }, el("summary", {}, "Own style ", el("span", { className: "hint" }, "empty follows the group")), el("div", { className: "body" }, field("Tone", tone), field("Visual", visual), field("Extra rules", rules, "One per line. Added to the group's rules."))),
   ], async () => {
+    if (!name.value.trim()) refuse(name, "Fill in the channel name.");
     // The language that was already the original stays first.
     const chosen = languages.read(), before = (c?.languages ?? []).filter((x) => chosen.includes(x));
     await api(c ? `channels/${encodeURIComponent(c.id)}` : "channels", { group: c ? group.value : g.id, name: name.value, languages: [...before, ...chosen.filter((x) => !before.includes(x))], platforms: networks.read(), tone: tone.value, visual: visual.value, rules: rows(rules.value) });
@@ -261,7 +284,7 @@ async function videosScreen() {
   const v0 = visit;
   let before = "";
   const draw = (list) => {
-    const part = (title, l) => l.length ? el("section", { className: "card" }, el("h2", { className: "part" }, title), el("ul", { className: "channels" }, l.map((v) => el("li", {}, el("div", {}, el("h3", {}, el("a", { href: `#video/${encodeURIComponent(v.id)}` }, v.topic)), el("p", { className: "hint" }, `${v.channel} · ${formatDate(v.created)}`)), badge(v))))) : null;
+    const part = (title, l) => l.length ? el("section", { className: "card" }, el("h2", { className: "part" }, title), el("ul", { className: "channels" }, l.map((v) => el("li", { className: "linked" }, el("div", {}, el("h3", {}, el("a", { href: `#video/${encodeURIComponent(v.id)}` }, v.topic)), el("p", { className: "hint" }, `${v.channel} · ${formatDate(v.created)}`)), badge(v))))) : null;
     const wait = list.filter((v) => v.status === "waiting"), finished = list.filter((v) => v.status === "ready"), working = list.filter((v) => !wait.includes(v) && !finished.includes(v) && isWorking(v)), stopped = list.filter((v) => ![...wait, ...finished, ...working].includes(v));
     const focused = document.activeElement?.getAttribute("href");
     screen.replaceChildren(...[el("h1", {}, "Videos"), part("Waiting for you", wait), part("Stopped halfway", stopped), part("In progress", working), part("Ready", finished), list.length ? null : el("div", { className: "card body" }, el("p", {}, "Your videos show up here, from script to finished files."), el("div", {}, el("button", { type: "button", className: "primary", onclick: () => { location.hash = "new"; } }, "Create the first video")))].filter(Boolean));
@@ -299,7 +322,7 @@ async function videoScreen(id) {
     const onlyScript = v.step === "script", text = el("textarea", { rows: 3, maxLength: 4000, placeholder: onlyScript ? "Start with the question and remove the second scene" : "Make the number bigger and keep it on screen longer" });
     const where = el("select", {}, el("option", { value: "scenes" }, "All scenes"), script.scenes.map((c, i) => el("option", { value: `scenes:${c.id}` }, `Scene ${i + 1}: ${c.line.length > 50 ? `${c.line.slice(0, 50)}…` : c.line}`)), el("option", { value: "script" }, "The script (redoes everything after it)"));
     const send = button("Ask for a change", async () => {
-      if (text.value.trim().length < 3) { text.focus(); throw new Error("Write what should change."); }
+      if (text.value.trim().length < 3) refuse(text, "Write what should change.");
       const [step, scene] = onlyScript ? ["script"] : where.value.split(":");
       await api(`${route}/redo`, { step, scene, correction: text.value.trim() });
     }, "Change requested.");
@@ -322,7 +345,7 @@ async function videoScreen(id) {
     const after = { script: "Next, the narration and the scenes are made.", preview: `Next, ${v.request.languages.length * formats.length > 1 ? "the final videos are rendered" : "the final video is rendered"}.`, score: "Next, the files for each platform are prepared. Nothing is published by itself." }[v.step];
     parts.push(el("section", { className: "card" }, el("div", { className: "body" }, el("h2", {}, ASKS[v.step]), v.step === "script" ? scriptView() : films(), v.step === "score" && scoreView(), changeForm(),
       pre?.paidCount > 0 && el("p", {}, `Paid scenes to generate: ${pre.paidCount}, about ${dollars(pre.usd)}${pre.unknown ? `, plus ${pre.unknown} with no price known in advance` : ""}. Your spending limit is ${dollars(v.request.limit_usd)}.`), error),
-      el("div", { className: "footer" }, el("p", { className: "hint" }, after), button(name, () => api(`${route}/approve`, { step: v.step }), "Approved.", "primary"))));
+      el("div", { className: "footer fixed" }, el("p", { className: "hint" }, after), button(name, () => api(`${route}/approve`, { step: v.step }), "Approved.", "primary"))));
   } else if (ready) {
     const copy = (caption, text) => { const b = el("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(text); notify(`${caption} copied.`); } catch { notify("Couldn't copy. Download the text file."); } } }, `Copy ${caption.toLowerCase()}`); return b; };
     const score = el("input", { type: "range", min: 0, max: 100, step: 5, value: v.scores.filter((x) => x.author === "person").at(-1)?.score ?? 70, oninput: () => { value.textContent = score.value; } }), value = el("span", {}, score.value), comment = el("input", { type: "text", maxLength: 4000, placeholder: "The start was gripping, the ending ran long" });
@@ -375,5 +398,11 @@ async function open(moveFocus = true) {
   catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, "Try again"))); }
   if (moveFocus) screen.focus();
 }
-addEventListener("hashchange", () => open());
+/** Leaving with an unsaved form asks first; staying puts the address back. */
+let address = location.href;
+addEventListener("hashchange", () => {
+  if (!canLeave()) { history.pushState(null, "", address); return; }
+  address = location.href; open();
+});
+addEventListener("beforeunload", (e) => { if (dialog.open && touched) e.preventDefault(); });
 open(false);
