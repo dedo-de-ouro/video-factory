@@ -22,7 +22,8 @@ async function call(route: string, body?: unknown, timeoutMs = 300_000): Promise
 const requireModel = (m?: string) => m || (() => { throw new UsageError('Enter the model, for example "openrouter/anthropic/claude-sonnet-5-6".'); })();
 
 export const text: Text = {
-  isPaid: (m) => !m?.endsWith(":free"),
+  // OpenRouter charges for web search even when the model is free.
+  isPaid: (m, search) => Boolean(search) || !m?.endsWith(":free"),
   ready,
   async generate({ system, message, model, search, images = [] }) {
     const pictures = images.map((a) => ({ type: "image_url", image_url: { url: `data:image/${path.extname(a).slice(1).replace("jpg", "jpeg")};base64,${fs.readFileSync(a, "base64")}` } }));

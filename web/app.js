@@ -167,7 +167,9 @@ function newVideo() {
     const p = new Set([...(S.approve ?? GATES.map((x) => x[0])), ...group.alwaysApprove]).size;
     hint.textContent = `${p} ${p === 1 ? "stop" : "stops"}, up to ${dollars(S.limit)}`;
     const v = ++poll; clearTimeout(wait);
-    const anyPaid = ["script", "scenes", "translation", "review", "voice"].some((x) => S.providers[x].startsWith("openrouter"));
+    // The script searches the web, which OpenRouter charges for even with a free model.
+    const onRouter = (x) => S.providers[x].startsWith("openrouter"), freeModel = (x) => S.providers[x].endsWith(":free");
+    const anyPaid = onRouter("script") || onRouter("voice") || ["scenes", "translation", "review"].some((x) => onRouter(x) && !freeModel(x));
     if (S.scenes === "video" && n) {
       cost.textContent = "Calculating the price…";
       wait = setTimeout(async () => {
@@ -175,7 +177,7 @@ function newVideo() {
         try { const { usd } = await api("forecast", { video: S.providers.video, duration: S.duration, formats: f.size }); t = usd === null ? "This model doesn't say its price in advance." : `Scenes from ${dollars(usd)}.${usd > S.limit ? " Raise the spending limit to allow it." : ""}`; } catch (e) { t = e.message; }
         if (v === poll) cost.textContent = t;
       }, 400);
-    } else if (S.scenes === "image" || anyPaid) cost.textContent = S.limit ? "The cost shows up after each use, up to the spending limit." : "Raise the spending limit to allow paid use.";
+    } else if (S.scenes === "image" || anyPaid) cost.textContent = S.limit ? "The cost shows up after each use, up to the spending limit." : `${onRouter("script") && freeModel("script") ? "OpenRouter charges for the script's web search, even with a free model. " : ""}Raise the spending limit to allow paid use.`;
     else cost.textContent = "No charge per use. It counts toward your AI plan's limit.";
     store();
   }

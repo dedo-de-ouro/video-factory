@@ -153,3 +153,13 @@ test("tracking: only approves the step the person saw and says if work is in pro
   run("UPDATE videos SET pid=? WHERE id=?", process.ppid, id); assert.equal(listVideos().find((x) => x.id === id)!.active, true);
   assert.throws(() => redo(id, "script", "x"), /Wait/);
 });
+test("costs: a free model passes at zero, but its paid web search doesn't", async () => {
+  const { ask } = await import("../../core/ai.ts"), { providers } = await import("../../providers/index.ts"), real = providers.text.openrouter; let calls = 0;
+  providers.text.openrouter = { ...real, generate: async () => { calls++; return { text: "ok", usd: 0 }; } };
+  try {
+    const free = "openrouter/a/b:free", p = prepareRequest({ ...base, limit_usd: 0, providers: { script: free, translation: free } }), id = create(p), o = { video: id, request: p, step: "script", skill: "script", message: "x" } as const;
+    await assert.rejects(ask({ ...o, role: "script", search: true }), /Web search by .* is left in the limit/); assert.equal(calls, 0);
+    assert.equal(await ask({ ...o, role: "translation" }), "ok");
+    assert.equal(await ask({ ...o, role: "script", search: true, request: { ...p, limit_usd: 1 } }), "ok");
+  } finally { providers.text.openrouter = real; }
+});

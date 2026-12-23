@@ -27,7 +27,7 @@ export function authorize(id: string, p: VideoRequest, expectedCost: number | nu
 export interface AIRequest { video: string; request: VideoRequest; step: string; role: "script" | "scenes" | "translation" | "review"; skill: string; message: string; search?: boolean; images?: string[] }
 export async function ask(o: AIRequest): Promise<string> {
   const name = o.request.providers[o.role], { provider, model } = separate(name), target = providers.text[provider];
-  if (target.isPaid(model)) authorize(o.video, o.request, null, `Text by ${name}`);
+  if (target.isPaid(model, o.search)) authorize(o.video, o.request, null, target.isPaid(model) ? `Text by ${name}` : `Web search by ${name}`);
   const r = await target.generate({ system: instructions(o.skill, o.request.channel), message: o.message, model, search: o.search, images: o.images });
   recordCost(o.video, o.step, name, r.usd);
   return r.text;
