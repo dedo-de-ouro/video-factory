@@ -168,7 +168,7 @@ function newVideo() {
   const groupChoice = choice(T`Group`, groups.map((g) => ({ value: g.id, name: g.name, color: g.colors[0] })), [group.id], { changed: ([v]) => { group = groups.find((g) => g.id === v); channel = group.channels[0]; channels(); useChannel(channel); } });
 
   const missing = (kind) => { const p = options.providers[kind]; return p.some((x) => !x.missing) ? null : p[0].missing; };
-  const sceneItems = [{ value: "code", name: T`Animation`, hint: T`Made in code` }, { value: "image", name: T`AI images`, hint: T`OpenRouter, paid`, missing: missing("image") }, { value: "video", name: T`AI video`, hint: T`OpenRouter, paid`, missing: missing("video") }, { value: "stock", name: T`Stock footage`, hint: T`Pexels, free`, missing: missing("stock") }];
+  const sceneItems = [{ value: "code", name: T`Animation`, hint: T`Made in code` }, { value: "satellite", name: T`Satellite and museum`, hint: T`Real images, free`, missing: null }, { value: "image", name: T`AI images`, hint: T`OpenRouter, paid`, missing: missing("image") }, { value: "video", name: T`AI video`, hint: T`OpenRouter, paid`, missing: missing("video") }, { value: "stock", name: T`Stock footage`, hint: T`Pexels, free`, missing: missing("stock") }];
   if (sceneItems.find((i) => i.value === S.scenes)?.missing !== null && S.scenes !== "code") S.scenes = "code";
   const reasons = [...new Set(sceneItems.map((i) => i.missing).filter(Boolean))].map((r) => `${listOf(sceneItems.filter((i) => i.missing === r).map((i) => i.name))}: ${known(r)}`);
   const scenes = choice(T`How the scenes are made`, sceneItems.map((i) => ({ ...i, missing: i.missing && T`Needs setup` })), [S.scenes], { frames: true, changed: ([v]) => { S.scenes = v; media(); summary(); } });
@@ -539,7 +539,7 @@ function production(v, alive) {
   const stateName = { done: T`done`, running: v.active ? T`working` : T`stopped`, waiting: T`waiting for you`, error: T`stopped`, pending: "" };
   const list = el("ol", { className: "steps", ariaLabel: T`Steps` }, v.steps.map((e) => el("li", { className: e.state }, el("span", {}, STEPS[e.step], el("small", {}, [stateName[e.state], v.took[e.step] > 0 && span(v.took[e.step])].filter(Boolean).join(", "))))));
 
-  const p = v.request, text = [p.providers.script, p.providers.review, ...(["code", "auto"].includes(p.scenes) ? [p.providers.scenes] : []), ...(p.languages.length > 1 ? [p.providers.translation] : [])], plan = el("section", { className: "card tile" }), money = el("section", { className: "card tile" });
+  const p = v.request, text = [p.providers.script, p.providers.review, ...(["code", "auto", "satellite"].includes(p.scenes) ? [p.providers.scenes] : []), ...(p.languages.length > 1 ? [p.providers.translation] : [])], plan = el("section", { className: "card tile" }), money = el("section", { className: "card tile" });
   const drawPlan = (x) => {
     const limit = (name, w) => { if (!w) return null; const m = bar(name); m.set(w.used); return el("div", {}, el("div", { className: "row" }, el("span", {}, name), el("strong", {}, percent(w.used))), m.node, w.resets && el("p", { className: "hint" }, T`Renews ${formatDate(w.resets * 1000)}`)); };
     const rise = (n) => (n < .01 ? T`less than 1%` : percent(n));

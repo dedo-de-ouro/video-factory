@@ -1,5 +1,8 @@
 export type Format = "16:9" | "9:16";
-export type Origin = "code" | "image" | "video" | "stock";
+export type Origin = "code" | "image" | "video" | "stock" | "satellite" | "museum";
+/** Where a people lived. The names are texts of the scene, found by key, so that they can be translated. Points are [longitude, latitude]. */
+export interface Place { countries: string[]; region: [number, number][]; rivers: Spot[]; cities: Spot[] }
+export interface Spot { key: string; lat: number; lon: number }
 export type Gate = "script" | "preview" | "publishing";
 
 /** What the person asks for. The screen, the terminal and the API all create this same object. */
@@ -10,7 +13,7 @@ export interface VideoRequest {
   duration: number;
   languages: string[];
   platforms: string[];
-  /** Where the scenes come from. "auto" lets the script choose scene by scene. */
+  /** Where the scenes come from. "auto" lets the script choose scene by scene. "satellite" opens with the trip from space and mixes real museum objects with animation. */
   scenes: "auto" | Origin;
   providers: { script: string; scenes: string; translation: string; review: string; voice: string; image: string; video: string };
   /** Where the process stops and waits for a person. */
@@ -31,6 +34,10 @@ export interface Scene {
   origin: Origin;
   /** Texts shown on screen, kept apart so they can be translated. */
   screen: Record<string, string>;
+  /** Only in "satellite" scenes. */
+  place?: Place;
+  /** Accession number of the museum object. Only in "museum" scenes. */
+  piece?: string;
 }
 
 export interface Script {

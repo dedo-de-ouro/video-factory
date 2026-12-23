@@ -4,6 +4,7 @@ import { platforms } from "../platforms/index.ts";
 import { ROOT, save, readJson, videoFolder } from "../core/config.ts";
 import { execute, ffmpeg } from "../core/process.ts";
 import type { Format, VideoRequest, Script, Timings } from "../core/types.ts";
+import { satelliteScene } from "./satellite.ts";
 import { parseScene } from "./scene.ts";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -14,7 +15,7 @@ const n = (v: number) => Number(v.toFixed(3));
 const POLICY = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; connect-src 'self' data: blob:; form-action 'none'; frame-src 'none'; object-src 'none'";
 
 export const projectFolder = (id: string, language: string, f: Format) => path.join(videoFolder(id), "composition", `${language}-${f.replace(":", "x")}`);
-export const mediaFile = (id: string, scene: string, f: Format, origin: string) => path.join(videoFolder(id), "scenes", `${scene}-${f.replace(":", "x")}.${origin === "image" ? "png" : "mp4"}`);
+export const mediaFile = (id: string, scene: string, f: Format, origin: string) => path.join(videoFolder(id), "scenes", `${scene}-${f.replace(":", "x")}.${{ image: "png", satellite: "json", museum: "jpg" }[origin] ?? "mp4"}`);
 
 /** Builds a HyperFrames project for one language and one format. */
 export async function compose(id: string, p: VideoRequest, language: string, format: Format): Promise<string> {
@@ -33,8 +34,10 @@ export async function compose(id: string, p: VideoRequest, language: string, for
     scenes[c.id] = { base: duration, real, texts: c.screen, lines };
     let inner: { style: string; body: string; script: string };
     if (c.origin === "code") inner = parseScene(fs.readFileSync(path.join(base, "scenes", `${c.id}.html`), "utf8"), c.id);
+    else if (c.origin === "satellite") inner = satelliteScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"));
+    else if (c.origin === "museum") inner = museumScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"), format);
     else inner = await mediaScene(id, c.id, c.origin, format, real, platform, W, H);
-    const media = c.origin !== "code", texts = media ? Object.keys(c.screen).map((x) => `<div class="strip"><span data-text="${x}"></span></div>`).join("") : "";
+    const media = c.origin === "image" || c.origin === "video" || c.origin === "stock", texts = media ? Object.keys(c.screen).map((x) => `<div class="strip"><span data-text="${x}"></span></div>`).join("") : "";
     const style = media ? `${inner.style} .strips{position:absolute;${format === "9:16" ? "left:120px;right:300px;bottom:910px" : "left:200px;right:200px;bottom:120px"};display:grid;gap:14px} .strip span{display:inline-block;padding:12px 26px;border-radius:16px;background:#10131CE6;color:#fff;font:900 56px/1.15 "Inter"}` : inner.style;
     const script = media ? `Factory.scene((tl, api) => { tl.fromTo(api.q(".zoom"), { scale: 1 }, { scale: 1.08, duration: api.duration, ease: "none" }, 0); tl.fromTo(api.q(".strip"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .4, stagger: .25 }, .3); });` : inner.script;
     // The style is nested in the scene's stage, so it doesn't leak into the others.
@@ -61,6 +64,18 @@ ${captions.join("\n")}
 <audio id="voice" src="assets/voice.wav" data-start="0" data-duration="${n(t.duration)}" data-track-index="5"></audio>
 </div><script>window.__timelines["primary"]=gsap.timeline({paused:true}).set({},{},${n(t.duration)});</script></body></html>`);
   return platform;
+}
+
+/** One real object: large, sharp and slowly closer, over a blurred copy of the same picture. */
+function museumScene(input: string, scene: string, screen: Record<string, string>, assets: string, f: Format) {
+  const name = `${scene}.jpg`, tall = f === "9:16";
+  fs.copyFileSync(input, path.join(assets, name));
+  const fade = (to: string) => `linear-gradient(to ${to},transparent,#000 10%,#000 86%,transparent)`, size = Math.round(Math.min(84, 720 / (0.72 * Math.max(1, (screen.name ?? "").length)))), small = size < 46;
+  return {
+    style: `background:#26262c;.back,.frame,.label{position:absolute}.back{inset:-80px;width:calc(100% + 160px);height:calc(100% + 160px);object-fit:cover;filter:blur(40px) brightness(.55)}.frame{${tall ? "left:60px;top:450px;width:960px;height:650px" : "left:860px;top:110px;width:860px;height:700px"};display:flex;align-items:center;justify-content:center}.object{max-width:100%;max-height:100%;-webkit-mask-image:${fade("bottom")},${fade("right")};mask-image:${fade("bottom")},${fade("right")};-webkit-mask-composite:source-in;mask-composite:intersect}.label{left:${tall ? 120 : 200}px;top:${tall ? 310 : 300}px;width:${tall ? 720 : 600}px;display:grid;justify-items:start;gap:16px;opacity:0}.name{font-family:"Archivo Black";font-size:${small ? 52 : size}px;line-height:1.05;color:#fff;text-shadow:0 6px 30px #000a}.date{padding:13px 20px;border-radius:12px;background:#FFC93C;color:#1B1B3A;font:700 44px/1 "Inter"}`,
+    body: `<img class="back" src="assets/${name}" alt=""><div class="frame"><img class="object" src="assets/${name}" alt=""></div><div class="label"><span class="name" data-text="name"></span>${screen.date ? '<span class="date" data-text="date"></span>' : ""}</div>`,
+    script: `Factory.scene((tl, api) => { tl.fromTo(api.q(".object"), { scale: 1 }, { scale: 1.12, duration: api.duration, ease: "none" }, 0); tl.fromTo(api.q(".label"), { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: .45 }, .25); });`,
+  };
 }
 
 async function mediaScene(id: string, scene: string, origin: string, f: Format, dur: number, platform: string, W: number, H: number) {

@@ -1,6 +1,29 @@
-import type { Origin, Script } from "./types.ts";
+import type { Origin, Place, Scene, Script, Spot } from "./types.ts";
 
 export const SCRIPT_FORMAT = `{"title": "up to 90 characters", "description": "...", "tags": ["..."], "scenes": [{"id": "hook", "line": "...", "visual": "...", "origin": "code", "screen": {"key": "text"}}], "sources": [{"claim": "...", "url": "an address you opened or the calculation"}]}`;
+
+/** Extra fields of the scenes made with real images. */
+export const REAL_FORMAT = `A "satellite" scene also has "place", and a "museum" scene also has "piece":
+{"id": "place", "origin": "satellite", "screen": {"country": "Iraq", "countryNote": "as it is today", "place": "Sumer", "note": "south of today's Iraq", "river1": "Euphrates", "city1": "Ur"}, "place": {"countries": ["IRQ"], "region": [[44.6, 32.2], [47.3, 31.4], [45.7, 30.6]], "rivers": [{"key": "river1", "lat": 31.5, "lon": 45.4}], "cities": [{"key": "city1", "lat": 30.96, "lon": 46.1}]}, ...}
+{"id": "cup", "origin": "museum", "screen": {"name": "Stone cup", "date": "3100 to 2900 BC"}, "piece": "1982.1", ...}`;
+
+const point = (lon: unknown, lat: unknown) => typeof lon === "number" && typeof lat === "number" && Math.abs(lon) <= 180 && Math.abs(lat) <= 75;
+function checkReal(c: Scene, i: number): string[] {
+  const e: string[] = [], n = `scene ${i + 1}`, screen = c.screen ?? {}, need = (keys: string[]) => { for (const k of keys) if (!screen[k]) e.push(`${n}: screen needs the text "${k}"`); };
+  if (c.origin === "museum") { need(["name"]); if (typeof c.piece !== "string" || !/^\d{1,4}\.[\w.]{1,20}$/.test(c.piece)) e.push(`${n}: piece must be the accession number of the object, such as 1982.1`); }
+  if (c.origin !== "satellite") return e;
+  const p = c.place as Place | undefined, spots = (v: unknown, name: string, max: number) => {
+    if (!Array.isArray(v) || v.length > max || v.some((s: Spot) => !point(s?.lon, s?.lat) || typeof s.key !== "string" || !screen[s.key])) e.push(`${n}: place.${name} must be a list of up to ${max} items with key, lat and lon, and each key must be a text in screen`);
+  };
+  need(["country", "place"]);
+  if (!Array.isArray(p?.countries) || !p.countries.length || p.countries.length > 12 || p.countries.some((x) => typeof x !== "string" || !/^[A-Z]{3}$/.test(x))) e.push(`${n}: place.countries must have 1 to 12 codes of three letters, such as IRQ`);
+  if (!Array.isArray(p?.region) || p.region.length < 3 || p.region.length > 40 || p.region.some((x) => !Array.isArray(x) || !point(x[0], x[1]))) e.push(`${n}: place.region must have 3 to 40 points as [longitude, latitude]`);
+  spots(p?.rivers, "rivers", 2); spots(p?.cities, "cities", 3);
+  return e;
+}
+const spot = ({ key, lat, lon }: Spot) => ({ key, lat, lon });
+/** Only the known fields of the real images. */
+const real = (c: Scene) => (c.origin === "satellite" ? { place: { countries: c.place!.countries, region: c.place!.region.map(([a, b]): [number, number] => [a, b]), rivers: c.place!.rivers.map(spot), cities: c.place!.cities.map(spot) } } : c.origin === "museum" ? { piece: c.piece } : {});
 
 export function checkScript(v: unknown, origins: Origin[], base?: Script): Script {
   const errors: string[] = [], r = v as Script;
@@ -15,6 +38,7 @@ export function checkScript(v: unknown, origins: Origin[], base?: Script): Scrip
       text(c?.line, `scene ${i + 1}: line`, 1500); text(c?.visual, `scene ${i + 1}: visual`, 3000);
       if (!origins.includes(c?.origin)) errors.push(`scene ${i + 1}: origin accepts ${origins.join(", ")}`);
       if (typeof c?.screen !== "object" || !c.screen || Object.entries(c.screen).some(([k, t]) => !/^[a-z]\w{0,30}$/i.test(k) || typeof t !== "string" || t.length > 120)) errors.push(`scene ${i + 1}: screen must have simple keys and texts of up to 120 characters`);
+      else if (!base) errors.push(...checkReal(c, i));
     });
     if (new Set(r.scenes.map((c) => c?.id)).size !== r.scenes.length) errors.push("there are scenes with the same id");
     if (base && !errors.length) base.scenes.forEach((b, i) => {
@@ -24,5 +48,5 @@ export function checkScript(v: unknown, origins: Origin[], base?: Script): Scrip
   }
   if (errors.length) throw new Error([...new Set(errors)].join("; "));
   // Copies only the known fields.
-  return { title: r.title.trim(), description: r.description.trim(), tags: r.tags, sources: base?.sources ?? r.sources.map(({ claim, url }) => ({ claim, url })), scenes: r.scenes.map((c, i) => ({ id: c.id, line: c.line.replace(/\s+/g, " ").trim(), visual: base?.scenes[i].visual ?? c.visual, origin: base?.scenes[i].origin ?? c.origin, screen: c.screen })) };
+  return { title: r.title.trim(), description: r.description.trim(), tags: r.tags, sources: base?.sources ?? r.sources.map(({ claim, url }) => ({ claim, url })), scenes: r.scenes.map((c, i) => ({ id: c.id, line: c.line.replace(/\s+/g, " ").trim(), visual: base?.scenes[i].visual ?? c.visual, origin: base?.scenes[i].origin ?? c.origin, screen: c.screen, ...real(base?.scenes[i] ?? c) })) };
 }

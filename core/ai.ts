@@ -38,11 +38,11 @@ export async function ask(o: AIRequest): Promise<string> {
 }
 
 /** Asks for a reply, checks it and, if it is wrong, sends the error back for the AI to fix once. */
-export async function askChecked<T>(o: AIRequest, read: (text: string) => T): Promise<T> {
+export async function askChecked<T>(o: AIRequest, read: (text: string) => T | Promise<T>): Promise<T> {
   let reply = await ask(o);
-  try { return read(reply); } catch (e) {
+  try { return await read(reply); } catch (e) {
     reply = await ask({ ...o, message: `${o.message}\n\n---\nYour previous reply was:\n${reply.slice(0, 60_000)}\n\nIt was rejected:\n${(e as Error).message}\n\nReply again, complete and corrected.` });
-    try { return read(reply); } catch (e2) { throw new Error(`The AI didn't give a valid reply: ${(e2 as Error).message}`); }
+    try { return await read(reply); } catch (e2) { throw new Error(`The AI didn't give a valid reply: ${(e2 as Error).message}`); }
   }
 }
 /** For help outside a video, where there is no spending limit: only uses AIs with no charge per use. Gives the AI one chance to fix a wrong reply. */

@@ -28,7 +28,7 @@ export function prepareRequest(input: unknown, allowArchived = false): VideoRequ
   if (typeof p.duration !== "number" || !(p.duration >= 5 && p.duration <= 1200)) errors.push("duration must be between 5 and 1200 seconds.");
   if (typeof p.limit_usd !== "number" || !(p.limit_usd >= 0 && p.limit_usd <= 1000)) errors.push("limit_usd must be between 0 and 1000.");
   if (typeof p.min_score !== "number" || !(p.min_score >= 0 && p.min_score <= 100)) errors.push("min_score must be between 0 and 100.");
-  if (!["auto", "code", "image", "video", "stock"].includes(p.scenes)) errors.push("scenes accepts: auto, code, image, video, stock.");
+  if (!["auto", "code", "satellite", "image", "video", "stock"].includes(p.scenes)) errors.push("scenes accepts: auto, code, satellite, image, video, stock.");
   const list = (name: string, value: unknown, allowed: string[], allowEmpty = false) => {
     if (!Array.isArray(value) || (!allowEmpty && !value.length)) return void errors.push(`${name} must be a list.`);
     const outside = value.filter((v) => !allowed.includes(v));

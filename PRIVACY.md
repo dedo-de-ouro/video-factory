@@ -23,7 +23,7 @@ Video Factory's use of information received from Google APIs follows the [Google
 
 ## Other services
 
-To make a video, the topic, the script and your channel's settings go to the services you choose for each part, such as Claude Code, Codex, OpenRouter, the Edge voice or Pexels. Each one follows its own privacy policy.
+To make a video, the topic, the script and your channel's settings go to the services you choose for each part, such as Claude Code, Codex, OpenRouter, the Edge voice or Pexels. Satellite scenes download maps from NASA and GitHub, and museum scenes download pictures from the Cleveland Museum of Art: these services only see which place or object was asked for. Each one follows its own privacy policy.
 
 ## Removing your data
 

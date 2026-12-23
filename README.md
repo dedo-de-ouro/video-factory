@@ -8,7 +8,7 @@ You send a request with a channel, a topic, languages and platforms. The factory
 
 **What it doesn't do yet:** publish on TikTok and Instagram, or fetch results from any platform. For those two you get files ready to upload.
 
-**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. OpenRouter and publishing on YouTube have only been tested against simulated servers. Codex and Pexels haven't been tested yet.
+**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. OpenRouter has only been tested against simulated servers. Codex and Pexels haven't been tested yet.
 
 ## Install
 
@@ -222,7 +222,7 @@ If something fails, `node factory.ts resume <id>` resumes from the step that sto
 | `languages` | `pt-BR`, `en-US`, `es-MX`. The first is the original | the channel's |
 | `platforms` | `youtube` (landscape), `shorts`, `tiktok` and `instagram` (portrait) | the channel's |
 | `style` | Code of a style, such as `paper-cutout` | the channel's |
-| `scenes` | `code` (animation), `image` (AI), `video` (AI), `stock` (Pexels footage) or `auto` | `code` |
+| `scenes` | `code` (animation), `satellite` (opens with a trip from space to the place, with real museum objects), `image` (AI), `video` (AI), `stock` (Pexels footage) or `auto` | `code` |
 | `providers` | Who does each part: `claude-code`, `codex`, `openrouter/<model>`, `edge` | see the example |
 | `approve` | Where to wait for you: `script`, `preview`, `publishing`. An empty list makes it automatic | all three |
 | `min_score` | Minimum score. Below it, the video waits for you even in automatic mode | 75 |
@@ -297,6 +297,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). For security issues, see [SECURITY.md](S
 
 ## Licenses
 
-This project is MIT licensed. It uses [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache 2.0) and [GSAP](https://gsap.com/licensing/) (its own free license). The `edge` voice uses the edge-tts package (LGPL 3.0 and MIT), which you install separately, and a Microsoft service: check the terms before publishing videos that earn money.
+This project is MIT licensed. The satellite scenes use NASA Blue Marble pictures and Natural Earth maps, both in the public domain, and the museum scenes only use pictures that the Cleveland Museum of Art released under CC0. It uses [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache 2.0) and [GSAP](https://gsap.com/licensing/) (its own free license). The `edge` voice uses the edge-tts package (LGPL 3.0 and MIT), which you install separately, and a Microsoft service: check the terms before publishing videos that earn money.
 
 The factory runs on your computer and has no server of its own. See the [privacy policy](PRIVACY.md).

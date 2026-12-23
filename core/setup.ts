@@ -49,7 +49,7 @@ export async function checkSetup(): Promise<Check[]> {
 
 /** Refuses a request this computer can't finish, before anything is created or spent. */
 export async function assertReady(p: VideoRequest) {
-  const text = new Set([p.providers.script, p.providers.review, ...(p.scenes === "code" || p.scenes === "auto" ? [p.providers.scenes] : []), ...(p.languages.length > 1 ? [p.providers.translation] : [])].map((x) => separate(x).provider));
+  const text = new Set([p.providers.script, p.providers.review, ...(["code", "auto", "satellite"].includes(p.scenes) ? [p.providers.scenes] : []), ...(p.languages.length > 1 ? [p.providers.translation] : [])].map((x) => separate(x).provider));
   const plain = (kind: "voice" | "image" | "video" | "stock", name: string): Check => ({ name, problem: providers[kind][name].ready() });
   const voice = separate(p.providers.voice).provider;
   const checks = [...programChecks(), ...await Promise.all([voice === "edge" ? voiceCheck() : plain("voice", voice), ...[...text].map(aiCheck)])];
