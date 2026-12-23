@@ -166,7 +166,7 @@ node factory.ts channels
 You set this up once. YouTube allows up to 100 uploads a day.
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable **YouTube Data API v3**.
-2. Set up the OAuth consent screen with the **External** audience, then set its publishing status to **In production**. In **Testing**, the connection expires every 7 days.
+2. Set up the OAuth consent screen with the **External** audience. If **Publish app** is disabled, fill in the links in **Branding**: this repository as the home page, [PRIVACY.md](PRIVACY.md) as the privacy policy and [LICENSE](LICENSE) as the terms of service. Then choose **Publish app**, so the status is **In production**. In **Testing**, the connection expires every 7 days.
 3. Create an OAuth client of the type **Desktop app**.
 4. Copy its ID and secret to `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` in `.env`, and open the app again.
 5. In **Channels**, choose **Publishing** on a channel and connect the account of each language. Google may warn that the app isn't verified: it is your own project.
@@ -298,3 +298,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). For security issues, see [SECURITY.md](S
 ## Licenses
 
 This project is MIT licensed. It uses [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache 2.0) and [GSAP](https://gsap.com/licensing/) (its own free license). The `edge` voice uses the edge-tts package (LGPL 3.0 and MIT), which you install separately, and a Microsoft service: check the terms before publishing videos that earn money.
+
+The factory runs on your computer and has no server of its own. See the [privacy policy](PRIVACY.md).
