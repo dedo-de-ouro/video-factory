@@ -440,6 +440,7 @@
     "The upload was interrupted. Try again to continue.": "La subida se interrumpió. Inténtalo de nuevo para continuar.",
     "The interrupted upload expired. Check YouTube Studio to see if the video is there before trying again.": "La subida interrumpida caducó. Mira en YouTube Studio si el video está allí antes de intentarlo de nuevo.",
     "The captions weren't sent. Add them on the platform.": "No se enviaron los subtítulos. Añádelos en la plataforma.",
-    "The video is on YouTube, but the captions weren't sent. {0}": "El video está en YouTube, pero no se enviaron los subtítulos. {0}"
+    "The video is on YouTube, but the captions weren't sent. {0}": "El video está en YouTube, pero no se enviaron los subtítulos. {0}",
+    "Connect this account on the computer where the factory runs. After that, you can publish from any device.": "Conecta esta cuenta en la computadora donde funciona la fábrica. Después podrás publicar desde cualquier dispositivo."
   }
 }

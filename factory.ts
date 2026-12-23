@@ -82,7 +82,7 @@ async function primary() {
       if (missing.length) { process.exitCode = 1; return console.log("\nInstall what is missing, open a new terminal in this folder and run again: npm run setup"); }
       return console.log("\nAll set. Now run: npm start");
     }
-    case "serve": { const port = num(o.port) ?? 4600, s = (await import("./api/server.ts")).createApi(); s.on("error", (e: NodeJS.ErrnoException) => { console.error(e.code === "EADDRINUSE" ? `Port ${port} is busy. The factory may already be open: try http://127.0.0.1:${port}\nTo use another port: node factory.ts serve --port ${port + 1}` : e.message); process.exit(1); }); return void s.listen(port, "127.0.0.1", () => console.log(`Factory open at http://127.0.0.1:${port}\nKeep this window open. To close the factory, press Ctrl+C.`)); }
+    case "serve": { const port = num(o.port) ?? 4600, { createApi, privateAddress } = await import("./api/server.ts"), s = createApi(), address = privateAddress(); s.on("error", (e: NodeJS.ErrnoException) => { console.error(e.code === "EADDRINUSE" ? `Port ${port} is busy. The factory may already be open: try http://127.0.0.1:${port}\nTo use another port: node factory.ts serve --port ${port + 1}` : e.message); process.exit(1); }); return void s.listen(port, "127.0.0.1", () => console.log(`Factory open at http://127.0.0.1:${port}\n${address ? `On your other devices: https://${address}\n` : ""}Keep this window open. To close the factory, press Ctrl+C.`)); }
     default: throw new UsageError(`Command "${command}" doesn't exist.\n\n${HELP}`);
   }
 }

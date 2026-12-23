@@ -71,6 +71,24 @@ To add a language, copy a file in `web/lang/`, name it with the language code, s
 
 Keep the terminal open while videos are being made. To close the factory, press Ctrl+C in it.
 
+## Use it from your phone
+
+The computer does the work and the phone shows the screens, at home or away. This uses [Tailscale](https://tailscale.com), which connects your devices in a private network.
+
+1. Install Tailscale on the computer and on the phone, and sign in to the same account on both.
+2. On the computer, run the command below. The first time, it may show a link to turn on HTTPS. It ends by showing your address, such as `https://my-pc.tail1234.ts.net`.
+
+   ```
+   tailscale serve --bg 4600
+   ```
+
+3. Copy `.env.example` to `.env`, if you haven't yet, and fill in the address: `FACTORY_ADDRESS=my-pc.tail1234.ts.net`
+4. Close the factory, run `npm start` again and open the address on the phone.
+
+The computer must be on, awake and with the factory open. Connect YouTube accounts on the computer; after that, you can publish from the phone.
+
+Everyone in your Tailscale network can use the factory, so don't invite people you don't trust. With HTTPS on, the computer's name goes to a public list of certificates; rename the computer in Tailscale first if that bothers you. Don't use `tailscale funnel`, which opens the address to the internet: the factory refuses it. To stop sharing, run `tailscale serve reset`, which removes everything you share with `serve`.
+
 ## Groups and channels
 
 A **group** is a category, such as Cooking. It holds the tone, visual style, colors, rules and where your approval is mandatory. A **channel** lives inside a group and holds its usual languages and platforms. It follows the group, but can have its own style and extra rules.
@@ -174,7 +192,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 
 ## API
 
-`npm start` also opens the API at `http://127.0.0.1:4600/api`, for this computer only.
+`npm start` also opens the API at `http://127.0.0.1:4600/api`, for this computer and, if you turn it on, [your own devices](#use-it-from-your-phone).
 
 | Endpoint | Action |
 |---|---|

@@ -1,4 +1,4 @@
-// Local API. It only answers this computer; don't expose it to the internet without a login in front.
+// Local API. It answers this computer and, if you set FACTORY_ADDRESS, your own devices through Tailscale. Never the internet.
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -26,7 +26,15 @@ export const options = () => ({ groups: listGroups(), styles: listStyles(), lang
 /** Languages of the screens: each file in web/lang is one, and shows up in the menu by itself. */
 export const interfaceLanguages = () => { const folder = path.join(ROOT, "web/lang"); return Object.fromEntries(fs.readdirSync(folder).filter((f) => /^[a-z]{2,3}(-[A-Za-z]{2,4})?\.json$/.test(f)).sort().map((f) => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(folder, f), "utf8"))])); };
 
+/** Private Tailscale address allowed to open the factory, such as my-pc.tail1234.ts.net. Empty: this computer only. */
+export function privateAddress(): string {
+  const address = (process.env.FACTORY_ADDRESS ?? "").trim().toLowerCase().replace(/^https:\/\//, "").replace(/\/$/, "");
+  if (address && !/^[a-z0-9-]+(\.[a-z0-9-]+)+\.ts\.net$/.test(address)) throw new UsageError("FACTORY_ADDRESS in .env must be your Tailscale address, such as my-pc.tail1234.ts.net");
+  return address;
+}
+
 export function createApi() {
+  const address = privateAddress();
   // One video at a time: each one already uses several processor cores.
   let queue = Promise.resolve(); const waitingOnes = new Set<string>(), progress = new Map<string, string>();
   const enqueue = (id: string) => { if (waitingOnes.has(id)) return; waitingOnes.add(id); queue = queue.then(() => { waitingOnes.delete(id); return advance(id, (m) => progress.set(id, m)).finally(() => progress.delete(id)); }).catch((e) => console.error(`${id}: ${(e as Error).message}`)); };
@@ -38,7 +46,10 @@ export function createApi() {
     try {
       // Stops a website open in the browser from using the factory behind the scenes.
       const host = (req.headers.host ?? "").replace(/:\d+$/, ""), origin = req.headers.origin;
-      if (!["127.0.0.1", "localhost"].includes(host) || (origin && origin !== `http://${req.headers.host}`)) return respond(403, { error: "Access denied" });
+      const remote = host === address || Object.keys(req.headers).some((h) => h.startsWith("x-forwarded-"));
+      // Tailscale says who is asking, except when the address was opened to the whole internet (Funnel).
+      const allowed = remote ? Boolean(address) && host === address && Boolean(req.headers["tailscale-user-login"]) : ["127.0.0.1", "localhost"].includes(host);
+      if (!allowed || (origin && origin !== (remote ? `https://${address}` : `http://${req.headers.host}`))) return respond(403, { error: "Access denied" });
       const parts = new URL(req.url ?? "/", "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent), route = `${req.method} /${parts.map((p, i) => (i === 2 ? ":id" : p)).join("/")}`, id = parts[2];
       const query = new URL(req.url ?? "/", "http://x").searchParams;
       if (route === "GET /" && query.has("state")) {
@@ -86,7 +97,9 @@ export function createApi() {
         case "POST /api/kits/:id": await makeKit(id, text("language")); return respond(200, getKit(id, text("language")));
         case "POST /api/kits/:id/step": markStep(id, text("language"), text("platform"), text("step"), body.done === true); return respond(200, { id });
         case "GET /api/accounts/:id": { const problem = problems.get(id) ?? null; problems.delete(id); return respond(200, { ...listAccounts(id), problem }); }
-        case "POST /api/accounts/:id/connect": return respond(200, { url: startConnection(id, text("platform"), text("language"), `http://127.0.0.1:${(server.address() as AddressInfo).port}`) });
+        case "POST /api/accounts/:id/connect":
+          if (remote) throw new UsageError("Connect this account on the computer where the factory runs. After that, you can publish from any device.");
+          return respond(200, { url: startConnection(id, text("platform"), text("language"), `http://127.0.0.1:${(server.address() as AddressInfo).port}`) });
         case "POST /api/accounts/:id/disconnect": disconnect(id, text("platform"), text("language")); return respond(200, { id });
         case "POST /api/accounts/:id": accountSettings(id, text("platform"), text("language"), body.kids, body.auto ?? null); return respond(200, { id });
         case "POST /api/forecast": return respond(200, { usd: await estimateVideo(text("video"), Number(body.duration), Number(body.formats)) });
