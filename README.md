@@ -63,7 +63,7 @@ Open `http://127.0.0.1:4600`.
 - **New video**: make a request.
 - **Videos**: follow progress, approve, ask for changes and download the files.
 
-**Theme**, at the top, changes the colors and switches between light and dark.
+**Theme**, in the menu, changes the colors and switches between light and dark.
 
 **Language of the screens:** next to **Theme**, choose English, German, Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese or Simplified Chinese. It is saved in the browser and doesn't change the language of your videos. Some rare technical errors, the terminal and this guide stay in English.
 
@@ -130,7 +130,7 @@ Maps are drawn by the AI from what it knows: shapes are simplified, so check bor
 
 Choose a channel's usual style in **Channels**, and a different one for a single video in **New video**.
 
-To add one, open **Styles**, choose **New style** and start from an idea, from the text of a style you found, or from a GitHub link to one: a `.md` or `.txt` file, or a folder with a `STYLE.md`. The AI adapts it to what the scenes can do, and you review it before saving. You can also duplicate a style and change the copy. **Draw example** makes one real scene, so you see the result before using it in a video. It uses your Claude Code or Codex plan and takes several minutes.
+To add one, open **Styles**. Choose **New style** to start from an idea, or **Import style** to start from the text of a style you found or from a GitHub link to one: a `.md` or `.txt` file, or a folder with a `STYLE.md`. The AI adapts it to what the scenes can do, and you review it before saving. You can also duplicate a style and change the copy. **Draw example** makes one real scene, so you see the result before using it in a video. It uses your Claude Code or Codex plan and takes several minutes.
 
 An imported style is adapted, not reproduced: detailed drawings, such as anime, come out simpler than in the original. Styles you add stay in `data/`. Check the license of a text before you import it or share the result.
 

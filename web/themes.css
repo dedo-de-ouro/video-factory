@@ -3,17 +3,17 @@
 :root[data-mode="light"] { color-scheme: light; }
 :root[data-mode="dark"] { color-scheme: dark; }
 :root {
-  --bg: light-dark(#f5f5f2, #161616);
-  --card: light-dark(#ffffff, #212121);
-  --line: light-dark(#e3e3e0, #383838);
-  --border: light-dark(#8b8b86, #7d7d7d);
-  --text: light-dark(#1a1a1a, #efefef);
-  --muted: light-dark(#5e5e5e, #b3b3b3);
-  --accent: light-dark(#175a9c, #85b7eb);
-  --accent-bg: light-dark(#e6f1fb, #10304f);
-  --accent-text: light-dark(#0c447c, #cfe4fa);
-  --action: light-dark(#191919, #efefef);
-  --on-action: light-dark(#ffffff, #191919);
+  --bg: light-dark(#f4f5f8, #0f1115);
+  --card: light-dark(#ffffff, #181b21);
+  --line: light-dark(#e0e3ea, #2d323d);
+  --border: light-dark(#858b98, #757d8d);
+  --text: light-dark(#15181e, #eceef2);
+  --muted: light-dark(#565d6b, #aab1be);
+  --accent: light-dark(#2456d6, #93b1ff);
+  --accent-bg: light-dark(#e8eefe, #1d2f5f);
+  --accent-text: light-dark(#1b429f, #d5e0ff);
+  --action: light-dark(#2456d6, #a3bcff);
+  --on-action: light-dark(#ffffff, #0d1a3f);
 }
 :root[data-theme="ocean"] {
   --bg: light-dark(#eef5f7, #0e1a20);

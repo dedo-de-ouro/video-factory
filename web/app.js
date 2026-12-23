@@ -229,7 +229,7 @@ function newVideo() {
       el("details", {}, el("summary", {}, T`AIs, approvals and spending`, " ", hint), el("div", { className: "two" },
         el("div", {}, el("div", { className: "pair" }, who("script", T`Script`, "text"), who("scenes", T`Animation`, "text"), who("translation", T`Translation`, "text"), who("review", T`Review and score`, "text"), who("voice", T`Voice`, "voice")), missingList.map((x) => el("p", { className: "hint" }, x))),
         el("div", {}, approveSlot, el("label", { className: "label", htmlFor: (limit.id = "limit") }, T`Spending limit:`, " ", ceiling), limit)))),
-    el("div", { className: "footer" }, el("div", {}, total, cost, error), create)));
+    el("div", { className: "footer dock" }, el("div", {}, total, cost, error), create)));
   channels(); languages(); networks(); approve(); styles(); media(); summary(); setupCard(setup);
 }
 
@@ -256,9 +256,10 @@ function channelsScreen() {
   screen.replaceChildren(
     el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Channels`), el("p", { className: "hint" }, T`The group sets the style. Its channels follow it.`)), el("button", { type: "button", className: "primary", onclick: () => groupDialog() }, T`New group`)),
     ...(groups.length ? groups.map((g) => {
-      const dot = el("span", { className: "color", ariaHidden: "true" }); dot.style.background = g.colors[0] ?? "transparent";
+      const swatch = el("span", { className: "swatch", ariaHidden: "true" }), bands = g.colors.slice(0, 4);
+      swatch.append(...bands.map((c) => { const b = el("i"); b.style.background = c; return b; }));
       return el("section", { className: "card" },
-        el("div", { className: "row group-top" }, el("div", {}, el("h2", {}, dot, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: T`Add channel to ${g.name}`, onclick: () => channelDialog(g) }, T`Add channel`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, T`Edit`))),
+        el("div", { className: "row group-top" }, swatch, el("div", {}, el("h2", {}, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: T`Add channel to ${g.name}`, onclick: () => channelDialog(g) }, T`Add channel`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, T`Edit`))),
         el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.style ? ` · ${styleOf(c.style)?.name ?? T`own style`}` : c.tone || c.visual ? ` · ${T`own style`}` : ""}`)), el("div", { className: "options" }, el("a", { className: "button", href: `#kit/${encodeURIComponent(c.id)}`, ariaLabel: T`Launch kit for ${c.name}` }, T`Launch kit`), el("a", { className: "button", href: `#accounts/${encodeURIComponent(c.id)}`, ariaLabel: T`Publishing for ${c.name}` }, T`Publishing`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, T`Edit`)))) : el("li", {}, el("p", { className: "hint" }, T`No channels yet.`))));
     }) : [el("div", { className: "card body" }, el("p", {}, T`Create the first group, such as Cooking or Technology, and put your channels in it.`))]),
     ...(outside.length ? [el("details", {}, el("summary", {}, T`Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.hint)), el("button", { type: "button", ariaLabel: T`Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, T`Restore`)))))] : []),
@@ -281,10 +282,10 @@ function openDialog(title, fields, saveForm, archive, redraw = channelsScreen) {
 }
 
 /** Fills in the form from an idea. Nothing is saved until the person reviews it. */
-function assistant(placeholder, name, group, fill, { route = "suggest", caption = T`Your idea`, help = T`Optional. The AI suggests everything below, and you can change it.`, max = 1000, body = { group } } = {}) {
+function assistant(placeholder, name, group, fill, { route = "suggest", caption = T`Your idea`, help = T`Optional. The AI suggests everything below, and you can change it.`, max = 1000, body = { group }, missing = T`Describe your idea in a few words.` } = {}) {
   const idea = el("textarea", { rows: 2, maxLength: max, placeholder }), error = el("p", { className: "error", role: "alert" }), status = el("p", { className: "hint", role: "status" });
   const go = el("button", { type: "button", onclick: () => busy(go, error, async () => {
-    if (idea.value.trim().length < 5) refuse(idea, T`Describe your idea in a few words.`);
+    if (idea.value.trim().length < 5) refuse(idea, missing);
     if (name.value.trim() && !confirm(T`Replace what is already filled in?`)) return;
     status.textContent = T`Thinking. This can take a minute.`;
     try { fill(await api(route, { idea: idea.value, ...body })); status.textContent = T`Filled in below. Review it, change what you want and save.`; }
@@ -354,13 +355,13 @@ function stylesScreen() {
         el("div", { className: "options" }, draw, el("button", { type: "button", ariaLabel: T`Duplicate ${s.name}`, onclick: () => styleDialog({ ...s, id: null, name: T`${s.name} copy`.slice(0, 60) }) }, T`Duplicate`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit ${s.name}`, onclick: () => styleDialog(s, () => archiveItem(s, true)) }, T`Edit`))));
   };
   screen.replaceChildren(
-    el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Styles`), el("p", { className: "hint" }, T`How the scenes are drawn. Choose one for a channel, or only for one video.`)), el("button", { type: "button", className: "primary", onclick: () => styleDialog() }, T`New style`)),
+    el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Styles`), el("p", { className: "hint" }, T`How the scenes are drawn. Choose one for a channel, or only for one video.`)), el("div", { className: "options" }, el("button", { type: "button", onclick: () => styleDialog(null, null, true) }, T`Import style`), el("button", { type: "button", className: "primary", onclick: () => styleDialog() }, T`New style`))),
     active.length ? el("ul", { className: "gallery" }, active.map(card)) : el("div", { className: "card body" }, el("p", {}, T`No styles yet. Create one from an idea, a text or a GitHub link.`)),
     ...(outside.length ? [el("details", {}, el("summary", {}, T`Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((s) => el("li", {}, el("div", {}, s.name), el("button", { type: "button", ariaLabel: T`Restore ${s.name}`, onclick: () => archiveItem(s, false) }, T`Restore`)))))] : []));
   // An open form must not be redrawn under the person's hands.
   if (options.styles.some((s) => s.drawing)) { const wait = () => repeatLater(5000, async () => { if (dialog.open) return wait(); const before = JSON.stringify(options.styles); try { await reload(); } catch { return wait(); } if (JSON.stringify(options.styles) !== before) stylesScreen(); else wait(); }); wait(); }
 }
-function styleDialog(s, archive) {
+function styleDialog(s, archive, importing = false) {
   const existing = s?.id, name = el("input", { type: "text", maxLength: 60, value: s?.name ?? "", placeholder: T`90s anime` });
   const visual = el("textarea", { rows: 3, maxLength: 600, value: s?.visual ?? "", placeholder: T`soft pencil lines, watercolor backgrounds and warm light` });
   const guide = el("textarea", { rows: 10, maxLength: 8000, value: s?.guide ?? "" });
@@ -368,11 +369,13 @@ function styleDialog(s, archive) {
   const inputs = (s?.colors.length ? s.colors : ["#FFC93C", "#5A46C8", "#FF6B57", "#16A394", "#1B1B3A"]).map((c, i) => el("input", { type: "color", value: c.toLowerCase(), ariaLabel: T`Color ${i + 1}` }));
   const palette = el("div", { className: "colors", hidden: !ownColors.checked }, inputs);
   let credit = s?.credit ?? "";
-  openDialog(existing ? T`Edit ${s.name}` : s ? T`Duplicate style` : T`New style`, [
-    !s && assistant(T`90s anime with soft colors`, name, "", (x) => {
+  openDialog(existing ? T`Edit ${s.name}` : s ? T`Duplicate style` : importing ? T`Import style` : T`New style`, [
+    !s && assistant(importing ? "https://github.com/…" : T`90s anime with soft colors`, name, "", (x) => {
       name.value = x.name; visual.value = x.visual; guide.value = x.guide; credit = x.credit;
       ownColors.checked = x.colors.length > 0; palette.hidden = !x.colors.length; x.colors.forEach((c, i) => { inputs[i].value = c.toLowerCase(); });
-    }, { route: "suggest-style", caption: T`Idea, text or link`, help: T`Write an idea, paste the text of a style you found, or paste a GitHub link to one. The AI adapts it.`, max: 60000, body: {} }),
+    }, { route: "suggest-style", max: 60000, body: {}, ...(importing
+      ? { caption: T`Link or text of the style`, help: T`Paste a GitHub link to a .md or .txt file, or to a folder with a STYLE.md. From another site, copy the text and paste it. The AI adapts it.`, missing: T`Paste the link or the text of the style.` }
+      : { caption: T`Idea, text or link`, help: T`Write an idea, paste the text of a style you found, or paste a GitHub link to one. The AI adapts it.` }) }),
     field(T`Name`, name), field(T`Look`, visual, T`One or two sentences.`), field(T`Drawing guide`, guide, T`Optional. Lines, light, characters and movement, one subject per paragraph.`),
     el("fieldset", {}, el("legend", {}, T`Colors`), el("label", { className: "check" }, ownColors, T`This style has its own colors`), palette),
   ], async () => {
@@ -479,7 +482,7 @@ const formatDate = (d) => new Date(d).toLocaleString(FORMATS, { day: "numeric", 
 let visit = 0, nextPoll;
 /** Repeats the query while the person is on this screen. */
 function repeatLater(ms, fn) { const v = visit; clearTimeout(nextPoll); nextPoll = setTimeout(() => { if (v === visit) fn(); }, ms); }
-const updateCount = (l) => { const n = l.filter((v) => v.status === "waiting").length; document.querySelector('nav a[href="#videos"]').textContent = n ? `${T`Videos`} (${n})` : T`Videos`; };
+const updateCount = (l) => { const n = l.filter((v) => v.status === "waiting").length; document.querySelector('nav a[href="#videos"] span').textContent = n ? `${T`Videos`} (${n})` : T`Videos`; };
 
 async function videosScreen() {
   const v0 = visit;
@@ -601,7 +604,7 @@ async function videoScreen(id) {
 }
 
 // ---------- Theme ----------
-const THEMES = { classic: [T`Classic`, "light-dark(#175a9c, #85b7eb)"], ocean: [T`Ocean`, "light-dark(#0b6477, #6fcbe0)"], forest: [T`Forest`, "light-dark(#2c6b2f, #8fd08f)"], sunset: [T`Sunset`, "light-dark(#a5401a, #f5a97f)"], grape: [T`Grape`, "light-dark(#6a3bb0, #c3a5f3)"], contrast: [T`High contrast`, "light-dark(#0033a0, #ffe14d)"] };
+const THEMES = { classic: [T`Classic`, "light-dark(#2456d6, #93b1ff)"], ocean: [T`Ocean`, "light-dark(#0b6477, #6fcbe0)"], forest: [T`Forest`, "light-dark(#2c6b2f, #8fd08f)"], sunset: [T`Sunset`, "light-dark(#a5401a, #f5a97f)"], grape: [T`Grape`, "light-dark(#6a3bb0, #c3a5f3)"], contrast: [T`High contrast`, "light-dark(#0033a0, #ffe14d)"] };
 function appearancePanel() {
   const { theme, mode } = document.documentElement.dataset;
   const set = (change) => { try { localStorage.setItem(APPEARANCE, JSON.stringify({ ...document.documentElement.dataset, ...change })); applyAppearance(); } catch { Object.assign(document.documentElement.dataset, change); } };
@@ -614,7 +617,7 @@ appearancePanel();
 
 // ---------- Navigation ----------
 // The fixed texts of index.html.
-document.querySelectorAll("nav a").forEach((a) => { a.textContent = { "#new": T`New video`, "#videos": T`Videos`, "#channels": T`Channels`, "#styles": T`Styles` }[a.hash]; });
+document.querySelectorAll("nav a").forEach((a) => { a.querySelector("span").textContent = { "#new": T`New video`, "#videos": T`Videos`, "#channels": T`Channels`, "#styles": T`Styles` }[a.hash]; });
 document.querySelector("nav").ariaLabel = T`Screens`;
 document.querySelector(".header button").textContent = document.getElementById("appearance").ariaLabel = T`Theme`;
 document.getElementById("language").ariaLabel = T`Language of the screens`;
