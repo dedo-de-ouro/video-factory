@@ -24,12 +24,31 @@ const HELP = `Video Factory
   node factory.ts result <id> <platform> <language> <24h|7d|28d> --retention --clicks --engagement --followers
   node factory.ts learn <channel>                looks for patterns and proposes lessons
   node factory.ts lessons | lesson <number> <approved|rejected|undone>
-  node factory.ts serve [--port 4600]            opens the screen and the API on this computer`;
+  node factory.ts serve [--port 4600]            opens the screen and the API on this computer
+  node factory.ts open [--port 4600]             prepares what is missing, starts the factory and opens it in the browser
+  node factory.ts shortcut                       puts an icon that does the same on the Windows desktop`;
 
 const { values: o, positionals: [command, ...a] } = (() => { try { return parseArgs({ allowPositionals: true, options: Object.fromEntries(["channel", "topic", "duration", "languages", "platforms", "scenes", "limit", "scene", "port", "retention", "clicks", "engagement", "followers", "visibility"].map((n) => [n, { type: "string" as const }])) }); } catch (e) { console.error((e as Error).message); process.exit(2); } })() as { values: Record<string, string | undefined>; positionals: string[] };
 const list = (v?: string) => v?.split(",").map((x) => x.trim()).filter(Boolean);
 const num = (v?: string) => (v === undefined ? undefined : Number(v.replace(",", ".")));
 const need = (v: string | undefined, name: string) => v ?? (() => { throw new UsageError(`Missing: ${name}\n\n${HELP}`); })();
+
+/** Prepares the voice and shows what is missing. False when something still is. */
+async function setup(advice: string): Promise<boolean> {
+  const s = await import("./core/setup.ts");
+  let failed = "";
+  try { await s.prepareVoice((m) => console.log(m)); } catch (e) { failed = (e as Error).message; }
+  const checks = await s.checkSetup(), missing = checks.filter((c) => c.problem);
+  console.log(`\n${s.describe(checks.map((c) => (failed && c.name === "Voice" ? { ...c, command: undefined } : c)))}`);
+  if (failed) console.log(`\nThe voice couldn't be prepared: ${failed}`);
+  if (missing.length) { process.exitCode = 1; console.log(`\n${advice}`); }
+  return !missing.length;
+}
+async function serve(port: number, ready?: () => void) {
+  const { createApi, privateAddress } = await import("./api/server.ts"), s = createApi(), address = privateAddress();
+  s.on("error", (e: NodeJS.ErrnoException) => { console.error(e.code === "EADDRINUSE" ? `Port ${port} is busy. The factory may already be open: try http://127.0.0.1:${port}\nTo use another port: node factory.ts serve --port ${port + 1}` : e.message); process.exit(1); });
+  s.listen(port, "127.0.0.1", () => { console.log(`Factory open at http://127.0.0.1:${port}\n${address ? `On your other devices: https://${address}\n` : ""}Keep this window open. To close the factory, press Ctrl+C.`); ready?.(); });
+}
 
 async function primary() {
   if (!command || command === "help") return console.log(HELP);
@@ -72,17 +91,16 @@ async function primary() {
     case "lessons": { const v = l.listLessons(); return console.log(v.length ? v.map((x) => `${x.id}. [${x.state}] ${x.channel}/${x.skill}: ${x.text}\n   evidence: ${(JSON.parse(x.evidence) as string[]).join(", ")}`).join("\n") : "No lessons yet."); }
     case "lesson": if (!["approved", "rejected", "undone"].includes(a[1])) throw new UsageError("The decision accepts approved, rejected or undone."); l.decideLesson(Number(need(a[0], "number")), need(a[1], "decision") as "approved"); return console.log("Done.");
     case "options": { const s = (await import("./api/server.ts")).options(); return console.log(`Channels: ${s.groups.filter((g) => !g.archived).flatMap((g) => g.channels).filter((c) => !c.archived).map((c) => c.id).join(", ")}\nLanguages: ${Object.keys(s.languages).join(", ")}\nPlatforms: ${Object.keys(s.platforms).join(", ")}\n${Object.entries(s.providers).map(([t, v]) => `${t}: ${v.map((x) => x.name + (x.missing ? ` (${x.missing})` : " (ready)")).join("; ")}`).join("\n")}`); }
-    case "setup": {
-      const s = await import("./core/setup.ts");
-      let failed = "";
-      try { await s.prepareVoice((m) => console.log(m)); } catch (e) { failed = (e as Error).message; }
-      const checks = await s.checkSetup(), missing = checks.filter((c) => c.problem);
-      console.log(`\n${s.describe(checks.map((c) => (failed && c.name === "Voice" ? { ...c, command: undefined } : c)))}`);
-      if (failed) console.log(`\nThe voice couldn't be prepared: ${failed}`);
-      if (missing.length) { process.exitCode = 1; return console.log("\nInstall what is missing, open a new terminal in this folder and run again: npm run setup"); }
-      return console.log("\nAll set. Now run: npm start");
+    case "setup": if (await setup("Install what is missing, open a new terminal in this folder and run again: npm run setup")) console.log("\nAll set. Now run: npm start"); return;
+    case "serve": return serve(num(o.port) ?? 4600);
+    case "open": {
+      const port = num(o.port) ?? 4600, { alreadyOpen, openBrowser } = await import("./core/desktop.ts"), show = () => openBrowser(`http://127.0.0.1:${port}`);
+      if (await alreadyOpen(port)) { console.log("The factory is already open. Showing it in the browser."); return show(); }
+      console.log("Checking this computer...");
+      if (await setup("Install or prepare what is missing, as shown above.")) { console.log(""); await serve(port, show); }
+      return;
     }
-    case "serve": { const port = num(o.port) ?? 4600, { createApi, privateAddress } = await import("./api/server.ts"), s = createApi(), address = privateAddress(); s.on("error", (e: NodeJS.ErrnoException) => { console.error(e.code === "EADDRINUSE" ? `Port ${port} is busy. The factory may already be open: try http://127.0.0.1:${port}\nTo use another port: node factory.ts serve --port ${port + 1}` : e.message); process.exit(1); }); return void s.listen(port, "127.0.0.1", () => console.log(`Factory open at http://127.0.0.1:${port}\n${address ? `On your other devices: https://${address}\n` : ""}Keep this window open. To close the factory, press Ctrl+C.`)); }
+    case "shortcut": return console.log(`Shortcut created: ${await (await import("./core/desktop.ts")).createShortcut()}`);
     default: throw new UsageError(`Command "${command}" doesn't exist.\n\n${HELP}`);
   }
 }

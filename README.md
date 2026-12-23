@@ -56,6 +56,14 @@ npm start
 
 Open `http://127.0.0.1:4600`.
 
+**With two clicks, on Windows:** open **Video Factory.cmd** in the factory's folder. It checks what is missing, starts the factory and opens the browser. To have an icon on the desktop, run this once, and again if you move the folder:
+
+```
+npm run shortcut
+```
+
+The window it opens is the factory working: closing it closes the factory. An interrupted video continues the next time you open it.
+
 **Your first video:** in **New video**, write the topic, keep one language and shorten the length, then choose **Create video**. The factory stops for you to read the script and again for you to watch the preview. The finished files are on the video's page. Expect to wait: in our test, a 15-second video took about 15 minutes, most of it drawing the scenes.
 
 - **Channels**: add groups and the channels inside them.

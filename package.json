@@ -14,6 +14,8 @@
   "scripts": {
     "setup": "node factory.ts setup",
     "start": "node factory.ts serve",
+    "open": "node factory.ts open",
+    "shortcut": "node factory.ts shortcut",
     "factory": "node factory.ts",
     "types": "tsc --noEmit",
     "test": "node --test \"tests/unit/*.test.ts\"",
