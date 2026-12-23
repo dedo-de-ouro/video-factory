@@ -15,9 +15,13 @@ function environment(): NodeJS.ProcessEnv {
   if (chrome) env.HYPERFRAMES_BROWSER_PATH = chrome;
   return env;
 }
-export const generateVideo = (project: string, output: string, draft = false) => {
-  fs.mkdirSync(path.dirname(output), { recursive: true });
-  return execute(process.execPath, [CLI, "render", project, "-o", output, "--quality", draft ? "draft" : "high"], { env: environment(), timeoutMs: 3_600_000 });
+/** Windows refuses to rename over a file that is open, such as a preview playing in the panel, but lets it be deleted first. */
+export function replaceFile(from: string, to: string) { fs.rmSync(to, { force: true, maxRetries: 5, retryDelay: 200 }); fs.renameSync(from, to); }
+export const generateVideo = async (project: string, output: string, draft = false) => {
+  const fresh = path.join(path.dirname(output), `new-${path.basename(output)}`);
+  fs.mkdirSync(path.dirname(output), { recursive: true }); fs.rmSync(fresh, { force: true });
+  await execute(process.execPath, [CLI, "render", project, "-o", fresh, "--quality", draft ? "draft" : "high"], { env: environment(), timeoutMs: 3_600_000 });
+  replaceFile(fresh, output);
 };
 
 /** Takes a picture of one moment and returns the file. */

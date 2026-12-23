@@ -141,6 +141,8 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, id: strin
   const total = fs.statSync(target).size, m = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/), ini = m ? Number(m[1]) : 0, end = m?.[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
   if (ini > end) { res.writeHead(416, { "Content-Range": `bytes */${total}` }).end(); return true; }
   res.writeHead(m ? 206 : 200, { "Content-Type": kind, "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes", "Content-Length": end - ini + 1, ...(m ? { "Content-Range": `bytes ${ini}-${end}/${total}` } : {}) });
-  fs.createReadStream(target, { start: ini, end: end }).on("error", () => res.destroy()).pipe(res);
+  // Closing the page halfway must let go of the file, or Windows keeps it locked.
+  const file = fs.createReadStream(target, { start: ini, end: end }).on("error", () => res.destroy());
+  res.on("close", () => file.destroy()); file.pipe(res);
   return true;
 }
