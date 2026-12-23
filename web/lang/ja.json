@@ -387,7 +387,10 @@
     "Nothing paid is allowed in this video.": "この動画では有料の利用は許可されていません。",
     "Then about {0} of work until it's ready.": "その後、完成まで約{0}の作業があります。",
     "How it was made": "制作の内訳",
-    "{0} of work": "作業時間 {0}"
+    "{0} of work": "作業時間 {0}",
+    "The same video also works on:": "同じ動画を使えるプラットフォーム：",
+    "Prepare the files for {0}": "{0}用のファイルを準備",
+    "The files for {0} are ready.": "{0}用のファイルができました。"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".envファイルにOPENROUTER_API_KEYがありません",
@@ -468,6 +471,8 @@
     "The interrupted upload expired. Check YouTube Studio to see if the video is there before trying again.": "中断されたアップロードの期限が切れました。もう一度試す前に、YouTube Studioで動画があるか確認してください。",
     "The captions weren't sent. Add them on the platform.": "字幕は送信されませんでした。プラットフォームで追加してください。",
     "The video is on YouTube, but the captions weren't sent. {0}": "動画はYouTubeにありますが、字幕は送信されませんでした。{0}",
-    "Connect this account on the computer where the factory runs. After that, you can publish from any device.": "このアカウントは、ファクトリーを動かしているコンピューターで接続してください。その後は、どの端末からでも公開できます。"
+    "Connect this account on the computer where the factory runs. After that, you can publish from any device.": "このアカウントは、ファクトリーを動かしているコンピューターで接続してください。その後は、どの端末からでも公開できます。",
+    "YouTube shows it as a Short when it has up to 3 minutes.": "3分以内の動画はYouTubeでショートとして表示されます。",
+    "This video doesn't fit that platform. Make a new one for it.": "この動画はそのプラットフォームに合いません。新しい動画を作成してください。"
   }
 }

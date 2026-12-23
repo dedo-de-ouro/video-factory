@@ -168,6 +168,7 @@ figcaption { margin-top: .375rem; font-size: .875rem; color: var(--muted); }
   html { scroll-padding-bottom: 8rem; }
   .footer.fixed { position: sticky; bottom: var(--notice, 0); background: var(--card); border-radius: 0 0 16px 16px; }
 }
+.fits { display: grid; gap: .75rem; padding: 1rem 1.25rem; border-top: 1px solid var(--line); } .fits > .error:empty { display: none; }
 .account { display: grid; gap: 1.25rem; padding: 1rem 1.25rem; }
 .account + .account { border-top: 1px solid var(--line); }
 .account > .error:empty { display: none; }

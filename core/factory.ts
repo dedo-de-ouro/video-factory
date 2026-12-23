@@ -5,11 +5,12 @@ import { UsageError, type VideoRequest } from "./types.ts";
 import { now, stock, run, all, one } from "./database.ts";
 import { getChannel } from "./registry.ts";
 import { videoFolder } from "./config.ts";
-import { findStep, estimateMedia, steps } from "./steps.ts";
+import { findStep, estimateMedia, steps, writeFiles } from "./steps.ts";
 import { spent } from "./ai.ts";
 import { planNow, planUsedBy, progressOf, recordRun, setPart, workedOn } from "./progress.ts";
 import { listPosts, preparePost, publishAutomatically, settlePosts, type PublishOptions } from "./publish.ts";
 import { prepareRequest } from "./request.ts";
+import { alsoFits } from "../platforms/index.ts";
 import { providers, separate } from "../providers/index.ts";
 import { canSkipPerson } from "../learning/score.ts";
 
@@ -37,7 +38,7 @@ export async function getVideo(id: string) {
   const request = readRequest(id), list = status(id), current = list.find((e) => e.state !== "done");
   let forecast: Awaited<ReturnType<typeof estimateMedia>> | null = null;
   if (list[0].state !== "pending" && list.find((e) => e.step === "scenes")!.state !== "done") try { forecast = await estimateMedia(id, request); } catch { /* no script yet, or no internet */ }
-  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), costs: all<{ provider: string; usd: number }>("SELECT provider, SUM(usd) usd FROM spending WHERE video=? GROUP BY provider ORDER BY usd DESC", id), work: progressOf(id, request, list, inProgress(id)), took: workedOn(id), plan: planNow(), planUsed: planUsedBy(id), forecast, posts: listPosts(id, request, inProgress(id)), scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
+  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), costs: all<{ provider: string; usd: number }>("SELECT provider, SUM(usd) usd FROM spending WHERE video=? GROUP BY provider ORDER BY usd DESC", id), work: progressOf(id, request, list, inProgress(id)), took: workedOn(id), plan: planNow(), planUsed: planUsedBy(id), forecast, fits: current ? [] : alsoFits(request.platforms), posts: listPosts(id, request, inProgress(id)), scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
 }
 /** Starting price of AI video scenes, with 8 s clips. Null when the model doesn't say. */
 export async function estimateVideo(name: string, duration: number, formats: number) {
@@ -95,6 +96,14 @@ export function publish(id: string, platform: string, language: string, o: Publi
   if (status(id).some((e) => e.state !== "done")) throw new UsageError("Finish and approve the video before publishing it.");
   claim(id);
   try { return preparePost(id, p, platform, language, o)(notify).finally(() => release(id)); } catch (e) { release(id); throw e; }
+}
+/** Prepares a finished video for one more platform that takes the same file. It never publishes. */
+export function addPlatform(id: string, platform: string) {
+  const p = readRequest(id); assertFree(id);
+  if (status(id).some((e) => e.state !== "done")) throw new UsageError("Finish and approve the video before publishing it.");
+  if (!alsoFits(p.platforms).includes(platform)) throw new UsageError("This video doesn't fit that platform. Make a new one for it.");
+  writeFiles(id, p, [platform]);
+  run("UPDATE videos SET request=? WHERE id=?", JSON.stringify({ ...p, platforms: [...p.platforms, platform] }), id);
 }
 /** Whoever approves on the screen says which step they saw; if it changed in the meantime, nothing is approved. */
 export function approve(id: string, seen = "") {

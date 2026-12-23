@@ -7,7 +7,7 @@ import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
 import { giveScore, result } from "../learning/score.ts";
 import { archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
 import { ROOT, languages, videoFolder } from "../core/config.ts";
-import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo, publish } from "../core/factory.ts";
+import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo, publish, addPlatform } from "../core/factory.ts";
 import { accountSettings, disconnect, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
 import { prepareRequest } from "../core/request.ts";
@@ -111,6 +111,7 @@ export function createApi() {
         case "POST /api/videos/:id/resume": readRequest(id); enqueue(id); return respond(202, { id });
         case "POST /api/videos/:id/approve": { const step = approve(id, text("step")); enqueue(id); return respond(202, { id, step }); }
         case "POST /api/videos/:id/redo": redo(id, text("step"), text("correction"), text("scene") || null); enqueue(id); return respond(202, { id });
+        case "POST /api/videos/:id/platforms": addPlatform(id, text("platform")); return respond(200, { id });
         case "POST /api/videos/:id/publish": {
           publish(id, text("platform"), text("language"), { visibility: text("visibility"), ai: typeof body.ai === "boolean" ? body.ai : undefined, again: body.again === true }, (m) => progress.set(id, m)).catch((e) => console.error(`${id}: ${(e as Error).message}`)).finally(() => progress.delete(id));
           return respond(202, { id });

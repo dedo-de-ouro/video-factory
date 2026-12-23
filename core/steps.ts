@@ -169,22 +169,23 @@ const generate: Step = {
 
 const score: Step = { name: "score", does: "Checks the technical side and gives the score", gate: "publishing", advance: (id, p, notify) => evaluate(id, p, notify) };
 
+/** What each platform needs, in one folder: the video, the captions and the texts. */
+export function writeFiles(id: string, p: VideoRequest, only: string[]) {
+  for (const d of only) for (const i of p.languages) {
+    const target = platforms[d], r = readScript(id, i), folder = fileOf(id, "publish", d, i);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.copyFileSync(finalFile(id, i, target.format), path.join(folder, "video.mp4"));
+    fs.copyFileSync(fileOf(id, "voice", i, "captions.srt"), path.join(folder, "captions.srt"));
+    const sources = r.sources.length ? `\n\n${{ pt: "Fontes", en: "Sources", es: "Fuentes" }[i.slice(0, 2)] ?? "Sources"}:\n${r.sources.map((f) => `- ${f.claim}: ${f.url}`).join("\n")}` : "", tags = r.tags.map((t) => `#${t.replace(/[^\p{L}\p{N}]/gu, "")}`).filter((t) => t.length > 1).join(" ");
+    const desc = `${r.description}\n\n${tags}`, full = desc + sources;
+    save(path.join(folder, "title.txt"), r.title.slice(0, target.title));
+    save(path.join(folder, "description.txt"), (full.length <= target.description ? full : desc).slice(0, target.description));
+    save(path.join(folder, "before-publishing.txt"), target.notices.join("\n"));
+  }
+}
 const files: Step = {
   name: "files", does: "Prepares the files for each platform",
-  async advance(id, p) {
-    for (const d of p.platforms) for (const i of p.languages) {
-      const target = platforms[d], r = readScript(id, i), folder = fileOf(id, "publish", d, i);
-      fs.mkdirSync(folder, { recursive: true });
-      fs.copyFileSync(finalFile(id, i, target.format), path.join(folder, "video.mp4"));
-      fs.copyFileSync(fileOf(id, "voice", i, "captions.srt"), path.join(folder, "captions.srt"));
-      const sources = r.sources.length ? `\n\n${{ pt: "Fontes", en: "Sources", es: "Fuentes" }[i.slice(0, 2)] ?? "Sources"}:\n${r.sources.map((f) => `- ${f.claim}: ${f.url}`).join("\n")}` : "", tags = r.tags.map((t) => `#${t.replace(/[^\p{L}\p{N}]/gu, "")}`).filter((t) => t.length > 1).join(" ");
-      const desc = `${r.description}\n\n${tags}`, full = desc + sources;
-      save(path.join(folder, "title.txt"), r.title.slice(0, target.title));
-      save(path.join(folder, "description.txt"), (full.length <= target.description ? full : desc).slice(0, target.description));
-      save(path.join(folder, "before-publishing.txt"), target.notices.join("\n"));
-    }
-    return fileOf(id, "publish");
-  },
+  async advance(id, p) { writeFiles(id, p, p.platforms); return fileOf(id, "publish"); },
 };
 
 export const steps: Step[] = [script, translation, voice, scenes, preview, generate, score, files];

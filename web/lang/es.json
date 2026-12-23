@@ -387,7 +387,10 @@
     "Nothing paid is allowed in this video.": "En este video no se permite nada de pago.",
     "Then about {0} of work until it's ready.": "Después, unos {0} de trabajo hasta que esté listo.",
     "How it was made": "Cómo se hizo",
-    "{0} of work": "{0} de trabajo"
+    "{0} of work": "{0} de trabajo",
+    "The same video also works on:": "El mismo video también sirve para:",
+    "Prepare the files for {0}": "Preparar los archivos para {0}",
+    "The files for {0} are ready.": "Los archivos para {0} están listos."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Falta OPENROUTER_API_KEY en el archivo .env",
@@ -468,6 +471,8 @@
     "The interrupted upload expired. Check YouTube Studio to see if the video is there before trying again.": "La subida interrumpida caducó. Mira en YouTube Studio si el video está allí antes de intentarlo de nuevo.",
     "The captions weren't sent. Add them on the platform.": "No se enviaron los subtítulos. Añádelos en la plataforma.",
     "The video is on YouTube, but the captions weren't sent. {0}": "El video está en YouTube, pero no se enviaron los subtítulos. {0}",
-    "Connect this account on the computer where the factory runs. After that, you can publish from any device.": "Conecta esta cuenta en la computadora donde funciona la fábrica. Después podrás publicar desde cualquier dispositivo."
+    "Connect this account on the computer where the factory runs. After that, you can publish from any device.": "Conecta esta cuenta en la computadora donde funciona la fábrica. Después podrás publicar desde cualquier dispositivo.",
+    "YouTube shows it as a Short when it has up to 3 minutes.": "YouTube lo muestra como Short cuando dura hasta 3 minutos.",
+    "This video doesn't fit that platform. Make a new one for it.": "Este video no sirve para esa plataforma. Crea uno nuevo para ella."
   }
 }

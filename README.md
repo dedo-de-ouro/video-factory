@@ -171,6 +171,8 @@ You set this up once. YouTube allows up to 100 uploads a day.
 4. Copy its ID and secret to `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` in `.env`, and open the app again.
 5. In **Channels**, choose **Publishing** on a channel and connect the account of each language. Google may warn that the app isn't verified: it is your own project.
 
+**YouTube Shorts** uses the same account and takes portrait videos of up to 3 minutes. If a finished video was made only for TikTok or Instagram, choose **YouTube Shorts** on its page to use the same file.
+
 Say whether the videos are made for kids and what happens when one is approved: wait for you, which is the default, or publish by itself as private, unlisted or public. Title, description, tags and captions go along. If the connection drops, trying again continues from where it stopped.
 
 From the terminal:
@@ -218,7 +220,7 @@ If something fails, `node factory.ts resume <id>` resumes from the step that sto
 | `channel`, `topic` | Required. `node factory.ts channels` shows the channel codes | |
 | `duration` | Length in seconds | 90 |
 | `languages` | `pt-BR`, `en-US`, `es-MX`. The first is the original | the channel's |
-| `platforms` | `youtube` (landscape), `tiktok` and `instagram` (portrait) | the channel's |
+| `platforms` | `youtube` (landscape), `shorts`, `tiktok` and `instagram` (portrait) | the channel's |
 | `style` | Code of a style, such as `paper-cutout` | the channel's |
 | `scenes` | `code` (animation), `image` (AI), `video` (AI), `stock` (Pexels footage) or `auto` | `code` |
 | `providers` | Who does each part: `claude-code`, `codex`, `openrouter/<model>`, `edge` | see the example |

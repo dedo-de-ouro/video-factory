@@ -387,7 +387,10 @@
     "Nothing paid is allowed in this video.": "이 동영상에서는 유료 사용이 허용되지 않습니다.",
     "Then about {0} of work until it's ready.": "그다음 완성까지 약 {0}의 작업이 남습니다.",
     "How it was made": "제작 내역",
-    "{0} of work": "작업 시간 {0}"
+    "{0} of work": "작업 시간 {0}",
+    "The same video also works on:": "같은 동영상을 사용할 수 있는 플랫폼:",
+    "Prepare the files for {0}": "{0}용 파일 준비",
+    "The files for {0} are ready.": "{0}용 파일이 준비되었습니다."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 파일에 OPENROUTER_API_KEY가 없습니다",
@@ -468,6 +471,8 @@
     "The interrupted upload expired. Check YouTube Studio to see if the video is there before trying again.": "중단된 업로드가 만료되었습니다. 다시 시도하기 전에 YouTube Studio에 동영상이 있는지 확인하세요.",
     "The captions weren't sent. Add them on the platform.": "자막이 전송되지 않았습니다. 플랫폼에서 추가하세요.",
     "The video is on YouTube, but the captions weren't sent. {0}": "동영상은 YouTube에 있지만 자막은 전송되지 않았습니다. {0}",
-    "Connect this account on the computer where the factory runs. After that, you can publish from any device.": "팩토리가 실행되는 컴퓨터에서 이 계정을 연결하세요. 그다음에는 어떤 기기에서든 게시할 수 있습니다."
+    "Connect this account on the computer where the factory runs. After that, you can publish from any device.": "팩토리가 실행되는 컴퓨터에서 이 계정을 연결하세요. 그다음에는 어떤 기기에서든 게시할 수 있습니다.",
+    "YouTube shows it as a Short when it has up to 3 minutes.": "3분 이하의 동영상은 YouTube에서 Shorts로 표시됩니다.",
+    "This video doesn't fit that platform. Make a new one for it.": "이 동영상은 해당 플랫폼에 맞지 않습니다. 새로 만드세요."
   }
 }

@@ -118,4 +118,14 @@ test("automatic: goes from approval to YouTube, and a redo doesn't publish again
   await f.advance(id); assert.equal(yt.videos, 1); assert.equal((await post(id)).state, "done");
   f.redo(id, "files"); await f.advance(id); assert.equal(yt.videos, 1);
 });
+test("shorts: a portrait video fits it, uses the YouTube account and never publishes by being added", async () => {
+  await connect(false, "public"); const id = f.create({ channel: "curiosities", topic: "Portrait test", languages: ["en-US"], platforms: ["tiktok"] }), d = videoFolder(id), save = (n: string, t: string) => { fs.mkdirSync(path.dirname(path.join(d, n)), { recursive: true }); fs.writeFileSync(path.join(d, n), t); };
+  save("final/en-US-9x16.mp4", "portrait"); save("voice/en-US/captions.srt", "1"); save("script.en-US.json", JSON.stringify({ title: "T", description: "D", tags: [], sources: [], scenes: [] }));
+  assert.throws(() => f.addPlatform(id, "shorts"), /approve the video/); run("UPDATE steps SET state='done' WHERE video=?", id);
+  assert.deepEqual((await f.getVideo(id)).fits, ["shorts", "instagram"]); assert.throws(() => f.addPlatform(id, "youtube"), /doesn't fit/); assert.throws(() => f.addPlatform(id, "tiktok"), /doesn't fit/);
+  const r = await fetch(`${base}/api/videos/${id}/platforms`, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"platform":"shorts"}' }); assert.equal(r.status, 200);
+  const v = await f.getVideo(id); assert.deepEqual([v.request.platforms, v.status, v.fits, yt.videos], [["tiktok", "shorts"], "ready", ["instagram"], 0]);
+  assert.equal(fs.readFileSync(path.join(d, "publish/shorts/en-US/video.mp4"), "utf8"), "portrait"); assert.equal(v.posts[0].account, "My Channel");
+  await f.publish(id, "shorts", "en-US", { visibility: "private" }); assert.equal(yt.videos, 1); assert.equal((await post(id)).state, "done");
+});
 test("tags: stay within the YouTube limit", () => { assert.ok(fitTags(Array.from({ length: 60 }, (_, i) => `word number ${i}`)).join(",").length <= 500); });

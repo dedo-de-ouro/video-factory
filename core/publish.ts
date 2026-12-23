@@ -2,7 +2,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { platforms } from "../platforms/index.ts";
+import { accountOf, platforms } from "../platforms/index.ts";
 import { publishers } from "../platforms/publishers.ts";
 import type { Token, Visibility } from "../platforms/types.ts";
 import { languages, videoFolder } from "./config.ts";
@@ -14,10 +14,10 @@ import { UsageError, type VideoRequest } from "./types.ts";
 const VISIBILITY = ["private", "unlisted", "public"];
 interface Account { channel: string; platform: string; language: string; name: string; token: string; kids: number | null; auto: Visibility | null }
 interface Post { platform: string; language: string; state: "sending" | "done" | "error"; visibility: Visibility; ai: number; session: string | null; external_id: string | null; url: string | null; detail: string | null; timestamp: string }
-const account = (channel: string, platform: string, language: string) => one<Account>("SELECT * FROM accounts WHERE channel=? AND platform=? AND language=?", channel, platform, language);
+const account = (channel: string, platform: string, language: string) => one<Account>("SELECT * FROM accounts WHERE channel=? AND platform=? AND language=?", channel, accountOf(platform), language);
 const post = (video: string, platform: string, language: string) => one<Post>("SELECT * FROM posts WHERE video=? AND platform=? AND language=?", video, platform, language);
 function publisher(platform: string) {
-  const p = Object.hasOwn(publishers, platform) ? publishers[platform] : null;
+  const p = Object.hasOwn(publishers, accountOf(platform)) ? publishers[accountOf(platform)] : null;
   if (!p) throw new UsageError(`The factory can't publish to ${platforms[platform]?.name ?? platform} by itself yet.`);
   return p;
 }
@@ -31,7 +31,7 @@ export function startConnection(channel: string, platform: string, language: str
   for (const [k, v] of pending) if (v.until < Date.now()) pending.delete(k);
   const state = crypto.randomBytes(32).toString("base64url"), verifier = crypto.randomBytes(48).toString("base64url");
   const url = p.authorizeUrl({ redirect, state, verifier });
-  pending.set(state, { channel, platform, language, verifier, redirect, until: Date.now() + 600_000 });
+  pending.set(state, { channel, platform: accountOf(platform), language, verifier, redirect, until: Date.now() + 600_000 });
   return url;
 }
 /** Handles the way back from the platform. Returns the channel so the screen knows where to go. */
@@ -46,12 +46,12 @@ export async function finishConnection(state: string, code: string | null): Prom
     return { channel: c.channel, problem: null };
   } catch (e) { return { channel: c.channel, problem: (e as Error).message }; }
 }
-export function disconnect(channel: string, platform: string, language: string) { run("DELETE FROM accounts WHERE channel=? AND platform=? AND language=?", channel, platform, language); }
+export function disconnect(channel: string, platform: string, language: string) { run("DELETE FROM accounts WHERE channel=? AND platform=? AND language=?", channel, accountOf(platform), language); }
 export function accountSettings(channel: string, platform: string, language: string, kids: unknown, auto: unknown) {
   if (!account(channel, platform, language)) throw new UsageError("Connect the account first.");
   if (typeof kids !== "boolean") throw new UsageError("Say whether the videos are made for kids.");
   if (auto !== null && !VISIBILITY.includes(auto as string)) throw new UsageError("auto accepts null, private, unlisted or public.");
-  run("UPDATE accounts SET kids=?, auto=? WHERE channel=? AND platform=? AND language=?", kids ? 1 : 0, auto as string | null, channel, platform, language);
+  run("UPDATE accounts SET kids=?, auto=? WHERE channel=? AND platform=? AND language=?", kids ? 1 : 0, auto as string | null, channel, accountOf(platform), language);
 }
 /** Never includes the tokens. */
 export function listAccounts(channel: string) {
@@ -65,7 +65,7 @@ export function listAccounts(channel: string) {
 /** Scenes made by AI image or video models may look real, which has to be disclosed. Drawn animation doesn't. */
 const looksReal = (id: string, p: VideoRequest) => { try { return readScript(id, p.languages[0]).scenes.some((s) => s.origin === "image" || s.origin === "video"); } catch { return false; } };
 export function listPosts(id: string, p: VideoRequest, active: boolean) {
-  return p.platforms.filter((d) => Object.hasOwn(publishers, d)).flatMap((platform) => p.languages.map((language) => {
+  return p.platforms.filter((d) => Object.hasOwn(publishers, accountOf(d))).flatMap((platform) => p.languages.map((language) => {
     const a = account(p.channel, platform, language), x = post(id, platform, language), lost = x?.state === "sending" && !active;
     return { platform, language, account: a?.name ?? null, configured: a?.kids != null, auto: a?.auto ?? null, looksReal: looksReal(id, p), state: lost ? "error" : x?.state ?? null, detail: lost ? "The upload was interrupted. Try again to continue." : x?.detail ?? null, visibility: x?.visibility ?? null, url: x?.url ?? null, started: Boolean(x?.session || x?.external_id), timestamp: x?.timestamp ?? null };
   }));
@@ -77,7 +77,7 @@ export function preparePost(id: string, p: VideoRequest, platform: string, langu
   if (missing) throw new UsageError(missing);
   if (!p.platforms.includes(platform) || !p.languages.includes(language)) throw new UsageError("This video wasn't made for this platform and language.");
   const a = account(p.channel, platform, language), name = platforms[platform].name;
-  if (!a) throw new UsageError(`Connect the ${name} account for this channel and language first.`);
+  if (!a) throw new UsageError(`Connect the ${platforms[accountOf(platform)].name} account for this channel and language first.`);
   if (a.kids === null) throw new UsageError("Say in the channel's publishing settings whether its videos are made for kids.");
   let x = post(id, platform, language);
   if (x?.state === "done" && !o.again) throw new UsageError(`This video is already on ${name}.`);
@@ -92,7 +92,7 @@ export function preparePost(id: string, p: VideoRequest, platform: string, langu
     try {
       const folder = path.join(videoFolder(id), "publish", platform, language), read = (f: string) => fs.readFileSync(path.join(folder, f), "utf8").trim();
       await target.upload({
-        token: JSON.parse(a.token) as Token, saveToken: (t) => { run("UPDATE accounts SET token=? WHERE channel=? AND platform=? AND language=?", JSON.stringify(t), p.channel, platform, language); },
+        token: JSON.parse(a.token) as Token, saveToken: (t) => { run("UPDATE accounts SET token=? WHERE channel=? AND platform=? AND language=?", JSON.stringify(t), p.channel, accountOf(platform), language); },
         file: path.join(folder, "video.mp4"), captions: path.join(folder, "captions.srt"), title: read("title.txt"), description: read("description.txt"), tags: readScript(id, language).tags, language,
         visibility: x.visibility, kids: Boolean(a.kids), ai: Boolean(x.ai),
         session: x.session, saveSession: (session) => set({ session }), videoId: x.external_id, saveVideo: (external_id, url, visibility) => set({ external_id, url, visibility }), notify,
