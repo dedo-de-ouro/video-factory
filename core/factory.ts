@@ -7,6 +7,7 @@ import { getChannel } from "./registry.ts";
 import { videoFolder } from "./config.ts";
 import { findStep, estimateMedia, steps } from "./steps.ts";
 import { spent } from "./ai.ts";
+import { planNow, planUsedBy, progressOf, recordRun, setPart, workedOn } from "./progress.ts";
 import { listPosts, preparePost, publishAutomatically, settlePosts, type PublishOptions } from "./publish.ts";
 import { prepareRequest } from "./request.ts";
 import { providers, separate } from "../providers/index.ts";
@@ -36,7 +37,7 @@ export async function getVideo(id: string) {
   const request = readRequest(id), list = status(id), current = list.find((e) => e.state !== "done");
   let forecast: Awaited<ReturnType<typeof estimateMedia>> | null = null;
   if (list[0].state !== "pending" && list.find((e) => e.step === "scenes")!.state !== "done") try { forecast = await estimateMedia(id, request); } catch { /* no script yet, or no internet */ }
-  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), forecast, posts: listPosts(id, request, inProgress(id)), scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
+  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), costs: all<{ provider: string; usd: number }>("SELECT provider, SUM(usd) usd FROM spending WHERE video=? GROUP BY provider ORDER BY usd DESC", id), work: progressOf(id, request, list, inProgress(id)), took: workedOn(id), plan: planNow(), planUsed: planUsedBy(id), forecast, posts: listPosts(id, request, inProgress(id)), scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
 }
 /** Starting price of AI video scenes, with 8 s clips. Null when the model doesn't say. */
 export async function estimateVideo(name: string, duration: number, formats: number) {
@@ -45,7 +46,7 @@ export async function estimateVideo(name: string, duration: number, formats: num
   const clip = await target.estimate({ model, format: "16:9", seconds: 8 });
   return clip === null ? null : clip * Math.ceil(duration / 8) * formats;
 }
-export const listVideos = () => all<{ id: string; created: string; request: string }>("SELECT id, created, request FROM videos ORDER BY created DESC").map(({ request, ...v }) => { const p = JSON.parse(request) as VideoRequest; const a = status(v.id).find((e) => e.state !== "done"); return { ...v, topic: p.topic, channel: getChannel(p.channel, true).name, active: inProgress(v.id), step: a?.step ?? null, status: a?.state ?? "ready", detail: a?.detail ?? null }; });
+export const listVideos = () => all<{ id: string; created: string; request: string }>("SELECT id, created, request FROM videos ORDER BY created DESC").map(({ request, ...v }) => { const p = JSON.parse(request) as VideoRequest, l = status(v.id), a = l.find((e) => e.state !== "done"); return { ...v, topic: p.topic, channel: getChannel(p.channel, true).name, active: inProgress(v.id), step: a?.step ?? null, status: a?.state ?? "ready", detail: a?.detail ?? null, work: a ? progressOf(v.id, p, l, inProgress(v.id)) : null }; });
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 const inUse = new Set<string>();
@@ -73,18 +74,20 @@ export async function advance(id: string, notify: (m: string) => void = () => {}
       if (s === "done") continue;
       if (s === "waiting") return;
       const p = readRequest(id);
-      mark(id, e.name, "running"); notify(`${e.does}...`);
+      mark(id, e.name, "running"); setPart(id); notify(`${e.does}...`);
+      const start = Date.now(), took = (finished: boolean) => recordRun(id, p, e.name, (Date.now() - start) / 1000, finished);
       try {
-        const detail = await e.advance(id, p, notify);
+        const detail = await e.advance(id, p, notify, (part) => setPart(id, part));
+        took(true);
         const wait = e.gate && (p.approve.includes(e.gate) || (e.gate === "publishing" && !canSkipPerson(id, p)));
         mark(id, e.name, wait ? "waiting" : "done", detail);
         notify(`${e.name}: ${detail}`);
         if (wait) return;
         finished = e === steps.at(-1);
-      } catch (error) { mark(id, e.name, "error", (error as Error).message); throw error; }
+      } catch (error) { took(false); mark(id, e.name, "error", (error as Error).message); throw error; }
     }
     if (finished) await publishAutomatically(id, readRequest(id), notify);
-  } finally { release(id); }
+  } finally { setPart(id); release(id); }
 }
 /** Publishes one version of a finished video. What is wrong shows up right away; the upload goes on in the promise. */
 export function publish(id: string, platform: string, language: string, o: PublishOptions, notify: (m: string) => void = () => {}): Promise<void> {

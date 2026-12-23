@@ -4,6 +4,7 @@ import { approvedLessons } from "../learning/lessons.ts";
 import { providers, separate } from "../providers/index.ts";
 import { ROOT } from "./config.ts";
 import { run, now, one } from "./database.ts";
+import { recordPlan } from "./progress.ts";
 import { UsageError, type VideoRequest } from "./types.ts";
 
 export const skills = () => fs.readdirSync(path.join(ROOT, "skills")).filter((s) => fs.existsSync(path.join(ROOT, "skills", s, "SKILL.md")));
@@ -32,7 +33,7 @@ export async function ask(o: AIRequest): Promise<string> {
   const name = o.request.providers[o.role], { provider, model } = separate(name), target = providers.text[provider];
   if (target.isPaid(model, o.search)) authorize(o.video, o.request, null, target.isPaid(model) ? `Text by ${name}` : `Web search by ${name}`);
   const r = await target.generate({ system: instructions(o.skill, o.request.channel), message: o.message, model, search: o.search, images: o.images });
-  recordCost(o.video, o.step, name, r.usd);
+  recordCost(o.video, o.step, name, r.usd); recordPlan(o.video, r.plan);
   return r.text;
 }
 
@@ -48,9 +49,10 @@ export async function askChecked<T>(o: AIRequest, read: (text: string) => T): Pr
 export async function askPlan<T>(system: string, message: string, read: (text: string) => T): Promise<T> {
   const target = [providers.text["claude-code"], providers.text.codex].find((p) => !p.ready() && !p.isPaid());
   if (!target) throw new UsageError("This needs Claude Code or Codex installed and signed in to a plan, without a paid API key.");
-  const first = (await target.generate({ system, message })).text;
+  const reply = async (m: string) => { const r = await target.generate({ system, message: m }); recordPlan(null, r.plan); return r.text; };
+  const first = await reply(message);
   try { return read(first); } catch (e) {
-    const second = (await target.generate({ system, message: `${message}\n\n---\nYour previous reply was:\n${first.slice(0, 130_000)}\n\nIt was rejected:\n${(e as Error).message}\n\nReply again, complete and corrected.` })).text;
+    const second = await reply(`${message}\n\n---\nYour previous reply was:\n${first.slice(0, 130_000)}\n\nIt was rejected:\n${(e as Error).message}\n\nReply again, complete and corrected.`);
     try { return read(second); } catch (e2) { throw new UsageError(`The AI didn't give a valid reply. Try again. ${(e2 as Error).message}`); }
   }
 }

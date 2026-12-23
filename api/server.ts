@@ -13,6 +13,7 @@ import { getKit, makeKit, markStep } from "../core/kit.ts";
 import { prepareRequest } from "../core/request.ts";
 import { assertReady, checkSetup } from "../core/setup.ts";
 import { archiveStyle, createStyle, exampleFile, listStyles, makeExample, suggestStyle, updateStyle } from "../core/styles.ts";
+import { estimate, planNow } from "../core/progress.ts";
 import { suggest } from "../core/suggest.ts";
 import { UsageError } from "../core/types.ts";
 import { platforms } from "../platforms/index.ts";
@@ -103,6 +104,7 @@ export function createApi() {
         case "POST /api/accounts/:id/disconnect": disconnect(id, text("platform"), text("language")); return respond(200, { id });
         case "POST /api/accounts/:id": accountSettings(id, text("platform"), text("language"), body.kids, body.auto ?? null); return respond(200, { id });
         case "POST /api/forecast": return respond(200, { usd: await estimateVideo(text("video"), Number(body.duration), Number(body.formats)) });
+        case "POST /api/time": return respond(200, { ...estimate(prepareRequest({ ...body, topic: "time" })), plan: planNow() });
         case "GET /api/videos": return respond(200, listVideos().map((v) => ({ ...v, queued: waitingOnes.has(v.id) })));
         case "POST /api/videos": { await assertReady(prepareRequest(body)); const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
         case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), queued: waitingOnes.has(id), progress: progress.get(id) ?? null });

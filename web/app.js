@@ -115,6 +115,16 @@ const platformItems = () => Object.entries(options.platforms).map(([v, d]) => ({
 const listOf = (l) => new Intl.ListFormat(locale).format(l);
 /** English shows dates and money the American way. */
 const FORMATS = locale === "en" ? "en-US" : locale;
+const percent = (x) => x.toLocaleString(FORMATS, { style: "percent", maximumFractionDigits: 0 });
+const span = (seconds) => { const m = Math.round(seconds / 60), h = Math.floor(m / 60); return m < 1 ? T`less than 1 min` : [h && `${h} h`, m % 60 && `${m % 60} min`].filter(Boolean).join(" "); };
+/** For what is still ahead, which is never exact: at least 1 min. */
+const ahead = (seconds) => span(Math.max(60, seconds));
+const hour = (ms) => new Date(ms).toLocaleTimeString(FORMATS, { hour: "numeric", minute: "2-digit" });
+/** A bar from 0 to 1. The number is always written beside it. */
+function bar(label, cssClass = "") {
+  const inner = el("i"), node = el("div", { className: `bar ${cssClass}`, role: "progressbar", ariaLabel: label, ariaValueMin: "0", ariaValueMax: "100" }, inner);
+  return { node, set: (x) => { const p = Math.round(Math.max(0, Math.min(1, x)) * 100); inner.style.width = `${p}%`; node.ariaValueNow = String(p); node.classList.toggle("high", x >= .8); } };
+}
 const dollars = (v) => v.toLocaleString(FORMATS, { style: "currency", currency: "USD" });
 
 // ---------- New video ----------
@@ -185,10 +195,10 @@ function newVideo() {
     mediaSlot.replaceChildren(field(role === "image" ? T`OpenRouter image model` : T`OpenRouter video model`, m));
   };
 
-  const total = el("strong"), cost = el("p", { className: "hint" }), hint = el("span", { className: "hint" }), error = el("p", { className: "error", role: "alert" });
+  const total = el("strong"), pace = el("p", { className: "hint" }), cost = el("p", { className: "hint" }), hint = el("span", { className: "hint" }), error = el("p", { className: "error", role: "alert" });
   const formats = () => new Set(S.platforms.map((d) => options.platforms[d].format));
   const store = () => { try { localStorage.setItem(DRAFT, JSON.stringify(S)); } catch { /* no space: carry on without a draft */ } };
-  let poll = 0, wait;
+  let poll = 0, wait, waitPace;
   function summary() {
     S.channel = channel.id; error.textContent = "";
     const f = formats(), n = f.size * S.languages.length, m = Math.floor(S.duration / 60), s = S.duration % 60;
@@ -197,7 +207,14 @@ function newVideo() {
     total.textContent = n ? T`${n > 1 ? T`${n} videos` : T`1 video`} to ${channel.name}: ${S.languages.length > 1 ? T`${S.languages.length} languages` : T`1 language`}, ${listOf([f.has("16:9") && FORMAT["16:9"], f.has("9:16") && FORMAT["9:16"]].filter(Boolean))}` : T`Choose at least one language and one platform.`;
     const p = new Set([...(S.approve ?? GATES.map((x) => x[0])), ...group.alwaysApprove]).size;
     hint.textContent = p === 1 ? T`1 stop, up to ${dollars(S.limit)}` : T`${p} stops, up to ${dollars(S.limit)}`;
-    const v = ++poll; clearTimeout(wait);
+    const v = ++poll; clearTimeout(wait); clearTimeout(waitPace);
+    if (!n) pace.textContent = "";
+    else waitPace = setTimeout(async () => {
+      try {
+        const { total, learned, plan } = await api("time", { channel: channel.id, duration: S.duration, languages: S.languages, platforms: S.platforms, scenes: S.scenes, providers: S.providers }), five = plan?.five;
+        if (v === poll) pace.textContent = [T`Takes about ${ahead(total)}.`, !learned && T`First estimate: it gets better with each video.`, five?.used >= .8 && Object.values(S.providers).includes("claude-code") && T`Your Claude plan is at ${percent(five.used)} of the 5-hour limit, which renews at ${hour(five.resets * 1000)}.`].filter(Boolean).join(" ");
+      } catch { if (v === poll) pace.textContent = ""; }
+    }, 300);
     // The script searches the web, which OpenRouter charges for even with a free model.
     const onRouter = (x) => S.providers[x].startsWith("openrouter"), freeModel = (x) => S.providers[x].endsWith(":free");
     const anyPaid = onRouter("script") || onRouter("voice") || ["scenes", "translation", "review"].some((x) => onRouter(x) && !freeModel(x));
@@ -229,7 +246,7 @@ function newVideo() {
       el("details", {}, el("summary", {}, T`AIs, approvals and spending`, " ", hint), el("div", { className: "two" },
         el("div", {}, el("div", { className: "pair" }, who("script", T`Script`, "text"), who("scenes", T`Animation`, "text"), who("translation", T`Translation`, "text"), who("review", T`Review and score`, "text"), who("voice", T`Voice`, "voice")), missingList.map((x) => el("p", { className: "hint" }, x))),
         el("div", {}, approveSlot, el("label", { className: "label", htmlFor: (limit.id = "limit") }, T`Spending limit:`, " ", ceiling), limit)))),
-    el("div", { className: "footer dock" }, el("div", {}, total, cost, error), create)));
+    el("div", { className: "footer dock" }, el("div", {}, total, pace, cost, error), create)));
   channels(); languages(); networks(); approve(); styles(); media(); summary(); setupCard(setup);
 }
 
@@ -478,6 +495,12 @@ function state(v) {
   return { kind: "bad", text: T`Stopped` };
 }
 const badge = (v) => { const e = state(v); return el("span", { className: `badge ${e.kind}` }, e.text); };
+/** How long is left, in words. While it works, says until when the person is free. */
+function leftText({ status, active, work }) {
+  if (status === "running" && active) return work.stops ? T`About ${ahead(work.next)} until your approval, around ${hour(Date.now() + work.next * 1000)}` : T`About ${ahead(work.left)} left, ready around ${hour(Date.now() + work.left * 1000)}`;
+  return T`About ${ahead(work.left)} of work left`;
+}
+const partText = (v) => (v.active && v.step === "scenes" && v.work?.part ? T`${v.work.part.done} of ${v.work.part.total} scenes ready` : null);
 const formatDate = (d) => new Date(d).toLocaleString(FORMATS, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 let visit = 0, nextPoll;
 /** Repeats the query while the person is on this screen. */
@@ -486,22 +509,66 @@ const updateCount = (l) => { const n = l.filter((v) => v.status === "waiting").l
 
 async function videosScreen() {
   const v0 = visit;
-  let before = "";
+  let before = "", lines = new Map();
+  const line = (v) => {
+    const b = bar(T`Progress`), number = el("strong"), text = el("span", { className: "hint" });
+    const set = (x) => { b.set(x.work.percent / 100); number.textContent = percent(x.work.percent / 100); text.textContent = [partText(x), leftText(x)].filter(Boolean).join(" · "); };
+    set(v); lines.set(v.id, set);
+    return el("div", { className: `progress${v.active ? " live" : ""}` }, el("div", { className: "progress-row" }, b.node, number), text);
+  };
   const draw = (list) => {
-    const part = (title, l) => l.length ? el("section", { className: "card" }, el("h2", { className: "part" }, title), el("ul", { className: "channels" }, l.map((v) => el("li", { className: "linked" }, el("div", {}, el("h3", {}, el("a", { href: `#video/${encodeURIComponent(v.id)}` }, v.topic)), el("p", { className: "hint" }, `${v.channel} · ${formatDate(v.created)}`)), badge(v))))) : null;
+    const part = (title, l) => l.length ? el("section", { className: "card" }, el("h2", { className: "part" }, title), el("ul", { className: "channels" }, l.map((v) => el("li", { className: "linked" }, el("div", {}, el("h3", {}, el("a", { href: `#video/${encodeURIComponent(v.id)}` }, v.topic)), el("p", { className: "hint" }, `${v.channel} · ${formatDate(v.created)}`)), badge(v), v.work && line(v))))) : null;
     const wait = list.filter((v) => v.status === "waiting"), finished = list.filter((v) => v.status === "ready"), working = list.filter((v) => !wait.includes(v) && !finished.includes(v) && isWorking(v)), stopped = list.filter((v) => ![...wait, ...finished, ...working].includes(v));
-    const focused = document.activeElement?.getAttribute("href");
+    const focused = document.activeElement?.getAttribute("href"); lines = new Map();
     screen.replaceChildren(...[el("h1", {}, T`Videos`), part(T`Waiting for you`, wait), part(T`Stopped halfway`, stopped), part(T`In progress`, working), part(T`Ready`, finished), list.length ? null : el("div", { className: "card body" }, el("p", {}, T`Your videos show up here, from script to finished files.`), el("div", {}, el("button", { type: "button", className: "primary", onclick: () => { location.hash = "new"; } }, T`Create the first video`)))].filter(Boolean));
     if (focused) screen.querySelector(`a[href="${CSS.escape(focused)}"]`)?.focus();
   };
   const refresh = async () => {
-    const list = await api("videos"), now = JSON.stringify(list);
+    const list = await api("videos"), now = JSON.stringify(list.map(({ work, ...x }) => x));
     if (v0 !== visit) return;
     updateCount(list);
-    if (now !== before) { before = now; draw(list); }
+    if (now !== before) { before = now; draw(list); } else for (const v of list) if (v.work) lines.get(v.id)?.(v);
     repeatLater(list.some(isWorking) ? 4000 : 20_000, () => refresh().catch((e) => { notify(e.message); repeatLater(10_000, refresh); }));
   };
   await refresh();
+}
+
+/** Everything about making one video: how far it is, how long it takes and what it uses. */
+function production(v, alive) {
+  const ready = v.status === "ready", working = isWorking(v), b = bar(T`Progress`, "big"), number = el("strong", { className: "number" }), left = el("p", { className: "left" }), then = el("p", { className: "hint" });
+  const stateName = { done: T`done`, running: v.active ? T`working` : T`stopped`, waiting: T`waiting for you`, error: T`stopped`, pending: "" };
+  const list = el("ol", { className: "steps", ariaLabel: T`Steps` }, v.steps.map((e) => el("li", { className: e.state }, el("span", {}, STEPS[e.step], el("small", {}, [stateName[e.state], v.took[e.step] > 0 && span(v.took[e.step])].filter(Boolean).join(", "))))));
+
+  const p = v.request, text = [p.providers.script, p.providers.review, ...(["code", "auto"].includes(p.scenes) ? [p.providers.scenes] : []), ...(p.languages.length > 1 ? [p.providers.translation] : [])], plan = el("section", { className: "card tile" }), money = el("section", { className: "card tile" });
+  const drawPlan = (x) => {
+    const limit = (name, w) => { if (!w) return null; const m = bar(name); m.set(w.used); return el("div", {}, el("div", { className: "row" }, el("span", {}, name), el("strong", {}, percent(w.used))), m.node, w.resets && el("p", { className: "hint" }, T`Renews ${formatDate(w.resets * 1000)}`)); };
+    const rise = (n) => (n < .01 ? T`less than 1%` : percent(n));
+    plan.replaceChildren(...[el("h2", {}, T`Claude plan`), limit(T`5-hour limit`, x.plan?.five), limit(T`Weekly limit`, x.plan?.week),
+      x.planUsed && el("p", {}, T`This video used about ${rise(x.planUsed.five)} of the 5 hours and ${rise(x.planUsed.week)} of the week.`),
+      el("p", { className: "hint" }, x.plan ? T`The limits count everything you do with Claude. Read at ${formatDate(x.plan.at)}.` : T`Shows up the next time Claude is used.`)].filter(Boolean));
+  };
+  const drawMoney = (x) => {
+    const paid = new Set(x.costs.map((c) => c.provider.split("/")[0])), free = [text.includes("codex") && !paid.has("codex") && [NAMES.codex, T`included in your plan`], p.providers.voice.startsWith("edge") && ["Edge", T`free`], ["stock", "auto"].includes(p.scenes) && ["Pexels", T`free`]].filter(Boolean);
+    const label = (n) => { const [first, ...rest] = n.split("/"); return [NAMES[first] ?? first, rest.join("/")].filter(Boolean).join(" · "); };
+    money.replaceChildren(el("h2", {}, T`Other AIs`), el("p", { className: "sum" }, dollars(x.spent_usd)), el("p", { className: "hint" }, p.limit_usd ? T`spent of the ${dollars(p.limit_usd)} limit` : T`Nothing paid is allowed in this video.`),
+      el("ul", { className: "costs" }, [...x.costs.map((c) => [label(c.provider), dollars(c.usd)]), ...free].map(([n, t]) => el("li", {}, el("span", {}, n), el("span", {}, t)))));
+  };
+  const set = (x) => {
+    if (!ready) {
+      b.set(x.work.percent / 100); number.textContent = percent(x.work.percent / 100); left.textContent = leftText(x);
+      then.textContent = [partText(x), [x.active && x.work.stops && T`Then about ${ahead(x.work.left - x.work.next)} of work until it's ready.`, !x.work.learned && T`First estimate: it gets better with each video.`].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+    }
+    if (text.some((n) => n.startsWith("claude-code"))) drawPlan(x);
+    drawMoney(x);
+  };
+  set(v);
+  const took = Object.values(v.took).reduce((a, x) => a + x, 0);
+  const node = el("section", { className: `card body production${v.active ? " live" : ""}` },
+    ready ? el("div", {}, el("h2", {}, T`How it was made`), took > 0 && el("p", { className: "hint" }, T`${span(took)} of work`))
+      : el("div", { className: "headline" }, number, el("div", {}, left, then)),
+    !ready && b.node, list,
+    working && el("div", {}, el("p", {}, v.active ? T`You can leave this page. The work continues while the factory is open in the terminal.` : T`Starts when the video ahead stops or finishes.`), alive));
+  return { node, use: el("div", { className: "tiles" }, plan.childNodes.length > 0 && plan, money), set };
 }
 
 async function videoScreen(id) {
@@ -560,7 +627,7 @@ async function videoScreen(id) {
     return null;
   };
 
-  const parts = [], alive = el("p", { className: "hint" }, known(v.progress));
+  const parts = [], alive = el("p", { className: "hint" }, known(v.progress)), made = production(v, alive);
   if (waitingOnes) {
     const automatic = v.posts.filter((x) => x.auto && x.configured && !x.state), pre = v.forecast, name = { script: T`Approve script`, preview: T`Approve preview`, score: T`Approve video` }[v.step];
     const after = { script: T`Next, the narration and the scenes are made.`, preview: v.request.languages.length * formats.length > 1 ? T`Next, the final videos are rendered.` : T`Next, the final video is rendered.`, score: [T`Next, the files for each platform are prepared.`, automatic.length ? T`Then it is published by itself: ${automatic.map((x) => `${options.platforms[x.platform].name}, ${languageName(x.language)}, ${lower(SHORT[x.auto])}`).join("; ")}.` : T`Nothing is published by itself.`].join(" ") }[v.step];
@@ -574,18 +641,15 @@ async function videoScreen(id) {
     parts.push(el("section", { className: "card body" }, el("h2", {}, T`Finished videos`), films(), changeForm(), error),
       el("section", { className: "card" }, el("h2", { className: "part" }, T`Files to publish`), el("ul", { className: "channels" }, texts.map((t) => { const posts = v.posts.filter((x) => x.platform === t.d && x.language === t.i), byHand = !posts.some((x) => x.configured || x.state === "done"), name = `${id}-${t.d}-${t.i}`; return el("li", {}, el("div", {}, el("h3", {}, `${options.platforms[t.d].name}, ${languageName(t.i)}`), el("p", {}, t.title), byHand && t.notices.map((x) => el("p", { className: "hint" }, known(x))), posts.map(postView)), el("div", { className: "options" }, el("a", { className: "button", href: file("publish", t.d, t.i, "video.mp4"), download: `${name}.mp4` }, T`Download video`), el("a", { className: "button", href: file("publish", t.d, t.i, "captions.srt"), download: `${name}.srt` }, T`Download captions`), copy(T`Title`, t.title), copy(T`Description text`, t.description))); }))),
       el("section", { className: "card body" }, el("h2", {}, T`Scores`), scoreView(), el("div", {}, el("label", { className: "label", htmlFor: "score" }, T`Your score:`, " ", value), score), field(T`Comment`, comment, T`Optional. The score helps the factory learn what works on this channel.`), el("div", {}, button(T`Save score`, () => api(`${route}/score`, { score: Number(score.value), comment: comment.value }), T`Score saved.`))));
-  } else if (isWorking(v)) {
-    parts.push(el("section", { className: "card body" }, el("h2", {}, v.active ? T`Working: ${lower(STEPS[v.step])}` : T`In line`), el("p", {}, v.active ? T`You can leave this page. The work continues while the factory is open in the terminal.` : T`Starts when the video ahead stops or finishes.`), v.active && v.step === "scenes" && el("p", {}, T`This is the longest step: the AI may take several minutes to draw each scene.`), v.active && el("p", { className: "hint" }, T`Started at ${new Date(v.steps.find((e) => e.step === v.step).changed).toLocaleTimeString(FORMATS, { hour: "numeric", minute: "2-digit" })}`), alive));
-  } else {
+  } else if (!isWorking(v)) {
     const fail = v.steps.find((e) => e.step === v.step), noBudget = v.status === "error" && /in the limit/.test(fail.detail ?? "");
     const ceiling = el("input", { type: "number", min: 0, max: 1000, step: 1, value: Math.max(1, v.request.limit_usd) });
     parts.push(el("section", { className: "card body" }, el("h2", {}, v.status === "error" ? T`Stopped at ${lower(STEPS[v.step])}` : T`Stopped`), el("p", {}, v.status === "error" ? known((fail.detail ?? "").replace(/ Raise it with: .*/, "")) : T`This video stopped halfway. What was already done is saved.`), noBudget && field(T`New spending limit, in dollars`, ceiling, T`This is the total for this video, including what was already spent.`), error,
       el("div", {}, button(noBudget ? T`Change the limit and resume` : v.status === "error" ? T`Try again` : T`Resume`, async () => { if (noBudget) await api(`${route}/limit`, { usd: Number(ceiling.value.replace(",", ".")) }); await api(`${route}/resume`, {}); }, T`Resuming from where it stopped.`, "primary"))));
   }
 
-  const stateName = { done: T`done`, running: v.active ? T`working` : T`stopped`, waiting: T`waiting for you`, error: T`stopped`, pending: "" };
-  screen.replaceChildren(el("div", {}, el("a", { className: "back", href: "#videos" }, T`Back to videos`), el("div", { className: "row" }, el("h1", {}, v.request.topic), badge(v)), el("p", { className: "hint" }, `${v.channel} · ${v.request.languages.map(languageName).join(", ")} · ${v.request.platforms.map((d) => options.platforms[d].name).join(", ")}${v.spent_usd || v.request.limit_usd ? ` · ${T`spent ${dollars(v.spent_usd)} of ${dollars(v.request.limit_usd)}`}` : ""}`)),
-    el("ol", { className: "steps", ariaLabel: T`Steps` }, v.steps.map((e) => el("li", { className: e.state }, STEPS[e.step], stateName[e.state] && el("small", {}, stateName[e.state])))), ...parts,
+  screen.replaceChildren(el("div", {}, el("a", { className: "back", href: "#videos" }, T`Back to videos`), el("div", { className: "row" }, el("h1", {}, v.request.topic), badge(v)), el("p", { className: "hint" }, `${v.channel} · ${v.request.languages.map(languageName).join(", ")} · ${v.request.platforms.map((d) => options.platforms[d].name).join(", ")}`)),
+    ...(ready ? [...parts, made.node] : [made.node, ...parts]), made.use,
     ...(script && v.step !== "script" ? [el("details", { className: "card fold" }, el("summary", {}, T`See the script`), scriptView())] : []));
 
   // While it works, only the progress changes; the whole page is redrawn when the step changes.
@@ -595,7 +659,7 @@ async function videoScreen(id) {
       const n = await api(route);
       if (v0 !== visit) return;
       if (signature(n) !== signature(v)) { await videoScreen(id); if (n.status === "waiting" || n.status === "ready") notify(n.status === "ready" ? T`The video is ready.` : `${ASKS[n.step]}.`); return; }
-      alive.textContent = known(n.progress) ?? "";
+      alive.textContent = known(n.progress) ?? ""; made.set(n);
     } catch (e) { if (v0 !== visit) return; alive.textContent = e.message; }
     repeatLater(3000, refresh);
   };

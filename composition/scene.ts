@@ -22,6 +22,8 @@ export function parseScene(reply: string, id: string) {
   const code = scripts.map((m) => m[1]).join("\n");
   for (const [re, name, scriptOnly] of FORBIDDEN) { const m = (scriptOnly ? code : html).match(re); if (m) errors.push(`can't use ${name} (${m[0].trim().slice(0, 40)})`); }
   for (const m of html.matchAll(/\bid\s*=\s*["']([^"']*)/g)) if (!m[1].startsWith(`${id}-`)) errors.push(`the id "${m[1]}" must start with ${id}-`);
+  // HyperFrames refuses the whole video because of this, so the scene goes back to the AI now.
+  if (/querySelector(All)?\s*\(\s*`[^`]*\$\{/.test(code)) errors.push("querySelector can't have a text with ${...} inside: use api.q, or keep the elements in a list when creating them");
   const script = scripts[0]?.[1].trim() ?? "";
   if (!/^Factory\.scene\(/.test(script)) errors.push("the <script> must be a single call to Factory.scene");
   else try { new Function("Factory", "gsap", script); } catch (e) { errors.push(`error in the script: ${(e as Error).message}`); }

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { findProgram, execute } from "../core/process.ts";
 import { UsageError } from "../core/types.ts";
-import type { TextRequest, Text } from "./types.ts";
+import type { PlanUsage, TextRequest, Text } from "./types.ts";
 
 /** The agents don't need the other providers' keys. */
 function environment() {
@@ -32,6 +32,19 @@ export async function signInProblem(name: string): Promise<string | null> {
   } catch { return null; }
 }
 
+/** One JSON per line. Besides the reply, it says how much of the plan is used. */
+export function readStream(output: string) {
+  let reply: { result?: string; is_error?: boolean; total_cost_usd?: number } | undefined, plan: PlanUsage | undefined;
+  for (const line of output.split("\n")) {
+    if (!/"type":\s*"(result|rate_limit_event)"/.test(line)) continue;
+    let j; try { j = JSON.parse(line); } catch { continue; }
+    if (j.type === "result") reply = j;
+    const w = j.type === "rate_limit_event" && j.rate_limit_info?.unifiedWindows, read = (x?: { utilization?: unknown; resetsAt?: unknown }) => (typeof x?.utilization === "number" && typeof x.resetsAt === "number" ? { used: x.utilization, resets: x.resetsAt } : null);
+    if (w) plan = { five: read(w.five_hour), week: read(w.seven_day) };
+  }
+  return { reply, plan };
+}
+
 export const claudeCode: Text = {
   isPaid: () => Boolean(process.env.ANTHROPIC_API_KEY),
   ready: () => (findProgram("claude") ? null : "Not found. It writes the videos with your Claude plan."),
@@ -40,17 +53,17 @@ export const claudeCode: Text = {
     if (!program) throw new UsageError("Claude Code not found. Install it or change the provider in the request.");
     return inEmptyFolder(images, async (folder, names) => {
       const use = [...(search ? ["WebSearch", "WebFetch"] : []), ...(names.length ? ["Read"] : [])];
-      const args = ["-p", "--safe-mode", "--no-session-persistence", "--output-format", "json", "--tools", use.join(",")];
+      const args = ["-p", "--safe-mode", "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--tools", use.join(",")];
       const allowTools = [...(search ? ["WebSearch", "WebFetch"] : []), ...(names.length ? ["Read(./**)"] : [])];
       if (allowTools.length) args.push("--allowedTools", allowTools.join(","));
       if (model) args.push("--model", model);
       const getVideo = names.length ? `\n\nBefore replying, read these images in the current folder: ${names.join(", ")}` : "";
       const r = await execute(program, args, { input: `${system}\n\n---\n\n${message}${getVideo}`, folder, env: environment(), timeoutMs: 900_000, allowError: true });
-      let j: { result?: string; is_error?: boolean; total_cost_usd?: number };
-      try { j = JSON.parse(r.output); } catch { throw new Error(`Claude Code didn't reply as expected: ${(r.error || r.output).slice(-500)}`); }
+      const { reply: j, plan } = readStream(r.output);
+      if (!j) throw new Error(`Claude Code didn't reply as expected: ${(r.error || r.output).slice(-500)}`);
       if (j.is_error || !j.result) throw new Error(`Claude Code: ${j.result ?? "empty reply"}`);
       // On a subscription, the reported amount is only a reference and isn't charged.
-      return { text: j.result, usd: process.env.ANTHROPIC_API_KEY ? j.total_cost_usd ?? 0 : 0 };
+      return { text: j.result, usd: process.env.ANTHROPIC_API_KEY ? j.total_cost_usd ?? 0 : 0, plan };
     });
   },
 };

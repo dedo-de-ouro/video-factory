@@ -10,6 +10,7 @@ import { getChannel } from "./registry.ts";
 import { dataFolder, save, languages, readJson, videoFolder } from "./config.ts";
 import { authorize, extractJson, askChecked, recordCost } from "./ai.ts";
 import { readCharacter } from "./kit.ts";
+import type { Part } from "./progress.ts";
 import { describeStyle } from "./styles.ts";
 import { all } from "./database.ts";
 import { formatsOf } from "./request.ts";
@@ -17,7 +18,7 @@ import { SCRIPT_FORMAT, checkScript } from "./script.ts";
 import { UsageError, type Origin, type VideoRequest, type Gate, type Script, type Timings } from "./types.ts";
 import { keyOf, inBatches, narrate } from "./voice.ts";
 
-export interface Step { name: string; does: string; gate?: Gate; advance(id: string, p: VideoRequest, notify: (m: string) => void): Promise<string> }
+export interface Step { name: string; does: string; gate?: Gate; advance(id: string, p: VideoRequest, notify: (m: string) => void, part?: (p: Part) => void): Promise<string> }
 const fileOf = (id: string, ...p: string[]) => path.join(videoFolder(id), ...p);
 export const readScript = (id: string, language: string) => readJson<Script>(fileOf(id, `script.${language}.json`));
 const correctionsFor = (id: string, step: string, scene?: string) => all<{ text: string }>("SELECT text FROM corrections WHERE video=? AND step=? AND text<>'' AND (scene IS NULL OR scene=?) ORDER BY id", id, step, scene ?? null).map((c) => c.text);
@@ -79,7 +80,7 @@ export async function estimateMedia(id: string, p: VideoRequest) {
 
 const scenes: Step = {
   name: "scenes", does: "Creates the scenes and checks the composition",
-  async advance(id, p, notify) {
+  async advance(id, p, notify, part = () => {}) {
     const channel = getChannel(p.channel, true, p.style), language = p.languages[0], r = readScript(id, language), t = readJson<Timings>(fileOf(id, "voice", language, "timings.json"));
     fs.mkdirSync(fileOf(id, "scenes"), { recursive: true });
     // Scenes are drawn apart. Without one drawing for all of them, the character would change from scene to scene.
@@ -101,12 +102,13 @@ const scenes: Step = {
         message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle(channel)}${cast}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s\nLines:\n${f}\nOn-screen texts: ${JSON.stringify(c.screen)}${current}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
       }, (txt) => { const html = (txt.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? txt).trim(); parseScene(html, c.id); return html; }));
     };
-    await inBatches(r.scenes, 3, async (c, i) => {
+    /** True when the scene was made now, and not kept from before. */
+    const make = async (c: Script["scenes"][number], i: number): Promise<boolean> => {
       const [ini, end] = [t.scenes[i].start, t.scenes[i].end], stamp = fileOf(id, "scenes", `${c.id}.key.json`);
       const key = keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - ini, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character] : c.origin === "stock" ? "" : p.providers[c.origin], correctionsFor(id, "scenes", c.id));
       const same = fs.existsSync(stamp) && readJson<{ key: string }>(stamp).key === key;
       if (c.origin === "code") {
-        if (same && fs.existsSync(fileOf(id, "scenes", `${c.id}.html`))) return;
+        if (same && fs.existsSync(fileOf(id, "scenes", `${c.id}.html`))) return false;
         notify(`building scene ${c.id}`); await buildScene(i);
       } else for (const f of formatsOf(p)) {
         const output = mediaFile(id, c.id, f, c.origin);
@@ -121,7 +123,10 @@ const scenes: Step = {
         save(stamp, { key });
       }
       save(stamp, { key });
-    });
+      return !same;
+    };
+    const count = { done: 0, made: 0, total: r.scenes.length }; part({ ...count });
+    await inBatches(r.scenes, 3, async (c, i) => { if (await make(c, i)) count.made++; count.done++; part({ ...count }); });
 
     const ids = r.scenes.map((c) => c.id), formats = formatsOf(p);
     const refresh = async () => (await inBatches(formats, 1, async (f) => (await check(await compose(id, p, language, f), f, ids)).map((a) => ({ ...a, format: f })))).flat();

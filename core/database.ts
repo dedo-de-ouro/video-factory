@@ -17,6 +17,8 @@ export function stock(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS styles (id TEXT PRIMARY KEY, data TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS steps (video TEXT REFERENCES videos(id), step TEXT, state TEXT NOT NULL, detail TEXT, changed TEXT NOT NULL, PRIMARY KEY (video, step));
     CREATE TABLE IF NOT EXISTS spending (video TEXT REFERENCES videos(id), step TEXT, provider TEXT, usd REAL, timestamp TEXT);
+    CREATE TABLE IF NOT EXISTS runs (video TEXT REFERENCES videos(id), step TEXT, kind TEXT, units REAL, seconds REAL, whole INTEGER, timestamp TEXT);
+    CREATE TABLE IF NOT EXISTS plan_usage (video TEXT, five REAL, five_reset INTEGER, week REAL, week_reset INTEGER, timestamp TEXT);
     CREATE TABLE IF NOT EXISTS corrections (id INTEGER PRIMARY KEY, video TEXT REFERENCES videos(id), step TEXT, scene TEXT, text TEXT, timestamp TEXT);
     CREATE TABLE IF NOT EXISTS scores (id INTEGER PRIMARY KEY, video TEXT REFERENCES videos(id), author TEXT, score REAL, criteria TEXT, comment TEXT, timestamp TEXT);
     CREATE TABLE IF NOT EXISTS results (video TEXT REFERENCES videos(id), platform TEXT, language TEXT, period TEXT, metrics TEXT, timestamp TEXT, PRIMARY KEY (video, platform, language, period));
