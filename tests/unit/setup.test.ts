@@ -7,6 +7,8 @@ import { after, test } from "node:test";
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "factory-setup-"));
 for (const k of ["PATH", "Path", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "FACTORY_CHROME", "FACTORY_PYTHON", "OPENROUTER_API_KEY", "PEXELS_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) delete process.env[k];
 Object.assign(process.env, { FACTORY_DATA: data, PATH: data });
+// Empty, and not absent, so that the keys in this computer's own .env stay out.
+for (const k of ["OPENROUTER_API_KEY", "PEXELS_API_KEY"]) process.env[k] = "";
 const { assertReady, checkSetup } = await import("../../core/setup.ts"), { prepareRequest } = await import("../../core/request.ts");
 const { createApi } = await import("../../api/server.ts"), { listVideos } = await import("../../core/factory.ts"), { closeDatabase } = await import("../../core/database.ts");
 after(() => { closeDatabase(); fs.rmSync(data, { recursive: true, force: true }); });
