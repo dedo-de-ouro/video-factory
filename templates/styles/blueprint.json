@@ -1,0 +1,20 @@
+{
+  "name": "Blueprint",
+  "visual": "technical drawing in thin white lines on deep blue paper with a fine grid, with cutaway views, measurements and construction lines that draw themselves",
+  "guide": "Paper: deep blue with a fine, regular, faint grid and a thin frame line near the edges. A slight unevenness in the blue, no strong texture.\nLine: white or very light blue, in three weights: thick for the outline, medium for parts, thin for measures and construction. Hidden parts are dashed.\nViews: front, side or cutaway, without perspective. In a cutaway, the cut faces have diagonal hatching.\nColor: one accent for what the line explains, such as a force, a flow or the key part. Everything else stays white on blue.\nAccuracy: real proportions. Dimension lines have small end marks; a number appears only if it is in the on-screen texts.\nReasoning: from construction lines to outline, then parts, then what moves or pushes. Arrows show forces and flows.\nMotion: lines draw themselves at an even pace, as if by a plotter. Then the mechanism works: gears turn, levers tilt, water runs. The camera moves straight, without rotating.\nText: secondary font, small caps feeling, with a thin line to the part. The title font only for the main name.\nWrong if: there are fills and shadows everywhere, lines of a single weight, or decorative measures that mean nothing.",
+  "colors": [
+    "#FFD166",
+    "#0F3D73",
+    "#F4F9FF",
+    "#8FC1F0",
+    "#0A2A52"
+  ],
+  "example": {
+    "line": "The arch holds itself up: each stone pushes the next one down to the ground.",
+    "visual": "a Roman stone arch in front view, drawn in thin white lines on blueprint paper: wedge-shaped stones, a highlighted keystone at the top, arrows showing the weight going down both sides, a dimension line under it and faint construction circles",
+    "screen": {
+      "key": "Keystone",
+      "force": "Weight"
+    }
+  }
+}

@@ -8,18 +8,21 @@ process.env.FACTORY_DATA = data;
 const { providers } = await import("../../providers/index.ts"), { archiveStyle, baseAddress, createStyle, describeStyle, exampleFile, listStyles, readStyle, suggestStyle, updateStyle } = await import("../../core/styles.ts");
 const { createChannel, getChannel, listGroups } = await import("../../core/registry.ts"), { prepareRequest } = await import("../../core/request.ts"), { readCharacter } = await import("../../core/kit.ts"), { closeDatabase, run } = await import("../../core/database.ts");
 after(() => { closeDatabase(); fs.rmSync(data, { recursive: true, force: true }); });
-const good = { name: "Soft anime", visual: "pencil lines", guide: "Line: thin.\nLight: warm.", colors: [] as string[] };
+const good = { name: "My pencil anime", visual: "pencil lines", guide: "Line: thin.\nLight: warm.", colors: [] as string[] };
 let replies: unknown[] = [], asked: string[] = [];
 providers.text["claude-code"] = { isPaid: () => false, ready: () => null, generate: async ({ message }) => { asked.push(message); return { text: JSON.stringify(replies.shift()), usd: 0 }; } };
 
 test("styles: the included ones are valid, and archived ones don't come back", () => {
-  const l = listStyles(); assert.equal(l.length, 4);
-  for (const { name, visual, guide, colors, credit } of l) { const s = readStyle({ name, visual, guide, colors, credit }); assert.equal(s.guide, guide); }
-  archiveStyle("infographic", true); assert.equal(listStyles().filter((s) => !s.archived).length, 3); archiveStyle("infographic", false);
+  const l = listStyles(); assert.equal(l.length, 20);
+  for (const { id, name, visual, guide, colors, credit } of l) { assert.ok(exampleFile(id), `${id} needs a picture`); assert.ok([0, 5].includes(colors.length), id); const s = readStyle({ name, visual, guide, colors, credit }); assert.equal(s.guide, guide); }
+  archiveStyle("infographic", true); assert.equal(listStyles().filter((s) => !s.archived).length, 19); archiveStyle("infographic", false);
 });
 test("styles: someone who already had channels gets the styles and keeps the rest", () => {
   const before = listGroups().length; run("DELETE FROM styles"); run("PRAGMA user_version=1");
-  assert.equal(listStyles().length, 4); assert.equal(listGroups().length, before);
+  assert.equal(listStyles().length, 20); assert.equal(listGroups().length, before);
+  // Whoever had the first four gets the new ones, and what they changed or archived stays.
+  run("DELETE FROM styles WHERE id='isometric'"); archiveStyle("bold-ink", true); run("PRAGMA user_version=2");
+  assert.equal(listStyles().length, 20); assert.equal(listStyles().find((s) => s.id === "bold-ink")!.archived, true); archiveStyle("bold-ink", false);
 });
 test("styles: the video's choice beats the channel's, which beats the written look", () => {
   const id = createStyle({ ...good, colors: ["#111111", "#222222"] }), channel = createChannel({ group: "science", name: "Stars", languages: ["pt-BR"], platforms: ["youtube"], visual: "written look", style: id, character: "Lia,\nyellow raincoat" });

@@ -360,7 +360,8 @@
     "Screens": "画面",
     "Theme": "テーマ",
     "Language of the screens": "画面の言語",
-    "Video": "動画"
+    "Video": "動画",
+    "Show {0} more": "さらに{0}件を表示"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".envファイルにOPENROUTER_API_KEYがありません",

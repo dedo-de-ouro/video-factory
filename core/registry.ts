@@ -18,13 +18,16 @@ function atomically<T>(fn: () => T): T {
 /** Copies the templates the first time. After that, whatever the person changes or archives doesn't come back by itself. */
 export function prepare() {
   const version = () => one<{ user_version: number }>("PRAGMA user_version")!.user_version;
-  if (version() >= 2) return;
+  if (version() >= 3) return;
   atomically(() => {
     const before = version(), folder = path.join(ROOT, "templates"), files = (f: string) => fs.readdirSync(f).filter((x) => x.endsWith(".json"));
     if (before < 1) for (const a of files(folder)) insert(readJson<Input>(path.join(folder, a)));
-    // Styles came later: whoever already had channels gets only these.
-    if (before < 2) for (const a of files(path.join(folder, "styles"))) run("INSERT OR IGNORE INTO styles (id, data) VALUES (?,?)", a.slice(0, -5), JSON.stringify({ colors: [], credit: "", ...readJson<Input>(path.join(folder, "styles", a)) }));
-    stock().exec("PRAGMA user_version=2");
+    // Styles came later, in two batches: whoever already had channels gets only the missing ones.
+    for (const a of files(path.join(folder, "styles"))) {
+      const { example, ...style } = readJson<Input>(path.join(folder, "styles", a)); // The example's scene stays in the template.
+      run("INSERT OR IGNORE INTO styles (id, data) VALUES (?,?)", a.slice(0, -5), JSON.stringify({ colors: [], credit: "", ...style }));
+    }
+    stock().exec("PRAGMA user_version=3");
   });
 }
 

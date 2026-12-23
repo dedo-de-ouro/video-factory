@@ -360,7 +360,8 @@
     "Screens": "화면",
     "Theme": "테마",
     "Language of the screens": "화면 언어",
-    "Video": "동영상"
+    "Video": "동영상",
+    "Show {0} more": "{0}개 더 보기"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 파일에 OPENROUTER_API_KEY가 없습니다",

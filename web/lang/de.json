@@ -360,7 +360,8 @@
     "Screens": "Bereiche",
     "Theme": "Design",
     "Language of the screens": "Sprache der Oberfläche",
-    "Video": "Video"
+    "Video": "Video",
+    "Show {0} more": "{0} weitere anzeigen"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "OPENROUTER_API_KEY fehlt in der Datei .env",

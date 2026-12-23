@@ -40,6 +40,12 @@ Factory.scene((tl, api) => {
 ## Image
 - Draw with inline SVG: solid shapes, 2 or 3 depth planes, contact shadow. A character has a head, torso, and jointed arms and legs, and blinks and reacts.
 - One main action at a time. Something new every 2 or 3 seconds, and nothing fully still: breathing, clouds, shimmer.
+- Think of someone who sees it once, at full speed. Show the cause, then the reaction, never both at once. The action may be fast; what it means stays still long enough to be understood.
+- Prepare a big move with a small one the other way. Heavy things start and stop slowly; light ones snap and settle. Parts of a body don't all move together: the eyes lead, the body follows, hair and clothes arrive last.
+- When one thing becomes another, transform or move it instead of fading out one drawing and fading in the next.
+- Feet and objects touch the ground or what holds them. Characters look at what the line is about.
+- Never leave a visible box around an object. Water in front of a boat spans the whole scenery, and a reflection, shadow or patch follows the outline of the thing.
+- SVG filters are heavy: use them on a few small groups that don't change size, never on one that holds the whole scene. Too many of them and the browser may not draw the picture at all.
 - The background covers the whole frame at every moment. Anything that pans, zooms or drifts must extend at least 200 px beyond all four edges, and the root keeps a solid color of the scene behind it, never empty.
 - Text with a contrast of at least 4.5:1, at 44 px or larger.
 - In landscape, texts stay between 200 and 1720 px horizontally and between 110 and 970 px vertically.

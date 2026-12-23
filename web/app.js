@@ -90,14 +90,16 @@ const thumb = (src) => (src ? el("img", { className: "thumb", src, alt: "", load
 const pictureOf = (s) => (s?.example ? `/api/styles/${encodeURIComponent(s.id)}/example?v=${s.example}` : null);
 const styleOf = (id) => options.styles.find((s) => s.id === id);
 /** Choice buttons. items: [{value, name, hint, color, picture, missing}]. */
-function choice(title, items, checkedOnes, { multiple = false, frames = false, changed = () => {} } = {}) {
+function choice(title, items, checkedOnes, { multiple = false, frames = false, first = Infinity, changed = () => {} } = {}) {
   const name = `e${++serial}`;
   const inputs = items.map((i) => el("input", { type: multiple ? "checkbox" : "radio", name: name, value: i.value, checked: checkedOnes.includes(i.value), disabled: Boolean(i.missing), onchange: () => changed(read()) }));
   const read = () => inputs.filter((x) => x.checked).map((x) => x.value);
+  // A long list starts short, unless the current choice would be hidden.
+  const short = items.length > first + 1 && !items.slice(first).some((i) => checkedOnes.includes(i.value));
   const box = el("fieldset", {}, el("legend", {}, title), el("div", { className: frames ? "frames" : "options" }, items.map((i, k) => {
     const dot = i.color && el("span", { className: "color", ariaHidden: "true" }); if (dot) dot.style.background = i.color;
-    return el("label", { className: "option" }, inputs[k], i.picture !== undefined && thumb(i.picture), dot, el("span", {}, i.name), (i.missing || i.hint) && el("small", {}, i.missing || i.hint));
-  })));
+    return el("label", { className: "option", hidden: short && k >= first }, inputs[k], i.picture !== undefined && thumb(i.picture), dot, el("span", {}, i.name), (i.missing || i.hint) && el("small", {}, i.missing || i.hint));
+  })), short && el("button", { type: "button", className: "more", onclick: (e) => { box.querySelectorAll(".option").forEach((o) => { o.hidden = false; }); e.target.remove(); inputs[first].focus(); } }, T`Show ${items.length - first} more`));
   return Object.assign(box, { read });
 }
 const checkboxes = (title, items, checkedOnes) => {
@@ -149,7 +151,7 @@ function newVideo() {
   if (S.style && (!styleOf(S.style) || styleOf(S.style).archived)) S.style = "";
   const styles = () => {
     const usual = styleOf(channel.style);
-    styleSlot.replaceChildren(choice(T`Style`, [{ value: "", name: T`Same as the channel`, hint: usual?.name ?? T`The look written in it`, picture: pictureOf(usual) }, ...options.styles.filter((s) => !s.archived && s.id !== channel.style).map((s) => ({ value: s.id, name: s.name, picture: pictureOf(s) }))], [S.style ?? ""], { frames: true, changed: ([v]) => { S.style = v; summary(); } }));
+    styleSlot.replaceChildren(choice(T`Style`, [{ value: "", name: T`Same as the channel`, hint: usual?.name ?? T`The look written in it`, picture: pictureOf(usual) }, ...options.styles.filter((s) => !s.archived && s.id !== channel.style).map((s) => ({ value: s.id, name: s.name, picture: pictureOf(s) }))], [S.style ?? ""], { frames: true, first: 5, changed: ([v]) => { S.style = v; summary(); } }));
   };
   const useChannel = (c) => { S.style = ""; channel = c; S.channel = c.id; S.languages = [...c.languages]; S.platforms = [...c.platforms]; languages(); networks(); approve(); styles(); summary(); };
   const channels = () => channelSlot.replaceChildren(choice(T`Channel`, group.channels.map((c) => ({ value: c.id, name: c.name })), [channel.id], { changed: ([v]) => useChannel(channelOf(v)) }));

@@ -101,7 +101,34 @@ This registers the channel in the factory. To open it on YouTube, TikTok and Ins
 
 ## Styles
 
-A **style** says how the scenes look and move. Four are included: Flat shapes, Paper cutout, Bold ink and Infographic. Choose a channel's usual style in **Channels**, and a different one for a single video in **New video**.
+A **style** says how the scenes look and move. Twenty are included as examples to use, change or duplicate:
+
+| Style | Good for |
+|---|---|
+| Flat shapes | Almost anything |
+| Paper cutout | Stories, kids |
+| Bold ink | Adventures, sports, legends |
+| Infographic | Numbers and comparisons |
+| Whiteboard | Lessons, how things work |
+| Stick figures | Humor, curiosities, everyday situations |
+| Vintage map | History, journeys, battles |
+| Isometric | Technology, cities, machines |
+| Pixel art | Games, nostalgia |
+| Soft anime | Emotional stories |
+| Watercolor storybook | Kids, religion, calm stories |
+| Moving type | Quotes, short lists, news |
+| Editorial collage | News, biographies, culture |
+| Geometry lesson | Math, physics, technology |
+| Deep zoom | Details and materials of an object |
+| Exploded view | What is inside an object and how it works |
+| Blueprint | Buildings, inventions, machines |
+| Modern map | Places, routes, geopolitics |
+| Silhouette story | Tales, legends, suspense |
+| Case file | Old crimes and mysteries, without shocking images |
+
+Maps are drawn by the AI from what it knows: shapes are simplified, so check borders and positions before you publish.
+
+Choose a channel's usual style in **Channels**, and a different one for a single video in **New video**.
 
 To add one, open **Styles**, choose **New style** and start from an idea, from the text of a style you found, or from a GitHub link to one: a `.md` or `.txt` file, or a folder with a `STYLE.md`. The AI adapts it to what the scenes can do, and you review it before saving. You can also duplicate a style and change the copy. **Draw example** makes one real scene, so you see the result before using it in a video. It uses your Claude Code or Codex plan and takes several minutes.
 

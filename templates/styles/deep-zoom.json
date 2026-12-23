@@ -1,0 +1,13 @@
+{
+  "name": "Deep zoom",
+  "visual": "one large object on a plain background, drawn with rich volume and light, that the camera approaches until a small detail fills the frame",
+  "guide": "Subject: one object, large and centered, on a plain background with a soft pool of light. Nothing else competes with it.\nVolume: soft gradients, a clear light from the upper left, a thin bright rim and a contact shadow. Metal, glass, wood and fabric must look different from each other.\nLevels: plan three sizes, the whole, the part and the detail. Each one is drawn with its own finer parts, so that the close view has more to show, not just bigger shapes. Reveal the finer drawing as the camera arrives.\nCamera: scale and move one group that holds the object, keeping the target point under the center. Start slowly, speed up, arrive softly and hold. One zoom per scene.\nOrientation: before entering, a thin circle marks where the camera goes. In the close view, keep a piece of the whole in sight, or a small picture of it in a corner with the place marked.\nScale: give a sense of size with something known, when the on-screen texts bring it.\nText: short labels with a thin line to the part. They stay outside the zoomed group so that they don't grow with it.\nMotion: in the close view the part works: it turns, beats, opens or flows.\nWrong if: the close view is blurry, empty or made of a few giant flat shapes, or the viewer no longer knows where they are.",
+  "example": {
+    "line": "Inside this watch, a spring thinner than a hair beats five times a second.",
+    "visual": "an old mechanical pocket watch, seen from the front, large; the camera moves into it until the balance wheel and its thin spiral spring fill most of the frame, with the edges of the watch still visible. By second 3 the close view is complete",
+    "screen": {
+      "name": "Hairspring",
+      "rate": "5 beats/s"
+    }
+  }
+}

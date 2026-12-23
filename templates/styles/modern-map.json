@@ -1,0 +1,21 @@
+{
+  "name": "Modern map",
+  "visual": "clean animated map on a dark background, with simple land shapes, glowing routes, highlighted regions, pins and a camera that travels between places",
+  "guide": "Base: dark sea, land in one lighter tone with a thin coastline, and a very faint grid. No satellite photo look.\nGeography: simplified but recognizable shapes, in the right relative position and size. If an exact border isn't known, show a region with a soft edge instead of a precise line. Name only the places in the on-screen texts.\nFocus: the place or region of the line gets the strong color. Everything else stays quiet.\nRoutes: a bright line that draws itself with a small marker at its tip, and a dimmer trace of what was already traveled. Curved over long distances.\nCamera: start wide so that people know where they are, then move closer to the place. Pan along the route. Never rotate the map.\nData: regions may fill with color, rise as columns or show circles sized by value, with an honest scale.\nText: place names in the secondary font near the pin, with a dark halo when over lines. Years and numbers in the title font, in a fixed corner.\nWrong if: continents can't be recognized, pins cover the names, or several routes move at once.",
+  "colors": [
+    "#4CC9F0",
+    "#0B1620",
+    "#F1F5F9",
+    "#24405A",
+    "#FFB703"
+  ],
+  "example": {
+    "line": "In fifteen nineteen, five ships left Spain in search of the Spice Islands.",
+    "visual": "a map of the Atlantic with the simplified shapes of Europe, Africa and South America; a glowing route leaves southern Spain, passes west of Africa and reaches the coast of South America, with a small ship at its tip. By second 3 the route and the marker are in place",
+    "screen": {
+      "place": "Spain",
+      "year": "1519",
+      "ships": "5 ships"
+    }
+  }
+}

@@ -360,7 +360,8 @@
     "Screens": "页面",
     "Theme": "主题",
     "Language of the screens": "界面语言",
-    "Video": "视频"
+    "Video": "视频",
+    "Show {0} more": "再显示 {0} 个"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 文件中缺少 OPENROUTER_API_KEY",

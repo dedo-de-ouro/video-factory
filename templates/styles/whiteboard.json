@@ -1,0 +1,12 @@
+{
+  "name": "Whiteboard",
+  "visual": "hand-drawn marker sketches on a clean white board, with slightly wobbly dark lines, a few accent colors and drawings that appear stroke by stroke",
+  "guide": "Board: off-white with a very faint sheen and a few pale smudges from old erasing. No frame, no furniture around it.\nLine: dark marker, even width with rounded ends, a little wobbly. Corners overshoot. Lines are never perfectly straight and shapes don't always close.\nColor: dark marker for almost everything. Blue, red and green only to underline, circle, point or fill with loose diagonal hatching. No solid fills or gradients.\nCharacters: round head, simple body, few facial marks, clear gestures. As simple as something drawn in ten seconds.\nLayout: one idea at a time, growing from left to right or from the center, linked by arrows. Leave plenty of white.\nMotion: strokes draw themselves in the order a hand would make them, using stroke-dasharray and stroke-dashoffset, then small parts wiggle. To change subject, wipe the drawing away. Don't show a hand.\nText: dark, on empty board, with a hand-drawn underline or circle for emphasis.\nWrong if: it looks like clean vector icons, has shadows, or fills the whole board.",
+  "colors": [
+    "#1F5FBF",
+    "#1F2430",
+    "#FAF9F5",
+    "#C9302C",
+    "#26784A"
+  ]
+}

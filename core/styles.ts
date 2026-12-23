@@ -86,15 +86,20 @@ const exampleVersion = (id: string) => { const f = exampleFile(id); return f && 
 /** What tells the AI how to draw, in a video or in an example. */
 export const describeStyle = (s: { visual: string; guide: string; colors: string[] }) => `Visual style: ${s.visual}.\nColors: ${s.colors.join(", ")}${s.guide ? `\nDrawing guide, to be followed within the technical rules:\n${s.guide}` : ""}`;
 
+interface Sample { line: string; visual: string; screen: Record<string, string> }
+const SAMPLE: Sample = { line: "A small boat crosses three kilometers of sea and finds an island.", visual: "one person in a small boat on the sea at sunset, reaching out toward an island with a lighthouse. By second 3 everything is in place", screen: { title: "Land!", distance: "3 km" } };
+/** Most styles share one scene, which makes them easy to compare. An included style may bring one that suits it better. */
+const sampleOf = (id: string) => { const f = path.join(ROOT, "templates/styles", `${id}.json`); return (fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, "utf8")) as { example?: Sample }).example : null) ?? SAMPLE; };
+
 /** Draws one real scene in the style and keeps a picture of it. It goes through the same path as a video. */
 export async function makeExample(id: string): Promise<void> {
   const row = exists(id), s = JSON.parse(row.data) as Style;
   if (drawing.has(id)) return;
   drawing.add(id); problems.delete(id);
   // A sibling of the videos folder, so that the example never shows up as a video.
-  const project = path.join("..", "styles", id, "work"), folder = videoFolder(project), at = (...x: string[]) => path.join(folder, ...x), line = "A small boat crosses three kilometers of sea and finds an island.", screen = { title: "Land!", distance: "3 km" };
+  const project = path.join("..", "styles", id, "work"), folder = videoFolder(project), at = (...x: string[]) => path.join(folder, ...x), { line, visual, screen } = sampleOf(id);
   try {
-    const ask = (extra = "") => askPlan(instructions("scene", ""), `ID: example\n${describeStyle({ ...s, colors: s.colors.length ? s.colors : PALETTE })}\nScene 1 of 1.\n\nRequested visual: one person in a small boat on the sea at sunset, reaching out toward an island with a lighthouse. By second 3 everything is in place, in a rich composition that shows the style at its best.\nDuration: ${SECONDS.toFixed(2)} s\nLines:\n0.00s "${line}"\nOn-screen texts: ${JSON.stringify(screen)}${extra}`, (t) => { const html = (t.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? t).trim(); parseScene(html, "example"); return html; });
+    const ask = (extra = "") => askPlan(instructions("scene", ""), `ID: example\n${describeStyle({ ...s, colors: s.colors.length ? s.colors : PALETTE })}\nScene 1 of 1.\n\nRequested visual: ${visual}, in a rich composition that shows the style at its best.\nDuration: ${SECONDS.toFixed(2)} s\nLines:\n0.00s "${line}"\nOn-screen texts: ${JSON.stringify(screen)}${extra}`, (t) => { const html = (t.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? t).trim(); parseScene(html, "example"); return html; });
     fs.rmSync(folder, { recursive: true, force: true });
     save(at("script.en-US.json"), { title: "Example", description: "", tags: [], sources: [], scenes: [{ id: "example", line, visual: "", origin: "code", screen }] });
     save(at("voice/en-US/timings.json"), { language: "en-US", duration: SECONDS, scenes: [{ id: "example", start: 0, end: SECONDS }], captions: [{ start: 0, end: SECONDS, text: line }] });
