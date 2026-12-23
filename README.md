@@ -71,9 +71,11 @@ The window it opens is the factory working: closing it closes the factory. An in
 - **New video**: make a request.
 - **Videos**: follow progress, approve, ask for changes and download the files.
 
+![New video, with the topic, channel, languages, platforms and style](docs/new-video.jpg)
+
 While a video is made, its page shows how far it is, about how long is left, how long each step took, how full your Claude plan's 5-hour and weekly limits are, and what each paid AI has charged. The times come from the videos already made on your computer, so the first estimate is rough.
 
-![New video, with the topic, channel, languages, platforms and style](docs/new-video.jpg)
+![A video being made, with its progress, the time left, the Claude plan limits and the cost of the other AIs](docs/progress.jpg)
 
 **Theme**, in the menu, changes the colors and switches between light and dark.
 
