@@ -50,6 +50,14 @@ export function readSvg(svg: string, w: number, h: number, allowText: boolean) {
   if (/&(?!(amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);)/i.test(svg)) throw new Error("the drawing has a loose &");
   return svg.replace(/^<svg[^>]*>/, `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`);
 }
+/** The channel's character, which every scene copies. Without ids, copies don't clash. */
+export function readCharacter(reply: string) {
+  const svg = reply.match(/<svg[\s\S]*<\/svg>/)?.[0] ?? "";
+  if (svg.length > 14_000) throw new Error(`the drawing has ${svg.length} characters; use up to 12,000`);
+  if (/\sid\s*=/i.test(svg)) throw new Error("the drawing can't have ids");
+  for (const c of ["head", "torso", "arm-left", "arm-right", "leg-left", "leg-right"]) if (!new RegExp(`class=["'][^"']*\\b${c}\\b`).test(svg)) throw new Error(`the group with class ${c} is missing`);
+  return readSvg(svg, 400, 800, false);
+}
 export function readArt(reply: string) {
   const l = reply.match(/<svg[\s\S]*?<\/svg>/g) ?? [];
   if (l.length !== 2) throw new Error("reply with exactly two <svg>: the picture and then the cover");
@@ -71,7 +79,7 @@ export function getKit(channel: string, language = "") {
 export function makeKit(channel: string, language: string): Promise<void> {
   const { c, file } = where(channel, language), running = working.get(file);
   if (running) return running;
-  const about = `Channel: ${c.name}\nGroup: ${c.group}\nTone: ${c.tone}\nVisual style: ${c.visual}\nColors: ${c.colors.join(", ")}\nRules:\n${c.rules.map((r) => `- ${r}`).join("\n")}`, system = instructions("launch", channel);
+  const about = `Channel: ${c.name}\nGroup: ${c.group}\nTone: ${c.tone}\nVisual style: ${c.visual}\n${c.character ? `Recurring character: ${c.character}\n` : ""}Colors: ${c.colors.join(", ")}\nRules:\n${c.rules.map((r) => `- ${r}`).join("\n")}`, system = instructions("launch", channel);
   const job = Promise.all([
     askPlan(system, `${about}\n\nWrite the texts in ${languages()[language].name}. Reply with JSON only:\n{"names": [3 display names of up to 30 characters, the first being "${c.name}" if it fits], "handles": [5 handles of 3 to 24 characters: lowercase letters without accents, digits, periods and underscores, starting with a letter and not ending with a period], "bios": {"youtube": "2 or 3 short paragraphs, up to 1000 characters", "tiktok": "up to 80 characters", "instagram": "up to 150 characters"}, "ideas": [5 topics for the first videos, up to 200 characters]}`, readTexts),
     askPlan(system, `${about}\n\nDraw the picture and the cover. Reply with exactly two <svg> elements, in this order, and nothing else:\n1. Picture: viewBox="0 0 800 800", no text.\n2. Cover: viewBox="0 0 2560 1440". The symbol and everything that matters stay between x 520 and 2040 and between y 520 and 920; the rest is a simple background that can be cut off. The only text allowed is the channel name, "${c.name}", in <text> with font-family="Arial Black, Arial, sans-serif" and a size that surely fits.\nUse only: ${[...TAGS].join(", ")}. Fill in colors with attributes. No <style>, comments, images, filters or external addresses. Close every element.`, readArt),

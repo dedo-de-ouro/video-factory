@@ -27,7 +27,7 @@ export function create(input: unknown): string {
 const mark = (id: string, step: string, state: State, detail: string | null = null) => run("INSERT INTO steps VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET state=excluded.state, detail=excluded.detail, changed=excluded.changed", id, step, state, detail, now());
 export function readRequest(id: string): VideoRequest {
   const v = one<{ request: string }>("SELECT request FROM videos WHERE id=?", id);
-  if (!v) throw new UsageError(`Video "${id}" doesn't exist. See yours with: factory list`);
+  if (!v) throw new UsageError(`Video "${id}" doesn't exist. See yours with: node factory.ts list`);
   return JSON.parse(v.request) as VideoRequest;
 }
 const status = (id: string) => { const l = all<StepRow>("SELECT step, state, detail, changed FROM steps WHERE video=?", id); return steps.map((e) => l.find((x) => x.step === e.name) ?? { step: e.name, state: "pending" as State, detail: null, changed: null }); };

@@ -42,6 +42,12 @@ export function execute(program: string, args: string[], o: ProcessOptions = {})
   });
 }
 
+/** Google Chrome, or the one set in FACTORY_CHROME. */
+export function findChrome(): string | undefined {
+  const windows = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.LOCALAPPDATA].filter(Boolean).map((p) => path.join(p!, "Google/Chrome/Application/chrome.exe"));
+  return [process.env.FACTORY_CHROME, ...windows, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium"].find((c) => c && fs.existsSync(c));
+}
+
 let ffmpegFolder: string | undefined;
 /** Uses FFmpeg from PATH or, on Windows, the one installed by winget that the terminal can't see yet. */
 export function ffmpeg(name: "ffmpeg" | "ffprobe"): string {
@@ -52,7 +58,7 @@ export function ffmpeg(name: "ffmpeg" | "ffprobe"): string {
     for (const d of fs.existsSync(base) ? fs.readdirSync(base).filter((x) => x.startsWith("Gyan.FFmpeg")) : [])
       for (const v of fs.readdirSync(path.join(base, d))) if (fs.existsSync(path.join(base, d, v, "bin", "ffmpeg.exe"))) ffmpegFolder = path.join(base, d, v, "bin");
   }
-  if (!ffmpegFolder) throw new UsageError("FFmpeg not found. Install it with: winget install Gyan.FFmpeg");
+  if (!ffmpegFolder) throw new UsageError("FFmpeg not found. To see how to install it, run: npm run setup");
   return path.join(ffmpegFolder, `${name}.exe`);
 }
 export const durationOf = async (file: string) => Number((await execute(ffmpeg("ffprobe"), ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file])).output);

@@ -58,14 +58,18 @@ function field(caption, input, help) {
   if (hint) input.setAttribute("aria-describedby", hint.id);
   return el("div", {}, el("label", { className: "label", htmlFor: input.id }, caption), input, hint);
 }
-/** Choice buttons. items: [{value, name, hint, color, missing}]. */
+/** A style's picture, or a quiet space of the same size. */
+const thumb = (src) => (src ? el("img", { className: "thumb", src, alt: "", loading: "lazy" }) : el("span", { className: "thumb", ariaHidden: "true" }));
+const pictureOf = (s) => (s?.example ? `/api/styles/${encodeURIComponent(s.id)}/example?v=${s.example}` : null);
+const styleOf = (id) => options.styles.find((s) => s.id === id);
+/** Choice buttons. items: [{value, name, hint, color, picture, missing}]. */
 function choice(title, items, checkedOnes, { multiple = false, frames = false, changed = () => {} } = {}) {
   const name = `e${++serial}`;
   const inputs = items.map((i) => el("input", { type: multiple ? "checkbox" : "radio", name: name, value: i.value, checked: checkedOnes.includes(i.value), disabled: Boolean(i.missing), onchange: () => changed(read()) }));
   const read = () => inputs.filter((x) => x.checked).map((x) => x.value);
   const box = el("fieldset", {}, el("legend", {}, title), el("div", { className: frames ? "frames" : "options" }, items.map((i, k) => {
     const dot = i.color && el("span", { className: "color", ariaHidden: "true" }); if (dot) dot.style.background = i.color;
-    return el("label", { className: "option" }, inputs[k], dot, el("span", {}, i.name), (i.missing || i.hint) && el("small", {}, i.missing || i.hint));
+    return el("label", { className: "option" }, inputs[k], i.picture !== undefined && thumb(i.picture), dot, el("span", {}, i.name), (i.missing || i.hint) && el("small", {}, i.missing || i.hint));
   })));
   return Object.assign(box, { read });
 }
@@ -99,7 +103,7 @@ function newVideo() {
   S.platforms = (ofChannel ? channel.platforms : S.platforms ?? channel.platforms).filter((x) => options.platforms[x]);
 
   const topic = el("textarea", { rows: 2, maxLength: 500, value: S.topic, placeholder: "Why ice floats", oninput: () => { S.topic = topic.value; error.textContent = ""; store(); } });
-  const channelSlot = el("div"), languageSlot = el("div"), platformSlot = el("div"), approveSlot = el("div");
+  const channelSlot = el("div"), languageSlot = el("div"), platformSlot = el("div"), approveSlot = el("div"), styleSlot = el("div");
   const languages = () => languageSlot.replaceChildren(choice("Languages", languageItems().map((i) => ({ ...i, hint: S.languages.length > 1 && S.languages[0] === i.value ? "original" : null })), S.languages, { multiple: true, changed: (v) => {
     // Keeps the order of choice: the first is the original.
     S.languages = [...S.languages.filter((x) => v.includes(x)), ...v.filter((x) => !S.languages.includes(x))];
@@ -112,7 +116,13 @@ function newVideo() {
     if (group.alwaysApprove.length) f.append(el("p", { className: "hint" }, `The group ${group.name} always requires: ${listOf(GATES.filter((p) => group.alwaysApprove.includes(p[0])).map((p) => p[1].toLowerCase()))}.`));
     approveSlot.replaceChildren(f);
   };
-  const useChannel = (c) => { channel = c; S.channel = c.id; S.languages = [...c.languages]; S.platforms = [...c.platforms]; languages(); networks(); approve(); summary(); };
+  // The draft may name a style that was archived since.
+  if (S.style && (!styleOf(S.style) || styleOf(S.style).archived)) S.style = "";
+  const styles = () => {
+    const usual = styleOf(channel.style);
+    styleSlot.replaceChildren(choice("Style", [{ value: "", name: "Same as the channel", hint: usual?.name ?? "The look written in it", picture: pictureOf(usual) }, ...options.styles.filter((s) => !s.archived && s.id !== channel.style).map((s) => ({ value: s.id, name: s.name, picture: pictureOf(s) }))], [S.style ?? ""], { frames: true, changed: ([v]) => { S.style = v; summary(); } }));
+  };
+  const useChannel = (c) => { S.style = ""; channel = c; S.channel = c.id; S.languages = [...c.languages]; S.platforms = [...c.platforms]; languages(); networks(); approve(); styles(); summary(); };
   const channels = () => channelSlot.replaceChildren(choice("Channel", group.channels.map((c) => ({ value: c.id, name: c.name })), [channel.id], { changed: ([v]) => useChannel(channelOf(v)) }));
   const groupChoice = choice("Group", groups.map((g) => ({ value: g.id, name: g.name, color: g.colors[0] })), [group.id], { changed: ([v]) => { group = groups.find((g) => g.id === v); channel = group.channels[0]; channels(); useChannel(channel); } });
 
@@ -124,7 +134,10 @@ function newVideo() {
   const time = el("span"), duration = el("input", { type: "range", min: 15, max: 600, step: 15, value: S.duration, oninput: () => { S.duration = Number(duration.value); summary(); } });
   const ceiling = el("span"), limit = el("input", { type: "range", min: 0, max: 50, step: 1, value: S.limit, oninput: () => { S.limit = Number(limit.value); summary(); } });
 
-  S.providers = { script: "claude-code", scenes: "claude-code", translation: "claude-code", review: "claude-code", voice: "edge", ...S.providers };
+  const free = (n) => !options.providers.text.find((x) => x.name === n)?.missing, mine = !free("claude-code") && free("codex") ? "codex" : "claude-code";
+  S.providers = { script: mine, scenes: mine, translation: mine, review: mine, voice: "edge", ...S.providers };
+  // A choice saved before may name a program that is no longer here.
+  if (mine === "codex") for (const k of ["script", "scenes", "translation", "review"]) if (S.providers[k] === "claude-code") S.providers[k] = mine;
   const who = (role, name, kind) => {
     const [current, ...m] = S.providers[role].split("/"), id = `q-${role}`;
     const model = el("input", { type: "text", className: "full", value: m.join("/"), placeholder: kind === "voice" ? "author/model#voice" : "author/model", ariaLabel: `OpenRouter model for ${name.toLowerCase()}`, hidden: current !== "openrouter", oninput: () => run() });
@@ -171,19 +184,33 @@ function newVideo() {
     if (topic.value.trim().length < 3) refuse(topic, "Write what the video is about.");
     if (!S.languages.length) refuse(languageSlot.querySelector("input"), "Choose at least one language.");
     if (!S.platforms.length) refuse(platformSlot.querySelector("input"), "Choose at least one platform.");
-    const { id } = await api("videos", { channel: channel.id, topic: topic.value.trim(), duration: S.duration, languages: S.languages, platforms: S.platforms, scenes: S.scenes, providers: S.providers, approve: S.approve ?? GATES.map((x) => x[0]), limit_usd: S.limit });
+    const { id } = await api("videos", { channel: channel.id, topic: topic.value.trim(), duration: S.duration, languages: S.languages, platforms: S.platforms, scenes: S.scenes, ...(S.style ? { style: S.style } : {}), providers: S.providers, approve: S.approve ?? GATES.map((x) => x[0]), limit_usd: S.limit });
     topic.value = S.topic = ""; store();
     location.hash = `video/${encodeURIComponent(id)}`;
   }) }, "Create video");
 
-  screen.replaceChildren(el("h1", {}, "New video"), el("div", { className: "card" },
-    el("div", { className: "body" }, field("What is the video about?", topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), el("div", {}, scenes, reasons.map((x) => el("p", { className: "hint reason" }, x))), mediaSlot,
+  const setup = el("div");
+  screen.replaceChildren(el("h1", {}, "New video"), setup, el("div", { className: "card" },
+    el("div", { className: "body" }, field("What is the video about?", topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), styleSlot, el("div", {}, scenes, reasons.map((x) => el("p", { className: "hint reason" }, x))), mediaSlot,
       el("div", {}, el("label", { className: "label", htmlFor: (duration.id = "duration") }, "Length: ", time), duration),
       el("details", {}, el("summary", {}, "AIs, approvals and spending ", hint), el("div", { className: "two" },
         el("div", {}, el("div", { className: "pair" }, who("script", "Script", "text"), who("scenes", "Animation", "text"), who("translation", "Translation", "text"), who("review", "Review and score", "text"), who("voice", "Voice", "voice")), missingList.map((x) => el("p", { className: "hint" }, x))),
         el("div", {}, approveSlot, el("label", { className: "label", htmlFor: (limit.id = "limit") }, "Spending limit: ", ceiling), limit)))),
     el("div", { className: "footer" }, el("div", {}, total, cost, error), create)));
-  channels(); languages(); networks(); approve(); media(); summary();
+  channels(); languages(); networks(); approve(); styles(); media(); summary(); setupCard(setup);
+}
+
+/** What this computer still lacks. It only takes space when something is missing. */
+async function setupCard(slot) {
+  const v = visit;
+  let list; try { list = await api("setup"); } catch { return; }
+  if (v !== visit) return;
+  const missing = list.filter((x) => x.problem);
+  if (!missing.length) return slot.replaceChildren();
+  const again = el("button", { type: "button", onclick: async () => { again.disabled = true; again.textContent = "Checking…"; await reload(); await setupCard(slot); slot.querySelector("button")?.focus(); if (!slot.childElementCount) notify("All set. You can create videos."); } }, "Check again");
+  slot.replaceChildren(el("section", { className: "card body setup" }, el("h2", {}, "Before your first video"), el("p", {}, `${list.length - missing.length} of ${list.length} ready. Install what is missing in the terminal, in the factory's folder:`),
+    el("ul", {}, missing.map((x) => el("li", {}, el("strong", {}, x.name), el("p", {}, x.problem), x.command && el("code", {}, x.command), !x.command && x.link && el("a", { href: x.link, target: "_blank", rel: "noreferrer" }, "Download page")))),
+    el("p", { className: "hint" }, "After installing a program, close the factory, open a new terminal and run npm start again."), el("div", {}, again)));
 }
 
 // ---------- Channels ----------
@@ -199,7 +226,7 @@ function channelsScreen() {
       const dot = el("span", { className: "color", ariaHidden: "true" }); dot.style.background = g.colors[0] ?? "transparent";
       return el("section", { className: "card" },
         el("div", { className: "row group-top" }, el("div", {}, el("h2", {}, dot, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: `Add channel to ${g.name}`, onclick: () => channelDialog(g) }, "Add channel"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, "Edit"))),
-        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.tone || c.visual ? " · own style" : ""}`)), el("div", { className: "options" }, el("a", { className: "button", href: `#kit/${encodeURIComponent(c.id)}`, ariaLabel: `Launch kit for ${c.name}` }, "Launch kit"), el("a", { className: "button", href: `#accounts/${encodeURIComponent(c.id)}`, ariaLabel: `Publishing for ${c.name}` }, "Publishing"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit")))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
+        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.style ? ` · ${styleOf(c.style)?.name ?? "own style"}` : c.tone || c.visual ? " · own style" : ""}`)), el("div", { className: "options" }, el("a", { className: "button", href: `#kit/${encodeURIComponent(c.id)}`, ariaLabel: `Launch kit for ${c.name}` }, "Launch kit"), el("a", { className: "button", href: `#accounts/${encodeURIComponent(c.id)}`, ariaLabel: `Publishing for ${c.name}` }, "Publishing"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, "Edit")))) : el("li", {}, el("p", { className: "hint" }, "No channels yet."))));
     }) : [el("div", { className: "card body" }, el("p", {}, "Create the first group, such as Cooking or Technology, and put your channels in it."))]),
     ...(outside.length ? [el("details", {}, el("summary", {}, `Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.hint)), el("button", { type: "button", ariaLabel: `Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, "Restore")))))] : []),
   );
@@ -208,11 +235,11 @@ function channelsScreen() {
 /** True while the open form has changes that weren't saved. */
 let touched = false;
 const canLeave = () => !dialog.open || !touched || confirm("Discard your changes?");
-function openDialog(title, fields, saveForm, archive) {
+function openDialog(title, fields, saveForm, archive, redraw = channelsScreen) {
   touched = false;
   const error = el("p", { className: "error", role: "alert" }), button = el("button", { type: "submit", className: "primary" }, "Save");
   const closeDialog = () => { if (canLeave()) dialog.close(); };
-  dialog.replaceChildren(el("form", { noValidate: true, oninput: () => { touched = true; }, onsubmit: (e) => { e.preventDefault(); busy(button, error, async () => { const text = await saveForm(); dialog.close(); await reload(); channelsScreen(); notify(text); }); } },
+  dialog.replaceChildren(el("form", { noValidate: true, oninput: () => { touched = true; }, onsubmit: (e) => { e.preventDefault(); busy(button, error, async () => { const text = await saveForm(); dialog.close(); await reload(); redraw(); notify(text); }); } },
     el("div", { className: "body" }, el("h2", { id: "dialog-title" }, title), fields, error),
     el("div", { className: "footer" }, archive ? el("div", {}, el("button", { type: "button", className: "quiet", onclick: () => { dialog.close(); archive(); } }, "Archive")) : el("div"), el("div", { className: "options" }, el("button", { type: "button", onclick: closeDialog }, "Cancel"), button))));
   dialog.oncancel = (e) => { e.preventDefault(); closeDialog(); };
@@ -221,16 +248,16 @@ function openDialog(title, fields, saveForm, archive) {
 }
 
 /** Fills in the form from an idea. Nothing is saved until the person reviews it. */
-function assistant(placeholder, name, group, fill) {
-  const idea = el("textarea", { rows: 2, maxLength: 1000, placeholder }), error = el("p", { className: "error", role: "alert" }), status = el("p", { className: "hint", role: "status" });
+function assistant(placeholder, name, group, fill, { route = "suggest", caption = "Your idea", help = "Optional. The AI suggests everything below, and you can change it.", max = 1000, body = { group } } = {}) {
+  const idea = el("textarea", { rows: 2, maxLength: max, placeholder }), error = el("p", { className: "error", role: "alert" }), status = el("p", { className: "hint", role: "status" });
   const go = el("button", { type: "button", onclick: () => busy(go, error, async () => {
     if (idea.value.trim().length < 5) refuse(idea, "Describe your idea in a few words.");
     if (name.value.trim() && !confirm("Replace what is already filled in?")) return;
     status.textContent = "Thinking. This can take a minute.";
-    try { fill(await api("suggest", { idea: idea.value, group })); status.textContent = "Filled in below. Review it, change what you want and save."; }
+    try { fill(await api(route, { idea: idea.value, ...body })); status.textContent = "Filled in below. Review it, change what you want and save."; }
     catch (e) { status.textContent = ""; throw e; }
   }) }, "Fill in with AI");
-  return el("div", { className: "assistant" }, field("Your idea", idea, "Optional. The AI suggests everything below, and you can change it."), el("div", {}, go), status, error);
+  return el("div", { className: "assistant" }, field(caption, idea, help), el("div", {}, go), status, error);
 }
 
 function groupDialog(g, archiveItem) {
@@ -263,7 +290,9 @@ function channelDialog(g, c, archiveItem) {
   const group = el("select", {}, activeOnes().map((x) => el("option", { value: x.id, selected: x.id === g.id }, x.name)));
   const languages = choice("Usual languages", languageItems(), c?.languages ?? ["pt-BR"], { multiple: true }), networks = choice("Usual platforms", platformItems(), c?.platforms ?? ["youtube"], { multiple: true });
   const tone = el("input", { type: "text", maxLength: 300, value: c?.tone ?? "", placeholder: g.tone }), visual = el("textarea", { rows: 3, maxLength: 600, value: c?.visual ?? "", placeholder: g.visual }), rules = el("textarea", { rows: 3, value: c?.rules.join("\n") ?? "" });
-  const style = el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length)) }, el("summary", {}, "Own style ", el("span", { className: "hint" }, "empty follows the group")), el("div", { className: "body" }, field("Tone", tone), field("Visual", visual), field("Extra rules", rules, "One per line. Added to the group's rules.")));
+  const usual = el("select", {}, el("option", { value: "" }, "Follow the group, or the look written below"), options.styles.filter((s) => !s.archived || s.id === c?.style).map((s) => el("option", { value: s.id, selected: s.id === c?.style }, s.name)));
+  const character = el("textarea", { rows: 3, maxLength: 1000, value: c?.character ?? "", placeholder: "Lia, about 10 years old, short curly black hair, round glasses, yellow raincoat, red boots" });
+  const style = el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length || c.style || c.character)) }, el("summary", {}, "Own style ", el("span", { className: "hint" }, "empty follows the group")), el("div", { className: "body" }, field("Usual style", usual, "Each video can use another one."), field("Character", character, "Optional. It is drawn once, and every animated scene uses the same drawing."), field("Tone", tone), field("Visual", visual, "Used when there is no usual style."), field("Extra rules", rules, "One per line. Added to the group's rules.")));
   openDialog(c ? `Edit ${c.name}` : `New channel in ${g.name}`, [
     !c && assistant("Only desserts, in under a minute", name, g.id, (s) => { name.value = s.name; tone.value = s.tone; visual.value = s.visual; rules.value = s.rules.join("\n"); style.open = Boolean(s.tone || s.visual || s.rules.length); }),
     field("Channel name", name), c && field("Group", group), languages, networks,
@@ -272,9 +301,53 @@ function channelDialog(g, c, archiveItem) {
     if (!name.value.trim()) refuse(name, "Fill in the channel name.");
     // The language that was already the original stays first.
     const chosen = languages.read(), before = (c?.languages ?? []).filter((x) => chosen.includes(x));
-    await api(c ? `channels/${encodeURIComponent(c.id)}` : "channels", { group: c ? group.value : g.id, name: name.value, languages: [...before, ...chosen.filter((x) => !before.includes(x))], platforms: networks.read(), tone: tone.value, visual: visual.value, rules: rows(rules.value) });
+    await api(c ? `channels/${encodeURIComponent(c.id)}` : "channels", { group: c ? group.value : g.id, name: name.value, languages: [...before, ...chosen.filter((x) => !before.includes(x))], platforms: networks.read(), tone: tone.value, visual: visual.value, rules: rows(rules.value), style: usual.value, character: character.value });
     return `${name.value.trim()} was ${c ? "updated" : "created"}.`;
   }, c && (() => archiveItem("channels", c.id, c.name, true)));
+}
+
+// ---------- Styles ----------
+function stylesScreen() {
+  const active = options.styles.filter((s) => !s.archived), outside = options.styles.filter((s) => s.archived), route = (s) => `styles/${encodeURIComponent(s.id)}`;
+  const redraw = async () => { await reload(); stylesScreen(); };
+  const archiveItem = async (s, yes) => {
+    try { await api(`${route(s)}/archive`, { archived: yes }); await redraw(); notify(`${s.name} was ${yes ? "archived" : "restored"}.`, yes ? () => archiveItem(s, false) : null); } catch (e) { notify(e.message); }
+  };
+  const card = (s) => {
+    const error = el("p", { className: "error", role: "alert" }, s.problem && !s.drawing ? `The example couldn't be drawn. ${s.problem}` : "");
+    const draw = el("button", { type: "button", ariaLabel: `${s.example ? "Redraw" : "Draw"} the example of ${s.name}`, disabled: s.drawing, onclick: () => busy(draw, error, async () => { await api(`${route(s)}/example`, {}); await redraw(); notify("Drawing the example. It takes several minutes, and you can leave this page."); }) }, s.drawing ? "Drawing…" : s.example ? "Redraw example" : "Draw example");
+    return el("li", { className: "card style" }, pictureOf(s) ? el("img", { className: "sample", src: pictureOf(s), alt: `Scene drawn in the style ${s.name}` }) : el("div", { className: "sample empty" }, el("p", { className: "hint" }, s.drawing ? "Drawing the example. It takes several minutes." : "No example yet")),
+      el("div", { className: "body" }, el("div", {}, el("h2", {}, s.name), el("p", { className: "hint" }, s.visual), s.credit && el("p", { className: "hint" }, "Based on: ", /^https:\/\//.test(s.credit) ? el("a", { href: s.credit, target: "_blank", rel: "noreferrer" }, s.credit.replace(/^https:\/\//, "")) : s.credit)), error,
+        el("div", { className: "options" }, draw, el("button", { type: "button", ariaLabel: `Duplicate ${s.name}`, onclick: () => styleDialog({ ...s, id: null, name: `${s.name} copy`.slice(0, 60) }) }, "Duplicate"), el("button", { type: "button", className: "quiet", ariaLabel: `Edit ${s.name}`, onclick: () => styleDialog(s, () => archiveItem(s, true)) }, "Edit"))));
+  };
+  screen.replaceChildren(
+    el("div", { className: "row" }, el("div", {}, el("h1", {}, "Styles"), el("p", { className: "hint" }, "How the scenes are drawn. Choose one for a channel, or only for one video.")), el("button", { type: "button", className: "primary", onclick: () => styleDialog() }, "New style")),
+    active.length ? el("ul", { className: "gallery" }, active.map(card)) : el("div", { className: "card body" }, el("p", {}, "No styles yet. Create one from an idea, a text or a GitHub link.")),
+    ...(outside.length ? [el("details", {}, el("summary", {}, `Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((s) => el("li", {}, el("div", {}, s.name), el("button", { type: "button", ariaLabel: `Restore ${s.name}`, onclick: () => archiveItem(s, false) }, "Restore")))))] : []));
+  // An open form must not be redrawn under the person's hands.
+  if (options.styles.some((s) => s.drawing)) { const wait = () => repeatLater(5000, async () => { if (dialog.open) return wait(); const before = JSON.stringify(options.styles); try { await reload(); } catch { return wait(); } if (JSON.stringify(options.styles) !== before) stylesScreen(); else wait(); }); wait(); }
+}
+function styleDialog(s, archive) {
+  const known = s?.id, name = el("input", { type: "text", maxLength: 60, value: s?.name ?? "", placeholder: "90s anime" });
+  const visual = el("textarea", { rows: 3, maxLength: 600, value: s?.visual ?? "", placeholder: "soft pencil lines, watercolor backgrounds and warm light" });
+  const guide = el("textarea", { rows: 10, maxLength: 8000, value: s?.guide ?? "" });
+  const ownColors = el("input", { type: "checkbox", checked: Boolean(s?.colors.length), onchange: () => { palette.hidden = !ownColors.checked; } });
+  const inputs = (s?.colors.length ? s.colors : ["#FFC93C", "#5A46C8", "#FF6B57", "#16A394", "#1B1B3A"]).map((c, i) => el("input", { type: "color", value: c.toLowerCase(), ariaLabel: `Color ${i + 1}` }));
+  const palette = el("div", { className: "colors", hidden: !ownColors.checked }, inputs);
+  let credit = s?.credit ?? "";
+  openDialog(known ? `Edit ${s.name}` : s ? "Duplicate style" : "New style", [
+    !s && assistant("90s anime with soft colors", name, "", (x) => {
+      name.value = x.name; visual.value = x.visual; guide.value = x.guide; credit = x.credit;
+      ownColors.checked = x.colors.length > 0; palette.hidden = !x.colors.length; x.colors.forEach((c, i) => { inputs[i].value = c.toLowerCase(); });
+    }, { route: "suggest-style", caption: "Idea, text or link", help: "Write an idea, paste the text of a style you found, or paste a GitHub link to one. The AI adapts it.", max: 60000, body: {} }),
+    field("Name", name), field("Look", visual, "One or two sentences."), field("Drawing guide", guide, "Optional. Lines, light, characters and movement, one subject per paragraph."),
+    el("fieldset", {}, el("legend", {}, "Colors"), el("label", { className: "check" }, ownColors, "This style has its own colors"), palette),
+  ], async () => {
+    if (!name.value.trim()) refuse(name, "Fill in the name.");
+    if (!visual.value.trim()) refuse(visual, "Describe the look.");
+    await api(known ? `styles/${encodeURIComponent(s.id)}` : "styles", { name: name.value, visual: visual.value, guide: guide.value, colors: ownColors.checked ? inputs.map((c) => c.value.toUpperCase()) : [], credit });
+    return `${name.value.trim()} was ${known ? "updated" : "created"}.`;
+  }, known && archive, stylesScreen);
 }
 
 // ---------- Publishing accounts ----------
@@ -465,7 +538,7 @@ async function videoScreen(id) {
       el("section", { className: "card" }, el("h2", { className: "part" }, "Files to publish"), el("ul", { className: "channels" }, texts.map((t) => { const posts = v.posts.filter((x) => x.platform === t.d && x.language === t.i), byHand = !posts.some((x) => x.configured || x.state === "done"), name = `${id}-${t.d}-${t.i}`; return el("li", {}, el("div", {}, el("h3", {}, `${options.platforms[t.d].name}, ${languageName(t.i)}`), el("p", {}, t.title), byHand && t.notices.map((x) => el("p", { className: "hint" }, x)), posts.map(postView)), el("div", { className: "options" }, el("a", { className: "button", href: file("publish", t.d, t.i, "video.mp4"), download: `${name}.mp4` }, "Download video"), el("a", { className: "button", href: file("publish", t.d, t.i, "captions.srt"), download: `${name}.srt` }, "Download captions"), copy("Title", t.title), copy("Description text", t.description))); }))),
       el("section", { className: "card body" }, el("h2", {}, "Scores"), scoreView(), el("div", {}, el("label", { className: "label", htmlFor: "score" }, "Your score: ", value), score), field("Comment", comment, "Optional. The score helps the factory learn what works on this channel."), el("div", {}, button("Save score", () => api(`${route}/score`, { score: Number(score.value), comment: comment.value }), "Score saved."))));
   } else if (isWorking(v)) {
-    parts.push(el("section", { className: "card body" }, el("h2", {}, v.active ? `Working: ${STEPS[v.step].toLowerCase()}` : "In line"), el("p", {}, v.active ? "You can leave this page. The work continues while the factory is open in the terminal." : "Starts when the video ahead stops or finishes."), alive));
+    parts.push(el("section", { className: "card body" }, el("h2", {}, v.active ? `Working: ${STEPS[v.step].toLowerCase()}` : "In line"), el("p", {}, v.active ? "You can leave this page. The work continues while the factory is open in the terminal." : "Starts when the video ahead stops or finishes."), v.active && v.step === "scenes" && el("p", {}, "This is the longest step: the AI may take several minutes to draw each scene."), v.active && el("p", { className: "hint" }, `Started at ${new Date(v.steps.find((e) => e.step === v.step).changed).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`), alive));
   } else {
     const fail = v.steps.find((e) => e.step === v.step), noBudget = v.status === "error" && /in the limit/.test(fail.detail ?? "");
     const ceiling = el("input", { type: "number", min: 0, max: 1000, step: 1, value: Math.max(1, v.request.limit_usd) });
@@ -507,15 +580,15 @@ appearancePanel();
 
 // ---------- Navigation ----------
 async function open(moveFocus = true) {
-  const [which, id, extra] = (/^#(channels|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
+  const [which, id, extra] = (/^#(channels|styles|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
   document.querySelectorAll("nav a").forEach((a) => (a.hash === `#${menu}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  document.title = `${{ channels: "Channels", videos: "Videos", video: "Video", accounts: "Publishing", kit: "Launch kit", new: "New video" }[which]} · Video Factory`;
+  document.title = `${{ channels: "Channels", styles: "Styles", videos: "Videos", video: "Video", accounts: "Publishing", kit: "Launch kit", new: "New video" }[which]} · Video Factory`;
   if (dialog.open) dialog.close();
   notice.replaceChildren();
   try {
     await reload();
     if (v !== visit) return;
-    if (which === "video") await videoScreen(decodeURIComponent(id)); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else await { channels: channelsScreen, videos: videosScreen, new: newVideo }[which]();
+    if (which === "video") await videoScreen(decodeURIComponent(id)); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else await { channels: channelsScreen, styles: stylesScreen, videos: videosScreen, new: newVideo }[which]();
     if (!menu.startsWith("video")) api("videos").then(updateCount, () => {});
   }
   catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, "Try again"))); }

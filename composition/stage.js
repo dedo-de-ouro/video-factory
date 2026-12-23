@@ -2,6 +2,12 @@
 (() => {
   const D = window.DATA;
   window.__timelines = window.__timelines || {};
+  // In SVG, GSAP makes up for a change of transformOrigin by moving the shape. A bar that grows from zero would end up floating above its base.
+  const still = (v) => { if (v?.transformOrigin && v.smoothOrigin === undefined) v.smoothOrigin = false; };
+  for (const o of [gsap, gsap.core.Timeline.prototype]) for (const n of ["to", "from", "fromTo", "set"]) {
+    const original = o[n];
+    o[n] = function (...a) { still(a[1]); still(a[2]); return original.apply(this, a); };
+  }
   window.FactoryStage = (id) => ({
     scene(compose) {
       const c = D.scenes[id], root = document.getElementById(`stage-${id}`);

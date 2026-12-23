@@ -40,6 +40,7 @@ Factory.scene((tl, api) => {
 ## Image
 - Draw with inline SVG: solid shapes, 2 or 3 depth planes, contact shadow. A character has a head, torso, and jointed arms and legs, and blinks and reacts.
 - One main action at a time. Something new every 2 or 3 seconds, and nothing fully still: breathing, clouds, shimmer.
+- The background covers the whole frame at every moment. Anything that pans, zooms or drifts must extend at least 200 px beyond all four edges, and the root keeps a solid color of the scene behind it, never empty.
 - Text with a contrast of at least 4.5:1, at 44 px or larger.
 - In landscape, texts stay between 200 and 1720 px horizontally and between 110 and 970 px vertically.
 - In portrait, texts stay between 120 and 780 px horizontally and between 290 and 1010 px vertically. The caption sits from 1030 to 1250 px; below that, the platforms' buttons cover the image, so only continue the scenery.

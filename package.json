@@ -12,6 +12,7 @@
     "factory": "factory.ts"
   },
   "scripts": {
+    "setup": "node factory.ts setup",
     "start": "node factory.ts serve",
     "factory": "node factory.ts",
     "types": "tsc --noEmit",

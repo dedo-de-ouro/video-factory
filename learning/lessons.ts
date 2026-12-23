@@ -37,7 +37,7 @@ export async function learn(channel: string, provider = "claude-code") {
   const c = new Set(corrections.map((x) => `c${x.id}`)), v = new Set(vids.map((x) => x.id));
   const good = (Array.isArray(lessons) ? lessons : []).filter((l) => ["script", "scene", "translation"].includes(l?.skill) && typeof l.text === "string" && l.text.length > 5 && l.text.length <= 300 && Array.isArray(l.evidence) && checkEvidence(l.evidence, c, v));
   for (const l of good) run("INSERT INTO lessons (channel, skill, text, evidence, state, timestamp) VALUES (?,?,?,?,'proposed',?)", channel, l.skill, l.text.replace(/\s+/g, " ").trim(), JSON.stringify(l.evidence), now());
-  return { proposed: good.length, reason: good.length ? "See them with: factory lessons" : "No pattern has enough evidence." };
+  return { proposed: good.length, reason: good.length ? "See them with: node factory.ts lessons" : "No pattern has enough evidence." };
 }
 export function decideLesson(id: number, state: "approved" | "rejected" | "undone") {
   const l = one<Lesson>("SELECT * FROM lessons WHERE id=?", id);

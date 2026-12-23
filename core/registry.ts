@@ -4,7 +4,7 @@ import path from "node:path";
 import { platforms } from "../platforms/index.ts";
 import { stock, run, all, one } from "./database.ts";
 import { ROOT, languages, readJson } from "./config.ts";
-import { UsageError, type Channel, type ReadyChannel, type Group, type Gate } from "./types.ts";
+import { UsageError, type Channel, type ReadyChannel, type Group, type Gate, type Style } from "./types.ts";
 
 type Input = Record<string, unknown>;
 interface Row { id: string; data: string; archived: number; group_id: string }
@@ -16,25 +16,26 @@ function atomically<T>(fn: () => T): T {
   try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
 /** Copies the templates the first time. After that, whatever the person changes or archives doesn't come back by itself. */
-function prepare() {
-  const createdId = () => one<{ user_version: number }>("PRAGMA user_version")!.user_version < 1;
-  if (!createdId()) return;
+export function prepare() {
+  const version = () => one<{ user_version: number }>("PRAGMA user_version")!.user_version;
+  if (version() >= 2) return;
   atomically(() => {
-    if (!createdId()) return;
-    const folder = path.join(ROOT, "templates");
-    for (const a of fs.readdirSync(folder).filter((x) => x.endsWith(".json"))) insert(readJson<Input>(path.join(folder, a)));
-    stock().exec("PRAGMA user_version=1");
+    const before = version(), folder = path.join(ROOT, "templates"), files = (f: string) => fs.readdirSync(f).filter((x) => x.endsWith(".json"));
+    if (before < 1) for (const a of files(folder)) insert(readJson<Input>(path.join(folder, a)));
+    // Styles came later: whoever already had channels gets only these.
+    if (before < 2) for (const a of files(path.join(folder, "styles"))) run("INSERT OR IGNORE INTO styles (id, data) VALUES (?,?)", a.slice(0, -5), JSON.stringify({ colors: [], credit: "", ...readJson<Input>(path.join(folder, "styles", a)) }));
+    stock().exec("PRAGMA user_version=2");
   });
 }
 
-function freeId(table: "groups" | "channels", name: string) {
-  const base = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || (table === "groups" ? "group" : "channel");
+export function freeId(table: "groups" | "channels" | "styles", name: string) {
+  const base = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || table.slice(0, -1);
   let id = base;
   for (let i = 2; one(`SELECT 1 FROM ${table} WHERE id=?`, id); i++) id = `${base}-${i}`;
   return id;
 }
 /** Reads the accepted fields and joins all errors in one message. */
-function reader(e: Input, allowed: string[]) {
+export function reader(e: Input, allowed: string[]) {
   const errors = Object.keys(e).filter((k) => !allowed.includes(k)).map((k) => `Unknown field: ${k}.`);
   return {
     errors,
@@ -44,6 +45,12 @@ function reader(e: Input, allowed: string[]) {
       if (required && !v.trim()) errors.push(`Fill in ${name}.`);
       return v.replace(/\s+/g, " ").trim();
     },
+    /** Like text, but keeps the paragraphs. */
+    long(k: string, name: string, max: number) {
+      const v = e[k] ?? "";
+      if (typeof v !== "string" || v.length > max) { errors.push(`${name} can have up to ${max} characters.`); return ""; }
+      return v.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    },
     list(k: string, name: string, max: number, isValid: (x: string) => boolean, minimum = 0) {
       const v = e[k] ?? [];
       if (!Array.isArray(v) || v.length > max || v.length < minimum || v.some((x) => typeof x !== "string" || !isValid(x))) { errors.push(minimum && Array.isArray(v) && !v.length ? `Choose at least one item in ${name}.` : `${name} contains something that isn't accepted.`); return []; }
@@ -52,6 +59,7 @@ function reader(e: Input, allowed: string[]) {
     end() { if (errors.length) throw new UsageError(errors.join("\n")); },
   };
 }
+export const styleOf = (id: string) => { const s = one<Row>("SELECT * FROM styles WHERE id=?", id); return s ? { ...(JSON.parse(s.data) as Style), id, archived: Boolean(s.archived) } : null; };
 const rule = (x: string) => x.length <= 300;
 export function getGroup(e: Input): Omit<Group, "id" | "archived"> {
   const l = reader(e, ["name", "tone", "visual", "colors", "rules", "alwaysApprove"]);
@@ -59,8 +67,9 @@ export function getGroup(e: Input): Omit<Group, "id" | "archived"> {
   l.end(); return g;
 }
 export function readChannelData(e: Input): Omit<Channel, "id" | "archived" | "group"> {
-  const l = reader(e, ["name", "languages", "platforms", "tone", "visual", "rules"]);
-  const c = { name: l.text("name", "the channel name", 60, true), languages: l.list("languages", "Languages", 20, (x) => Object.hasOwn(languages(), x), 1), platforms: l.list("platforms", "Platforms", 20, (x) => Object.hasOwn(platforms, x), 1), tone: l.text("tone", "the tone", 300), visual: l.text("visual", "the visual style", 600), rules: l.list("rules", "Rules", 20, rule) };
+  const l = reader(e, ["name", "languages", "platforms", "tone", "visual", "rules", "style", "character"]);
+  const c = { name: l.text("name", "the channel name", 60, true), languages: l.list("languages", "Languages", 20, (x) => Object.hasOwn(languages(), x), 1), platforms: l.list("platforms", "Platforms", 20, (x) => Object.hasOwn(platforms, x), 1), tone: l.text("tone", "the tone", 300), visual: l.text("visual", "the visual style", 600), rules: l.list("rules", "Rules", 20, rule), style: l.text("style", "the style", 60), character: l.long("character", "The character", 1000) };
+  if (c.style && !styleOf(c.style)) l.errors.push(`Style "${c.style}" doesn't exist.`);
   l.end(); return c;
 }
 export function assertUniqueName(table: "groups" | "channels", name: string, id = "") {
@@ -68,7 +77,7 @@ export function assertUniqueName(table: "groups" | "channels", name: string, id 
   if (same) throw new UsageError(`There is already ${table === "groups" ? "a group" : "a channel"} called "${name}". Check the archived ones too.`);
 }
 const groupExists = (id: string) => { const g = one<Row>("SELECT * FROM groups WHERE id=?", id); if (!g) throw new UsageError(`Group "${id}" doesn't exist.`); return g; };
-const channelExists = (id: string) => { const c = one<Row>("SELECT * FROM channels WHERE id=?", id); if (!c) throw new UsageError(`Channel "${id}" doesn't exist. See yours with: factory channels`); return c; };
+const channelExists = (id: string) => { const c = one<Row>("SELECT * FROM channels WHERE id=?", id); if (!c) throw new UsageError(`Channel "${id}" doesn't exist. See yours with: node factory.ts channels`); return c; };
 
 function insertChannel(group: string, e: Input) {
   const c = readChannelData(e); assertUniqueName("channels", c.name);
@@ -114,10 +123,11 @@ export function listGroups(): (Group & { channels: Channel[] })[] {
   const channels = sorted(all<Row>("SELECT * FROM channels").map((c) => ({ ...(JSON.parse(c.data) as Channel), id: c.id, group: c.group_id, archived: Boolean(c.archived) })));
   return sorted(all<Row>("SELECT * FROM groups").map((g) => ({ ...(JSON.parse(g.data) as Group), id: g.id, archived: Boolean(g.archived), channels: channels.filter((c) => c.group === g.id) })));
 }
-export function getChannel(id: string, allowArchived = false): ReadyChannel {
+/** With a style, the look comes from it. Without one, from what the channel or the group says. */
+export function getChannel(id: string, allowArchived = false, style?: string): ReadyChannel {
   prepare();
   const c = channelExists(id), g = groupExists(c.group_id);
   if (!allowArchived && (c.archived || g.archived)) throw new UsageError(`The channel "${id}" is archived. Restore it to create videos.`);
-  const channel = JSON.parse(c.data) as Channel, group = JSON.parse(g.data) as Group;
-  return { name: channel.name, group: group.name, tone: channel.tone || group.tone, visual: channel.visual || group.visual, colors: group.colors, rules: [...group.rules, ...channel.rules], alwaysApprove: group.alwaysApprove, fallback: { languages: channel.languages, platforms: channel.platforms } };
+  const channel = JSON.parse(c.data) as Channel, group = JSON.parse(g.data) as Group, s = styleOf(style ?? channel.style ?? "");
+  return { name: channel.name, group: group.name, tone: channel.tone || group.tone, style: s?.id ?? "", visual: s?.visual ?? (channel.visual || group.visual), guide: s?.guide ?? "", character: channel.character ?? "", colors: s?.colors.length ? s.colors : group.colors, rules: [...group.rules, ...channel.rules], alwaysApprove: group.alwaysApprove, fallback: { languages: channel.languages, platforms: channel.platforms } };
 }

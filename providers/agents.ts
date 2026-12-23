@@ -22,9 +22,19 @@ async function inEmptyFolder<T>(images: string[], fn: (folder: string, names: st
   } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 }
 
+/** Installed isn't enough: without an account, the first step would fail. Null also when the program doesn't say. */
+export async function signInProblem(name: string): Promise<string | null> {
+  const key = name === "claude-code" ? "ANTHROPIC_API_KEY" : name === "codex" ? "OPENAI_API_KEY" : null, program = key && findProgram(name === "codex" ? "codex" : "claude");
+  if (!key || !program || process.env[key]) return null;
+  try {
+    const r = await execute(program, name === "codex" ? ["login", "status"] : ["auth", "status"], { env: environment(), timeoutMs: 20_000, allowError: true });
+    return /"loggedIn":\s*false|not logged in/i.test(r.output + r.error) ? "It is installed, but not signed in to your account." : null;
+  } catch { return null; }
+}
+
 export const claudeCode: Text = {
   isPaid: () => Boolean(process.env.ANTHROPIC_API_KEY),
-  ready: () => (findProgram("claude") ? null : "Install Claude Code and sign in to your account."),
+  ready: () => (findProgram("claude") ? null : "Not found. It writes the videos with your Claude plan."),
   async generate({ system, message, model, search, images = [] }: TextRequest) {
     const program = findProgram("claude");
     if (!program) throw new UsageError("Claude Code not found. Install it or change the provider in the request.");
@@ -47,7 +57,7 @@ export const claudeCode: Text = {
 
 export const codex: Text = {
   isPaid: () => Boolean(process.env.OPENAI_API_KEY),
-  ready: () => (findProgram("codex") ? null : "Install Codex and sign in to your account."),
+  ready: () => (findProgram("codex") ? null : "Not found. Install it and sign in to your account."),
   async generate({ system, message, model, search, images = [] }: TextRequest) {
     const program = findProgram("codex");
     if (!program) throw new UsageError("Codex not found. Install it or change the provider in the request.");

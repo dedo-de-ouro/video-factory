@@ -8,20 +8,45 @@ You send a request with a channel, a topic, languages and platforms. The factory
 
 **What it doesn't do yet:** publish on TikTok and Instagram, or fetch results from any platform. For those two you get files ready to upload.
 
-**What has been tested for real:** script, scene and preview with Claude Code and the Edge voice, on Windows. OpenRouter and publishing on YouTube have only been tested against simulated servers. Codex and Pexels haven't been tested yet.
+**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. OpenRouter and publishing on YouTube have only been tested against simulated servers. Codex and Pexels haven't been tested yet.
 
 ## Install
 
-You need Node 22.19 or newer, FFmpeg, Google Chrome and Python 3.
+You don't need any key or social media account to make your first video. You need the programs below and one AI account: Claude Code, with a paid Claude plan, is the default.
+
+**1. Install the programs.** On Windows, open PowerShell and run one line at a time. Skip what you already have:
 
 ```
+winget install Git.Git
+winget install OpenJS.NodeJS.LTS
+winget install Python.Python.3.13
+winget install Gyan.FFmpeg
+winget install Google.Chrome
+winget install Anthropic.ClaudeCode
+```
+
+On Mac, use `brew install git node python ffmpeg` and `brew install --cask google-chrome claude-code`. Node must be 22.19 or newer, and Python 3.9 or newer.
+
+**2. Open a new terminal and sign in to Claude.** The new terminal is what makes the programs show up:
+
+```
+claude auth login
+```
+
+**3. Download the factory and prepare it:**
+
+```
+git clone https://github.com/dedo-de-ouro/video-factory
+cd video-factory
 npm ci --ignore-scripts
-python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements.txt
-node factory.ts options
+npm run setup
 ```
 
-On Mac and Linux, Python is at `.venv/bin/python`. The last command shows what is ready and what is missing. To use OpenRouter or Pexels, copy `.env.example` to `.env` and fill in the key.
+The last command prepares the free voice and lists what is missing, with the command that installs it. Run it again until it says **All set**.
+
+If PowerShell says that running scripts is disabled, type `npm.cmd` instead of `npm`.
+
+**Other AIs, optional:** Codex can take the place of Claude Code, though it hasn't been tested yet. For OpenRouter or Pexels, copy `.env.example` to `.env` and fill in the key. Choose who does each part in **New video**, under **AIs, approvals and spending**.
 
 ## Open the app
 
@@ -31,13 +56,16 @@ npm start
 
 Open `http://127.0.0.1:4600`.
 
+**Your first video:** in **New video**, write the topic, keep one language and shorten the length, then choose **Create video**. The factory stops for you to read the script and again for you to watch the preview. The finished files are on the video's page. Expect to wait: in our test, a 15-second video took about 15 minutes, most of it drawing the scenes.
+
 - **Channels**: add groups and the channels inside them.
+- **Styles**: choose how the scenes are drawn, or add your own style.
 - **New video**: make a request.
 - **Videos**: follow progress, approve, ask for changes and download the files.
 
 **Theme**, at the top, changes the colors and switches between light and dark.
 
-Keep the terminal open while videos are being made.
+Keep the terminal open while videos are being made. To close the factory, press Ctrl+C in it.
 
 ## Groups and channels
 
@@ -48,6 +76,18 @@ The six groups included are examples from `templates/`, copied only on first use
 Not sure where to start? In **New group** or **Add channel**, write your idea and choose **Fill in with AI**. It suggests the name, tone, visual style, colors and rules with Claude Code or Codex. Nothing is saved until you review it.
 
 This registers the channel in the factory. To open it on YouTube, TikTok and Instagram, choose **Launch kit** on the channel. You get names, handles, profile texts within each platform's limit, a picture, a cover, a checklist and ideas for the first videos. You open the accounts yourself, because no platform lets a program do it.
+
+## Styles
+
+A **style** says how the scenes look and move. Four are included: Flat shapes, Paper cutout, Bold ink and Infographic. Choose a channel's usual style in **Channels**, and a different one for a single video in **New video**.
+
+To add one, open **Styles**, choose **New style** and start from an idea, from the text of a style you found, or from a GitHub link to one: a `.md` or `.txt` file, or a folder with a `STYLE.md`. The AI adapts it to what the scenes can do, and you review it before saving. You can also duplicate a style and change the copy. **Draw example** makes one real scene, so you see the result before using it in a video. It uses your Claude Code or Codex plan and takes several minutes.
+
+An imported style is adapted, not reproduced: detailed drawings, such as anime, come out simpler than in the original. Styles you add stay in `data/`. Check the license of a text before you import it or share the result.
+
+If the channel has a recurring **character**, describe it in **Edit**, under **Own style**: name, age, face, hair, clothes and colors. It is drawn once, and every animated scene starts from that drawing. AI images and videos only receive the description, so there it may vary more.
+
+## Add a group from the terminal
 
 To add a group from the terminal, copy a file from `templates/`, change the names and run:
 
@@ -99,6 +139,7 @@ If something fails, `node factory.ts resume <id>` resumes from the step that sto
 
 | Command | What it does |
 |---|---|
+| `setup` | Prepare the voice and show what is missing |
 | `create` | Create a video |
 | `approve` | Approve the current step |
 | `redo` | Redo a step, with an optional correction |
@@ -113,6 +154,7 @@ If something fails, `node factory.ts resume <id>` resumes from the step that sto
 | `duration` | Length in seconds | 90 |
 | `languages` | `pt-BR`, `en-US`, `es-MX`. The first is the original | the channel's |
 | `platforms` | `youtube` (landscape), `tiktok` and `instagram` (portrait) | the channel's |
+| `style` | Code of a style, such as `paper-cutout` | the channel's |
 | `scenes` | `code` (animation), `image` (AI), `video` (AI), `stock` (Pexels footage) or `auto` | `code` |
 | `providers` | Who does each part: `claude-code`, `codex`, `openrouter/<model>`, `edge` | see the example |
 | `approve` | Where to wait for you: `script`, `preview`, `publishing`. An empty list makes it automatic | all three |
@@ -130,10 +172,13 @@ A group can always require your approval. In the examples, Kids and Religion req
 
 | Endpoint | Action |
 |---|---|
-| `GET /api/options` | Groups with channels, languages, platforms and providers |
+| `GET /api/setup` | What is ready and what is missing on this computer |
+| `GET /api/options` | Styles, groups with channels, languages, platforms and providers |
 | `GET /api/kits/:channel?language=` | Launch kit. `POST` creates it, and `/step` marks a step |
 | `POST /api/suggest` | Suggest a group from an `idea`, or a channel when you also send `group`. Saves nothing |
 | `POST /api/groups`, `POST /api/channels` | Add a group or channel. With `/:id`, change it; with `/:id/archive`, archive or restore it |
+| `POST /api/suggest-style` | Suggest a style from an `idea`: a sentence, a text or a GitHub link. Saves nothing |
+| `POST /api/styles` | Add a style. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/example`, draw its example. `GET` on the same address returns the picture |
 | `POST /api/videos` | Create and start. The body is the request |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
 | `POST /api/videos/:id/approve`, `resume`, `redo`, `limit`, `score`, `result` | Approve, resume, redo, set the limit, score, save results. In `approve`, send the `step` the person saw |
@@ -160,8 +205,8 @@ providers/    one file per AI service
 composition/  builds and renders the video with HyperFrames
 platforms/    rules for each platform
 learning/     scores and lessons
-skills/       AI instructions for script, scene, translation, review, channel and launch
-templates/    example groups
+skills/       AI instructions for script, scene, translation, review, channel, launch, style and character
+templates/    example groups and styles
 web/          the app screens
 api/          local API
 ```

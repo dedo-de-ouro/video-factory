@@ -10,6 +10,9 @@ import { ROOT, languages, videoFolder } from "../core/config.ts";
 import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo, publish } from "../core/factory.ts";
 import { accountSettings, disconnect, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
+import { prepareRequest } from "../core/request.ts";
+import { assertReady, checkSetup } from "../core/setup.ts";
+import { archiveStyle, createStyle, exampleFile, listStyles, makeExample, suggestStyle, updateStyle } from "../core/styles.ts";
 import { suggest } from "../core/suggest.ts";
 import { UsageError } from "../core/types.ts";
 import { platforms } from "../platforms/index.ts";
@@ -18,7 +21,7 @@ import { providers } from "../providers/index.ts";
 const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "theme.js": ["theme.js", "text/javascript"], "style.css": ["style.css", "text/css"], "themes.css": ["themes.css", "text/css"] };
 type Body = Record<string, unknown>;
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8" };
-export const options = () => ({ groups: listGroups(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
+export const options = () => ({ groups: listGroups(), styles: listStyles(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
 
 export function createApi() {
   // One video at a time: each one already uses several processor cores.
@@ -57,6 +60,7 @@ export function createApi() {
       const text = (k: string) => (body[k] === undefined || body[k] === null ? "" : String(body[k]));
       switch (route) {
         case "GET /api/options": return respond(200, options());
+        case "GET /api/setup": return respond(200, await checkSetup());
         case "POST /api/suggest": return respond(200, await suggest(text("idea"), text("group")));
         case "POST /api/groups": return respond(201, { id: createGroup(body) });
         case "POST /api/groups/:id": updateGroup(id, body); return respond(200, { id });
@@ -65,6 +69,15 @@ export function createApi() {
         case "POST /api/groups/:id/archive": case "POST /api/channels/:id/archive":
           if (typeof body.archived !== "boolean") throw new UsageError("Set archived to true or false.");
           archive(parts[1] as "groups" | "channels", id, body.archived); return respond(200, { id });
+        case "POST /api/styles": return respond(201, { id: createStyle(body) });
+        case "POST /api/suggest-style": return respond(200, await suggestStyle(text("idea")));
+        case "POST /api/styles/:id": updateStyle(id, body); return respond(200, { id });
+        case "POST /api/styles/:id/archive": if (typeof body.archived !== "boolean") throw new UsageError("Set archived to true or false."); archiveStyle(id, body.archived); return respond(200, { id });
+        case "POST /api/styles/:id/example": if (!listStyles().some((s) => s.id === id)) throw new UsageError(`Style "${id}" doesn't exist.`); makeExample(id).catch((e) => console.error(`Example of ${id}: ${(e as Error).message}`)); return respond(202, { id });
+        case "GET /api/styles/:id/example": {
+          const file = exampleFile(id); if (!file) return respond(404, { error: "This style has no example yet" });
+          res.writeHead(200, { "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" }); return void res.end(fs.readFileSync(file));
+        }
         case "GET /api/kits/:id": return respond(200, getKit(id, query.get("language") ?? ""));
         case "POST /api/kits/:id": await makeKit(id, text("language")); return respond(200, getKit(id, text("language")));
         case "POST /api/kits/:id/step": markStep(id, text("language"), text("platform"), text("step"), body.done === true); return respond(200, { id });
@@ -74,7 +87,7 @@ export function createApi() {
         case "POST /api/accounts/:id": accountSettings(id, text("platform"), text("language"), body.kids, body.auto ?? null); return respond(200, { id });
         case "POST /api/forecast": return respond(200, { usd: await estimateVideo(text("video"), Number(body.duration), Number(body.formats)) });
         case "GET /api/videos": return respond(200, listVideos().map((v) => ({ ...v, queued: waitingOnes.has(v.id) })));
-        case "POST /api/videos": { const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
+        case "POST /api/videos": { await assertReady(prepareRequest(body)); const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
         case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), queued: waitingOnes.has(id), progress: progress.get(id) ?? null });
         case "POST /api/videos/:id/resume": readRequest(id); enqueue(id); return respond(202, { id });
         case "POST /api/videos/:id/approve": { const step = approve(id, text("step")); enqueue(id); return respond(202, { id, step }); }

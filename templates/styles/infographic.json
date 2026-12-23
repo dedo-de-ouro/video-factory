@@ -1,0 +1,5 @@
+{
+  "name": "Infographic",
+  "visual": "clear animated infographic with large numbers, charts, maps, icons and connecting lines on a calm background with a precise grid",
+  "guide": "Priority: one number, comparison or relation at a time. The eye must know where to look before the narrator says it.\nLayout: a grid with generous margins. Align to it. Group what belongs together and leave space between groups.\nCharts: bars start at zero and grow from their base; scales are honest; the same unit keeps the same size. Put the label next to the value, not in a legend.\nColor: neutral colors for context and one strong color for the answer. Never use color alone to tell things apart.\nIcons: simple and from one family. Use everyday objects to give a sense of scale.\nMotion: build in the order of the reasoning: axis, data, highlight, conclusion. Lines draw themselves to link cause and effect. What was already explained steps back instead of disappearing.\nText: numbers in heavy type, much larger than their labels, and never on top of bars or lines."
+}

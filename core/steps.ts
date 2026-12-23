@@ -7,8 +7,10 @@ import { parseScene } from "../composition/scene.ts";
 import { mediaFile, compose, projectFolder } from "../composition/compose.ts";
 import { providers, separate } from "../providers/index.ts";
 import { getChannel } from "./registry.ts";
-import { save, languages, readJson, videoFolder } from "./config.ts";
+import { dataFolder, save, languages, readJson, videoFolder } from "./config.ts";
 import { authorize, extractJson, askChecked, recordCost } from "./ai.ts";
+import { readCharacter } from "./kit.ts";
+import { describeStyle } from "./styles.ts";
 import { all } from "./database.ts";
 import { formatsOf } from "./request.ts";
 import { SCRIPT_FORMAT, checkScript } from "./script.ts";
@@ -25,11 +27,11 @@ const originsOf = (p: VideoRequest): Origin[] => (p.scenes === "auto" ? (["code"
 const script: Step = {
   name: "script", does: "Researches and writes the script", gate: "script",
   async advance(id, p) {
-    const channel = getChannel(p.channel, true), language = p.languages[0], file = fileOf(id, `script.${language}.json`), corrections = correctionsFor(id, "script"), origins = originsOf(p);
+    const channel = getChannel(p.channel, true, p.style), language = p.languages[0], file = fileOf(id, `script.${language}.json`), corrections = correctionsFor(id, "script"), origins = originsOf(p);
     const current = corrections.length && fs.existsSync(file) ? `\n\nCurrent script, to be corrected:\n${fs.readFileSync(file, "utf8")}` : "";
     const r = await askChecked({
       video: id, request: p, step: "script", role: "script", skill: "script", search: true,
-      message: `Channel: ${channel.name}, from the group ${channel.group}. Tone: ${channel.tone}. Visual style: ${channel.visual}.\nChannel rules:\n${channel.rules.map((x) => `- ${x}`).join("\n")}\n\nTopic: ${p.topic}\nDuration: ${p.duration} seconds, about ${Math.round(p.duration * 2.4)} spoken words in total.\nWrite the script in this language: ${languages()[language].name}.\nAllowed scene origins: ${origins.join(", ")}.${current}${asRequests(corrections)}\n\nReply only with a JSON object in this format:\n${SCRIPT_FORMAT}`,
+      message: `Channel: ${channel.name}, from the group ${channel.group}. Tone: ${channel.tone}. Visual style: ${channel.visual}.${channel.character ? `\nRecurring character, to be used whenever a person is needed: ${channel.character}` : ""}\nChannel rules:\n${channel.rules.map((x) => `- ${x}`).join("\n")}\n\nTopic: ${p.topic}\nDuration: ${p.duration} seconds, about ${Math.round(p.duration * 2.4)} spoken words in total.\nWrite the script in this language: ${languages()[language].name}.\nAllowed scene origins: ${origins.join(", ")}.${current}${asRequests(corrections)}\n\nReply only with a JSON object in this format:\n${SCRIPT_FORMAT}`,
     }, (t) => checkScript(extractJson(t), origins));
     save(file, r);
     return `${r.scenes.length} scenes, ${r.sources.length} sources`;
@@ -78,20 +80,30 @@ export async function estimateMedia(id: string, p: VideoRequest) {
 const scenes: Step = {
   name: "scenes", does: "Creates the scenes and checks the composition",
   async advance(id, p, notify) {
-    const channel = getChannel(p.channel, true), language = p.languages[0], r = readScript(id, language), t = readJson<Timings>(fileOf(id, "voice", language, "timings.json"));
+    const channel = getChannel(p.channel, true, p.style), language = p.languages[0], r = readScript(id, language), t = readJson<Timings>(fileOf(id, "voice", language, "timings.json"));
     fs.mkdirSync(fileOf(id, "scenes"), { recursive: true });
+    // Scenes are drawn apart. Without one drawing for all of them, the character would change from scene to scene.
+    let cast = "";
+    if (channel.character && r.scenes.some((c) => c.origin === "code")) {
+      const file = path.join(dataFolder(), "characters", `${keyOf(channel.character, channel.visual, channel.guide, channel.colors)}.svg`);
+      if (!fs.existsSync(file)) {
+        notify("drawing the character");
+        save(file, await askChecked({ video: id, request: p, step: "scenes", role: "scenes", skill: "character", message: `Character sheet: ${channel.character}\n${describeStyle(channel)}\n\nReply with a single <svg viewBox="0 0 400 800">, with up to 12,000 characters and nothing else. Use only g, path, circle, ellipse, rect, line, polyline and polygon, with colors in attributes. No ids, gradients, comments or text.` }, readCharacter));
+      }
+      cast = `\nRecurring character. When a person appears in this scene, copy this drawing and pose or animate its groups. Keep the same face, hair, clothes, proportions and colors:\n${fs.readFileSync(file, "utf8")}`;
+    }
     const buildScene = async (i: number, extra = "") => {
       const c = r.scenes[i], { start, end } = t.scenes[i], file = fileOf(id, "scenes", `${c.id}.html`);
       const f = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => `${(l.start - start).toFixed(2)}s "${l.text}"`).join("\n");
       const current = fs.existsSync(file) && (extra || correctionsFor(id, "scenes", c.id).length) ? `\n\nCurrent scene, to be corrected:\n${fs.readFileSync(file, "utf8")}` : "";
       save(file, await askChecked({
         video: id, request: p, step: "scenes", role: "scenes", skill: "scene",
-        message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. Visual style: ${channel.visual}.\nColors: ${channel.colors.join(", ")}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s\nLines:\n${f}\nOn-screen texts: ${JSON.stringify(c.screen)}${current}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
+        message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle(channel)}${cast}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s\nLines:\n${f}\nOn-screen texts: ${JSON.stringify(c.screen)}${current}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
       }, (txt) => { const html = (txt.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? txt).trim(); parseScene(html, c.id); return html; }));
     };
     await inBatches(r.scenes, 3, async (c, i) => {
       const [ini, end] = [t.scenes[i].start, t.scenes[i].end], stamp = fileOf(id, "scenes", `${c.id}.key.json`);
-      const key = keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - ini, p.providers.scenes] : c.origin === "stock" ? "" : p.providers[c.origin], correctionsFor(id, "scenes", c.id));
+      const key = keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - ini, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character] : c.origin === "stock" ? "" : p.providers[c.origin], correctionsFor(id, "scenes", c.id));
       const same = fs.existsSync(stamp) && readJson<{ key: string }>(stamp).key === key;
       if (c.origin === "code") {
         if (same && fs.existsSync(fileOf(id, "scenes", `${c.id}.html`))) return;
@@ -104,7 +116,7 @@ const scenes: Step = {
         if (!same && f === formatsOf(p)[0]) for (const g of formatsOf(p)) fs.rmSync(mediaFile(id, c.id, g, c.origin), { force: true });
         if (c.origin !== "stock") { authorize(id, p, await target.estimate({ model, format: f, seconds }), `Scene ${c.id} by ${name}`); }
         notify(`generating ${c.id} in ${f} by ${name}`);
-        const cost = await target.generate({ description: c.origin === "stock" ? c.visual : `${c.visual}\nStyle: ${channel.visual}. No text or logos.${asRequests(correctionsFor(id, "scenes", c.id))}`, format: f, model, seconds, output });
+        const cost = await target.generate({ description: c.origin === "stock" ? c.visual : `${c.visual}\nStyle: ${channel.visual}.${channel.character ? ` Recurring character, when a person appears: ${channel.character}.` : ""} No text or logos.${asRequests(correctionsFor(id, "scenes", c.id))}`, format: f, model, seconds, output });
         recordCost(id, "scenes", name, cost.usd);
         save(stamp, { key });
       }
