@@ -13,6 +13,6 @@ test("themes: every text can be read, in light and dark", () => {
     const c = values(base + (blocks.find((b) => b.name === name && b.name !== "classic")?.body ?? ""), side);
     for (const [front, back, min] of [["text", "bg", 4.5], ["text", "card", 4.5], ["muted", "bg", 4.5], ["muted", "card", 4.5], ["accent", "bg", 4.5], ["accent", "card", 4.5], ["accent-text", "accent-bg", 4.5], ["on-action", "action", 4.5], ["error", "bg", 4.5], ["error", "card", 4.5], ["good", "good-bg", 4.5], ["border", "card", 3], ["border", "bg", 3]] as const)
       assert.ok(contrast(c[front], c[back]) >= min, `${name} ${side === 2 ? "light" : "dark"}: ${front} on ${back} is ${contrast(c[front], c[back]).toFixed(2)}`);
-    assert.match(app, new RegExp(`\\b${name}: \\["`));
+    assert.match(app, new RegExp(`\\b${name}: \\[T\``));
   }
 });

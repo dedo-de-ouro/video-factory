@@ -65,6 +65,10 @@ Open `http://127.0.0.1:4600`.
 
 **Theme**, at the top, changes the colors and switches between light and dark.
 
+**Language of the screens:** next to **Theme**, choose English, German, Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese or Simplified Chinese. It is saved in the browser and doesn't change the language of your videos. Some rare technical errors, the terminal and this guide stay in English.
+
+To add a language, copy a file in `web/lang/`, name it with the language code, such as `nl.json`, and translate the text on the right of each line, keeping `{0}` and `{1}`. Change `name` too: that is what the menu shows. Reload the page and it is there. `npm test` tells you if a text is missing.
+
 Keep the terminal open while videos are being made. To close the factory, press Ctrl+C in it.
 
 ## Groups and channels
@@ -209,7 +213,7 @@ platforms/    rules for each platform
 learning/     scores and lessons
 skills/       AI instructions for script, scene, translation, review, channel, launch, style and character
 templates/    example groups and styles
-web/          the app screens
+web/          the app screens, with their translations in web/lang
 api/          local API
 ```
 

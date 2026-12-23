@@ -21,7 +21,10 @@ export function recordCost(id: string, step: string, provider: string, usd: numb
 /** Blocks paid use that doesn't fit the request's limit. An unknown cost only passes while there is budget left. */
 export function authorize(id: string, p: VideoRequest, expectedCost: number | null, label: string) {
   const used = spent(id), remaining = p.limit_usd - used;
-  if (remaining <= 0 || (expectedCost ?? 0) > remaining + 1e-9) throw new UsageError(`${label} costs ${expectedCost === null ? "an amount the provider doesn't say in advance" : `about US$ ${expectedCost.toFixed(2)}`}, and US$ ${Math.max(0, remaining).toFixed(2)} is left in the limit. Raise it with: node factory.ts limit ${id} <amount>`);
+  if (remaining <= 0 || (expectedCost ?? 0) > remaining + 1e-9) {
+    const left = Math.max(0, remaining).toFixed(2), price = expectedCost === null ? `${label} costs an amount the provider doesn't say in advance, and US$ ${left} is left in the limit.` : `${label} costs about US$ ${expectedCost.toFixed(2)}, and US$ ${left} is left in the limit.`;
+    throw new UsageError(`${price} Raise it with: node factory.ts limit ${id} <amount>`);
+  }
 }
 
 export interface AIRequest { video: string; request: VideoRequest; step: string; role: "script" | "scenes" | "translation" | "review"; skill: string; message: string; search?: boolean; images?: string[] }

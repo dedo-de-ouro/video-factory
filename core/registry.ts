@@ -74,7 +74,7 @@ export function readChannelData(e: Input): Omit<Channel, "id" | "archived" | "gr
 }
 export function assertUniqueName(table: "groups" | "channels", name: string, id = "") {
   const same = all<Row>(`SELECT id, data FROM ${table}`).find((x) => x.id !== id && (JSON.parse(x.data) as { name: string }).name.toLowerCase() === name.toLowerCase());
-  if (same) throw new UsageError(`There is already ${table === "groups" ? "a group" : "a channel"} called "${name}". Check the archived ones too.`);
+  if (same) throw new UsageError(table === "groups" ? `There is already a group called "${name}". Check the archived ones too.` : `There is already a channel called "${name}". Check the archived ones too.`);
 }
 const groupExists = (id: string) => { const g = one<Row>("SELECT * FROM groups WHERE id=?", id); if (!g) throw new UsageError(`Group "${id}" doesn't exist.`); return g; };
 const channelExists = (id: string) => { const c = one<Row>("SELECT * FROM channels WHERE id=?", id); if (!c) throw new UsageError(`Channel "${id}" doesn't exist. See yours with: node factory.ts channels`); return c; };

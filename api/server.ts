@@ -23,6 +23,9 @@ type Body = Record<string, unknown>;
 const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8" };
 export const options = () => ({ groups: listGroups(), styles: listStyles(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
 
+/** Languages of the screens: each file in web/lang is one, and shows up in the menu by itself. */
+export const interfaceLanguages = () => { const folder = path.join(ROOT, "web/lang"); return Object.fromEntries(fs.readdirSync(folder).filter((f) => /^[a-z]{2,3}(-[A-Za-z]{2,4})?\.json$/.test(f)).sort().map((f) => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(folder, f), "utf8"))])); };
+
 export function createApi() {
   // One video at a time: each one already uses several processor cores.
   let queue = Promise.resolve(); const waitingOnes = new Set<string>(), progress = new Map<string, string>();
@@ -60,6 +63,7 @@ export function createApi() {
       const text = (k: string) => (body[k] === undefined || body[k] === null ? "" : String(body[k]));
       switch (route) {
         case "GET /api/options": return respond(200, options());
+        case "GET /api/interface": return respond(200, interfaceLanguages());
         case "GET /api/setup": return respond(200, await checkSetup());
         case "POST /api/suggest": return respond(200, await suggest(text("idea"), text("group")));
         case "POST /api/groups": return respond(201, { id: createGroup(body) });

@@ -10,6 +10,7 @@
 - The terminal, the API and the app call the same functions in `core/factory.ts`.
 - Every paid call goes through `authorize`, which enforces the request's spending limit.
 - Code names, messages and comments are in plain English.
+- Text on the screens goes in T`...` in `web/app.js`. Add its translation to every file in `web/lang/`; `npm test` lists what is missing.
 - Avoid new dependencies. Node, FFmpeg and HyperFrames already do almost everything.
 - Don't submit keys, videos, voices, music or images that belong to others.
 - When you change a skill, say in the pull request which real problem it fixes.

@@ -135,6 +135,8 @@ p.post { display: block; }
 #appearance { position: fixed; inset: 4rem 1rem auto auto; width: min(360px, calc(100vw - 2rem)); max-height: calc(100dvh - 5rem); overflow: auto; margin: 0; padding: 1.25rem; background: var(--card); color: inherit; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 40px #0004; }
 #appearance:popover-open { display: grid; gap: 1.25rem; }
 .header nav { margin-left: auto; }
+.tools { display: flex; gap: .5rem; }
+.tools select { width: auto; max-width: 11rem; }
 @media (max-width: 560px) { .header nav { order: 1; width: 100%; margin: 0; } }
 .setup { margin-bottom: 1.25rem; border-color: var(--accent); }
 .setup ul { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; } .setup li p { margin: 0 0 .375rem; }
