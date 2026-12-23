@@ -63,6 +63,8 @@ Open `http://127.0.0.1:4600`.
 - **New video**: make a request.
 - **Videos**: follow progress, approve, ask for changes and download the files.
 
+![New video, with the topic, channel, languages, platforms and style](docs/new-video.jpg)
+
 **Theme**, in the menu, changes the colors and switches between light and dark.
 
 **Language of the screens:** next to **Theme**, choose English, German, Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese or Simplified Chinese. It is saved in the browser and doesn't change the language of your videos. Some rare technical errors, the terminal and this guide stay in English.
@@ -102,6 +104,8 @@ This registers the channel in the factory. To open it on YouTube, TikTok and Ins
 ## Styles
 
 A **style** says how the scenes look and move. Twenty are included as examples to use, change or duplicate:
+
+![The Styles screen, with an example picture of each style](docs/styles.jpg)
 
 | Style | Good for |
 |---|---|
