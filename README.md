@@ -85,11 +85,13 @@ Everything comes ready, so you can skip this.
 
 **1. Add your AIs.** In **AIs**, choose **Register AI**, then Claude, Codex or an OpenRouter model, free or paid. The factory asks it for one word before saving, so only an AI that works gets in. A paid one has the most it may spend per video. **Best free of the day** picks the best free model each time it is used.
 
-**2. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI, write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
+**2. Compare them, if you want.** In **AIs**, open **Test**, choose drawing, script, translation or review, and mark the AIs. They all get the same ready example, about why ice floats. You see what each one made side by side, with an automatic check, the time and the cost. One tap puts the one you liked in that step. No video is created. The test counts toward your plan's limit, and paid models are charged.
+
+**3. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI, write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
 
 ![Who does what, with the AI that writes the script and what is asked of it](docs/who-does-what.jpg)
 
-**3. Change a single video.** On its page, **Who does what** has the same choices, only for that video and for the steps still ahead.
+**4. Change a single video.** On its page, **Who does what** has the same choices, only for that video and for the steps still ahead.
 
 **Edit the script by hand:** in the **Script** tab, click any text to change it, and move, add or take out scenes. Only what changed is made again: the narration, and the drawings of those scenes.
 
@@ -265,6 +267,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `GET /api/setup` | What is ready and what is missing on this computer |
 | `GET /api/options` | Styles, groups with channels, languages, platforms and providers |
 | `GET /api/ais`, `POST /api/ais` | The registered AIs, and add one after testing it. With `/:id`, change it; with `/:id/test`, test it; with `/:id/remove`, take it off the list or put it back |
+| `GET /api/tests`, `POST /api/tests` | The last result of each AI in the ready example, and run it again with `job` and `ais` |
 | `POST /api/flow` | Change who does what in the next videos |
 | `GET /api/kits/:channel?language=` | Launch kit. `POST` creates it, and `/step` marks a step |
 | `POST /api/suggest` | Suggest a group from an `idea`, or a channel when you also send `group`. Saves nothing |

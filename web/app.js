@@ -301,7 +301,81 @@ const aiCards = (title, id, changed, { role, hint = aiHint, here }) => cards(tit
 /** Where to return after registering an AI from another screen. */
 let comeBack = null;
 
-function aisScreen() {
+/** The two parts of the AIs screen. */
+const aiParts = (now) => el("div", { className: "seg", role: "navigation", ariaLabel: T`Parts of the AIs screen` }, [["ais", T`Registered`], ["ais/test", T`Test`]].map(([hash, name]) => el("a", { href: `#${hash}`, "aria-current": hash === now ? "page" : null }, name)));
+
+/** What each test asks, the same for every AI. The languages are the ones the factory narrates. */
+const TEST_LANGUAGE = locale.startsWith("pt") ? "pt-BR" : locale.startsWith("es") ? "es-MX" : "en-US";
+const TESTS = {
+  scenes: { name: T`Drawing`, hint: T`One animated scene`, use: T`Use for the drawings`, minutes: 10, about: T`Draw a block of ice floating on water, with “+9%” on the screen, in 5 seconds.` },
+  script: { name: T`Script`, hint: T`15 seconds`, use: T`Use for the scripts`, minutes: 2, about: T`Write a 15-second script: why does ice float? The facts go with the request, so no web search is needed.` },
+  translation: { name: T`Translation`, hint: TEST_LANGUAGE === "en-US" ? T`Into Spanish` : T`Into English`, use: T`Use for the translations`, minutes: 2, about: T`Translate three lines with numbers and a name that can't change.` },
+  review: { name: T`Review`, hint: T`Find 3 mistakes`, use: T`Use for the reviews`, minutes: 1, about: T`Look at five frames of a video, three of them with a mistake put there on purpose, and say what is wrong.` },
+};
+const FLAWS = { contrast: T`Text hard to read`, overlap: T`Things on top of each other`, cut: T`Something cut at the edge`, other: T`Problem in the drawing` }, LOST = { number: T`A number changed`, name: T`A name changed`, language: T`A line wasn't translated` };
+function verdictText(v) {
+  if (v.code === "drawing") return v.ok ? T`Passed` : v.problems.map((x) => FLAWS[x]).join(", ");
+  if (v.code === "length") return v.ok ? T`${v.seconds} s, on time` : v.seconds < 15 ? T`${v.seconds} s, short` : T`${v.seconds} s, long`;
+  if (v.code === "kept") return v.ok ? T`Numbers and names kept` : v.lost.map((x) => LOST[x]).join(", ");
+  return v.extra ? T`Found ${v.found} of ${v.of}, and ${v.extra} that isn't there` : T`Found ${v.found} of ${v.of}`;
+}
+/** Kept while the page is open, so going to register an AI doesn't lose it. */
+const bench = { job: "scenes", ais: null };
+async function benchScreen() {
+  const v0 = visit; let results = await api("tests"); if (v0 !== visit) return;
+  const error = el("p", { className: "error", role: "alert" }), form = el("div", { className: "bench" }), outcome = el("section", { className: "card" }), total = el("strong"), cost = el("p", { className: "hint" }), said = el("p", { className: "sr-only", role: "status" });
+  const canTest = (a) => (a.problem ? T`Needs setup` : bench.job === "review" && a.sees === false ? T`Can't see pictures` : null), picked = () => options.ais.filter((a) => bench.ais.has(a.id) && !canTest(a)), isBusy = () => results[bench.job].some((x) => x.state === "working");
+  bench.ais ??= new Set(options.ais.filter((a) => !a.problem && !a.paid).map((a) => a.id));
+  const send = (ids) => async () => { results = await api("tests", { job: bench.job, ais: ids, language: TEST_LANGUAGE }); summary(); show(); watch(); };
+  const go = el("button", { type: "button", className: "primary", onclick: () => busy(go, error, send(picked().map((a) => a.id))).finally(summary) });
+  const watch = () => { if (Object.values(results).flat().some((x) => x.state === "working")) repeatLater(3000, async () => {
+    const before = JSON.stringify(results[bench.job]), wasBusy = isBusy();
+    try { results = await api("tests"); } catch { return watch(); }
+    if (v0 !== visit) return;
+    if (JSON.stringify(results[bench.job]) !== before) { show(); summary(); if (wasBusy && !isBusy()) said.textContent = T`The test is done.`; }
+    watch();
+  }); };
+  function summary() {
+    const l = picked(), t = TESTS[bench.job], paid = l.filter((a) => a.paid), plan = l.some((a) => splitAi(a.provider).from !== "openrouter");
+    total.textContent = `${l.length === 1 ? T`1 AI` : T`${l.length} AIs`} · ${T`about ${t.minutes * Math.ceil(l.length / 3)} min`}`;
+    if (!l.length) total.textContent = T`Choose at least one AI`;
+    cost.textContent = [plan && T`Counts toward your plan's limit.`, paid.length ? T`${listOf(paid.map(aiName))}: charged by OpenRouter.` : T`No charge.`].filter(Boolean).join(" ");
+    go.textContent = isBusy() ? T`Testing…` : results[bench.job].length ? T`Test again` : T`Test`; go.disabled = !l.length || isBusy();
+  }
+  function fields() {
+    form.replaceChildren(cards(T`What to test`, Object.entries(TESTS).map(([value, t]) => ({ value, name: t.name, hint: t.hint })), bench.job, (job) => { bench.job = job; error.textContent = ""; fields(); show(); form.querySelector("input:checked").focus(); }),
+      el("details", { className: "sample-of" }, el("summary", {}, el("span", {}, el("b", {}, T`Ready example:`), " ", T`why ice floats`), el("span", { className: "see" }, T`See`)), el("p", {}, TESTS[bench.job].about)),
+      el("fieldset", {}, el("legend", {}, T`Which AIs`), el("div", { className: "opts" }, options.ais.map((a) => el("label", { className: "opt" },
+        el("input", { type: "checkbox", checked: bench.ais.has(a.id) && !canTest(a), disabled: Boolean(canTest(a)), onchange: (e) => { if (e.target.checked) bench.ais.add(a.id); else bench.ais.delete(a.id); summary(); } }), face(a.provider), el("span", {}, el("b", {}, aiName(a)), el("small", {}, canTest(a) ?? aiHint(a))), el("i", { className: "mark" }, iconOf("check")))))));
+    summary();
+  }
+  function card(x) {
+    const a = aiById(x.ai), who = el("div", {}, aiChip(x.provider)); if (!a) return null;
+    if (x.state === "working") return el("li", { className: "tested" }, who, el("div", { className: "made-by wait" }, el("span", { className: "spin", ariaHidden: "true" }), T`Working…`));
+    const wrong = el("p", { className: "error", role: "alert" });
+    if (x.state === "error") { const again = el("button", { type: "button", disabled: Boolean(canTest(a)), onclick: () => busy(again, wrong, send([a.id])) }, T`Try again`); return el("li", { className: "tested" }, who, el("div", { className: "made-by wait" }, known(x.detail)), wrong, again); }
+    const inUse = options.flow.ais[bench.job] === a.id, off = unableTo(a, bench.job), t = TESTS[bench.job];
+    const use = el("button", { type: "button", disabled: inUse || Boolean(off), onclick: () => busy(use, wrong, async () => {
+      const was = options.flow.chosen[bench.job] ? options.flow.ais[bench.job] : "", put = async (id) => { await api("flow", { ais: { [job]: id } }); await reload(); if (v0 === visit) show(); }, job = bench.job;
+      await put(a.id); notify(T`${aiName(a)} now does this step in the next videos.`, () => put(was).catch((e) => notify(e.message)));
+    }) }, inUse ? T`In use` : t.use);
+    const fact = (name, value, kind) => el("div", {}, el("dt", {}, name), el("dd", { className: kind }, value));
+    return el("li", { className: `tested${inUse ? " on" : ""}` }, who,
+      x.picture ? el("a", { href: `/api/tests/${a.id}/picture?v=${x.picture}`, target: "_blank", rel: "noreferrer", ariaLabel: T`See the drawing by ${aiName(a)} in full size` }, el("img", { className: "made-by", src: `/api/tests/${a.id}/picture?v=${x.picture}`, alt: T`Drawing by ${aiName(a)}` })) : el("div", { className: "made-by lines" }, x.lines.length ? x.lines.map((l, i) => el("p", { className: bench.job !== "review" && !i ? "name" : null }, bench.job === "review" ? T`Frame ${l.slice(0, l.indexOf("."))}: ${l.slice(l.indexOf(".") + 2)}` : l)) : el("p", {}, T`It found no mistakes.`)),
+      el("dl", {}, fact(T`Check`, verdictText(x.verdict), x.verdict.ok ? "ok" : "no"), fact(T`Time`, x.seconds < 120 ? `${x.seconds} s` : `${Math.round(x.seconds / 60)} min`), fact(T`Cost`, x.usd ? x.usd < .01 ? T`less than ${dollars(.01)}` : dollars(x.usd) : splitAi(x.provider).from === "openrouter" ? T`Free` : T`In your plan`)),
+      el("div", {}, use, off && !inUse && el("p", { className: "hint" }, off), wrong));
+  }
+  function show() {
+    const l = results[bench.job]; outcome.hidden = !l.length;
+    outcome.replaceChildren(el("h2", { className: "part" }, T`Result: ${lower(TESTS[bench.job].name)}`), el("ul", { className: "tests" }, l.map(card).filter(Boolean)));
+  }
+  screen.replaceChildren(el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`The ones on this list can be chosen in each step.`)), aiParts("ais/test"),
+    el("section", { className: "card" }, el("h2", { className: "part" }, T`Test the AIs`), el("p", { className: "hint bench-intro" }, T`They all get the same request. No video is created and nothing is published.`), form, el("div", { className: "footer" }, el("div", {}, total, cost, error), go)), outcome, said);
+  fields(); show(); watch();
+}
+
+function aisScreen(part) {
+  if (part === "test") return benchScreen();
   const v0 = visit, back = comeBack; comeBack = null;
   let list = options.ais, form = back ? "new" : null, models = null;
   const leave = () => { location.hash = back.hash; };
@@ -369,7 +443,7 @@ function aisScreen() {
   function draw() {
     const open = form && form !== "new" ? form : null;
     screen.replaceChildren(...[back && el("a", { className: "back", href: back.hash }, T`Back`),
-      el("div", { className: "row" }, el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`The ones on this list can be chosen in each step.`)), form !== "new" && el("button", { type: "button", className: "primary", "data-key": "add", onclick: () => { form = "new"; draw(); screen.querySelector(".ai-form input:checked").focus(); } }, T`Register AI`)),
+      el("div", { className: "row" }, el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`The ones on this list can be chosen in each step.`)), form !== "new" && el("button", { type: "button", className: "primary", "data-key": "add", onclick: () => { form = "new"; draw(); screen.querySelector(".ai-form input:checked").focus(); } }, T`Register AI`)), !back && aiParts("ais"),
       form === "new" && el("section", { className: "card" }, el("h2", { className: "part" }, T`Register AI`), editor(null)),
       el("section", { className: "card" }, el("h2", { className: "part" }, T`Registered`), el("ul", { className: "flow" }, list.map((a) => {
         const { from, model } = splitAi(a.provider), u = uses(a), name = SOURCES[from].models?.find(([m]) => m === model)?.[1] ?? (a.provider === BEST_FREE ? T`Best free of the day` : model);
@@ -1246,7 +1320,7 @@ document.querySelector("nav").ariaLabel = T`Screens`;
 document.querySelector(".header button").textContent = document.getElementById("appearance").ariaLabel = T`Theme`;
 document.getElementById("language").ariaLabel = T`Language of the screens`;
 async function open(moveFocus = true) {
-  const [which, id, extra] = (/^#(channels|styles|ais|queue(?:\/\w+)?|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
+  const [which, id, extra] = (/^#(channels|styles|ais(?:\/test)?|queue(?:\/\w+)?|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "new").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
   document.querySelectorAll("nav a").forEach((a) => (a.hash === `#${menu}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   document.title = `${{ channels: T`Channels`, styles: T`Styles`, ais: T`AIs`, queue: T`Queue`, videos: T`Videos`, video: T`Video`, accounts: T`Publishing`, kit: T`Launch kit`, new: T`New video` }[which]} · Video Factory`;
   
@@ -1255,7 +1329,7 @@ async function open(moveFocus = true) {
   try {
     await reload();
     if (v !== visit) return;
-    if (which === "video") await videoScreen(decodeURIComponent(id), extra); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else if (which === "queue") await queueScreen(id); else await { channels: channelsScreen, styles: stylesScreen, ais: aisScreen, videos: videosScreen, new: newVideo }[which]();
+    if (which === "video") await videoScreen(decodeURIComponent(id), extra); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else if (which === "queue") await queueScreen(id); else await { channels: channelsScreen, styles: stylesScreen, ais: aisScreen, videos: videosScreen, new: newVideo }[which](id);
     if (!menu.startsWith("video")) api("videos").then(updateCount, () => {});
   }
   catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, T`Try again`))); }

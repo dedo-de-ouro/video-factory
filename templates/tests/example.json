@@ -1,0 +1,43 @@
+{
+  "scenes": {
+    "line": "As it freezes, water takes up nine percent more space. That is why ice floats.",
+    "visual": "a block of ice floating on water, most of it below the surface, while it grows a little as it freezes. By second 4 everything is in place",
+    "screen": { "volume": "+9%" }
+  },
+  "script": {
+    "topic": "Why does ice float?",
+    "duration": 15,
+    "sources": [
+      { "claim": "Water takes up about 9% more space when it freezes, because its molecules settle farther apart", "url": "https://www.usgs.gov/special-topics/water-science-school/science/water-density" },
+      { "claim": "An object floats when it is less dense than the liquid around it", "url": "https://www.usgs.gov/special-topics/water-science-school/science/water-density" }
+    ]
+  },
+  "translation": {
+    "names": ["Titanic"],
+    "pt-BR": { "to": "en-US", "script": { "title": "O gelo que afundou o Titanic", "description": "Por que um bloco de gelo do tamanho de um prédio boia no mar.", "tags": ["ciência"], "sources": [], "scenes": [
+      { "id": "hook", "line": "O gelo é água, e mesmo assim boia na água.", "visual": "iceberg", "origin": "code", "screen": { "title": "Por que boia?" } },
+      { "id": "why", "line": "Ao congelar, a água ocupa mais espaço com o mesmo peso. É como encher um balão sem colocar nada dentro.", "visual": "molecules", "origin": "code", "screen": { "volume": "+9% de volume" } },
+      { "id": "ship", "line": "Só a ponta fica para fora. Foi o que o Titanic descobriu tarde demais.", "visual": "ship", "origin": "code", "screen": { "year": "14 de abril de 1912" } }
+    ] } },
+    "en-US": { "to": "es-MX", "script": { "title": "The ice that sank the Titanic", "description": "Why a block of ice as big as a building floats at sea.", "tags": ["science"], "sources": [], "scenes": [
+      { "id": "hook", "line": "Ice is water, and yet it floats on water.", "visual": "iceberg", "origin": "code", "screen": { "title": "Why does it float?" } },
+      { "id": "why", "line": "As it freezes, water takes up more space with the same weight. It is like blowing up a balloon without putting anything in it.", "visual": "molecules", "origin": "code", "screen": { "volume": "+9% volume" } },
+      { "id": "ship", "line": "Only the tip stays out. The Titanic found that out too late.", "visual": "ship", "origin": "code", "screen": { "year": "April 14, 1912" } }
+    ] } },
+    "es-MX": { "to": "en-US", "script": { "title": "El hielo que hundió al Titanic", "description": "Por qué un bloque de hielo del tamaño de un edificio flota en el mar.", "tags": ["ciencia"], "sources": [], "scenes": [
+      { "id": "hook", "line": "El hielo es agua, y aun así flota en el agua.", "visual": "iceberg", "origin": "code", "screen": { "title": "¿Por qué flota?" } },
+      { "id": "why", "line": "Al congelarse, el agua ocupa más espacio con el mismo peso. Es como inflar un globo sin meterle nada.", "visual": "molecules", "origin": "code", "screen": { "volume": "+9% de volumen" } },
+      { "id": "ship", "line": "Solo la punta queda afuera. El Titanic lo descubrió demasiado tarde.", "visual": "ship", "origin": "code", "screen": { "year": "14 de abril de 1912" } }
+    ] } }
+  },
+  "review": {
+    "lines": [
+      "Ice is water, and yet it floats on water.",
+      "As it freezes, water takes up nine percent more space.",
+      "So on a lake, the ice stays on top, like a lid.",
+      "Below it the water stays liquid, and the fish get through the winter.",
+      "If ice sank, lakes would freeze from the bottom up."
+    ],
+    "mistakes": [{ "frame": 2, "kind": "wrong_number" }, { "frame": 4, "kind": "wrong_picture" }, { "frame": 5, "kind": "cut_text" }]
+  }
+}

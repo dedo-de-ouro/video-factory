@@ -17,6 +17,7 @@ import { createQueue, listQueue, queueState } from "../core/queue.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
 import { prepareRequest } from "../core/request.ts";
 import { assertReady, checkSetup } from "../core/setup.ts";
+import { benchPicture, benchView, startBench } from "../core/bench.ts";
 import { archiveStyle, createStyle, exampleFile, favoriteStyle, listStyles, makeExample, suggestStyle, updateStyle } from "../core/styles.ts";
 import { estimate, planNow } from "../core/progress.ts";
 import { suggest } from "../core/suggest.ts";
@@ -89,6 +90,12 @@ export function createApi() {
         case "POST /api/ais/:id": await updateAi(id, body); return respond(200, { id });
         case "POST /api/ais/:id/test": { const a = aiById(id); if (!a) throw new UsageError("This AI isn't on the list."); await testAi(a.provider); return respond(200, { id }); }
         case "POST /api/ais/:id/remove": removeAi(id, body.removed); return respond(200, { id });
+        case "GET /api/tests": return respond(200, benchView());
+        case "POST /api/tests": startBench(body).catch((e) => console.error((e as Error).message)); return respond(202, benchView());
+        case "GET /api/tests/:id/picture": {
+          const file = benchPicture(id, query.get("v") ?? ""); if (!file) return respond(404, { error: "Address not found" });
+          res.writeHead(200, { "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" }); return void res.end(fs.readFileSync(file));
+        }
         case "POST /api/flow": changeGeneral(body); return respond(200, generalView());
         case "GET /api/interface": return respond(200, interfaceLanguages());
         case "GET /api/setup": return respond(200, await checkSetup());

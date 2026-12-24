@@ -117,30 +117,37 @@ const SAMPLE: Sample = { line: "A small boat crosses three kilometers of sea and
 /** Most styles share one scene, which makes them easy to compare. An included style may bring one that suits it better. */
 const sampleOf = (id: string) => { const f = path.join(ROOT, "templates/styles", `${id}.json`); return (fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, "utf8")) as { example?: Sample }).example : null) ?? SAMPLE; };
 
-/** Draws one real scene in the style and keeps a picture of it. It goes through the same path as a video. */
+/** Draws one scene apart from any video, on the same path as a video, and takes a picture of it. Returns the serious problems that were left. "alone" lets the caller take turns in the browser. */
+export async function drawSample(o: { project: string; id: string; style: Pick<Style, "visual" | "guide" | "colors" | "handwritten" | "globe">; sample: Sample; seconds: number; output: string; ask: (message: string, read: (text: string) => string) => Promise<string>; alone?: <T>(fn: () => Promise<T>) => Promise<T> }) {
+  const { project, id, style: s, seconds, alone = (fn) => fn() } = o, { line, visual, screen, globe = s.globe ? { countries: ["PRT"], lon: -9.1, lat: 38.7, pin: true, panel: "drawing" as const } : undefined } = o.sample;
+  const folder = videoFolder(project), at = (...x: string[]) => path.join(folder, ...x);
+  const ask = (extra = "") => o.ask(`ID: example\n${describeStyle({ ...s, colors: s.colors.length ? s.colors : PALETTE })}\nScene 1 of 1.\n\nRequested visual: ${visual}, in a rich composition that shows the style at its best.\nDuration: ${seconds.toFixed(2)} s\nLines:\n0.00s "${line}"${s.globe ? `\nThe panel opens at ${momentsOf(globe!, undefined, seconds, [{ start: 0 }]).opens!.toFixed(2)} s.` : `\nOn-screen texts: ${JSON.stringify(screen)}`}${extra}`, (t) => { const html = (t.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? t).trim(); parseScene(html, "example"); return html; });
+  fs.rmSync(folder, { recursive: true, force: true });
+  save(at("script.en-US.json"), { title: "Example", description: "", tags: [], sources: [], scenes: [{ id: "example", line, visual: "", origin: "code", screen, ...(s.globe ? { globe } : {}) }] });
+  save(at("voice/en-US/timings.json"), { language: "en-US", duration: seconds, scenes: [{ id: "example", start: 0, end: seconds }], captions: [{ start: 0, end: seconds, text: line }] });
+  await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", String(seconds), at("voice/en-US/full.wav")]);
+  const p = { ...prepareRequest({ channel: one<{ id: string }>("SELECT id FROM channels LIMIT 1")?.id ?? "", topic: "Example", languages: ["en-US"], platforms: ["youtube"], style: id }, true) };
+  const first = await ask(); save(at("scenes/example.html"), first);
+  const serious = () => alone(async () => (await check(await compose(project, p, "en-US", "16:9"), "16:9", ["example"])).filter((x) => x.serious));
+  let found = await serious();
+  if (found.length) {
+    const before = found;
+    save(at("scenes/example.html"), await ask(`\n\nCurrent scene, to be corrected:\n${first}\n\nThe automatic check found these problems. Fix the real ones and keep the rest:\n${[...new Set(found.map((x) => `- ${x.message} ${x.tip}`))].slice(0, 12).join("\n")}`));
+    found = await serious();
+    if (found.length > before.length) { save(at("scenes/example.html"), first); await compose(project, p, "en-US", "16:9"); found = before; }
+  }
+  const png = await alone(() => snapshot(at("composition/en-US-16x9"), seconds - 0.5, at("shot")));
+  await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-i", png, "-vf", "scale=960:-2", "-q:v", "4", at("example.jpg")]);
+  fs.mkdirSync(path.dirname(o.output), { recursive: true }); fs.renameSync(at("example.jpg"), o.output);
+  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  return found;
+}
+/** Draws one real scene in the style and keeps a picture of it. */
 export async function makeExample(id: string): Promise<void> {
   const row = exists(id), s = JSON.parse(row.data) as Style;
   if (drawing.has(id)) return;
   drawing.add(id); problems.delete(id);
   // A sibling of the videos folder, so that the example never shows up as a video.
-  const project = path.join("..", "styles", id, "work"), folder = videoFolder(project), at = (...x: string[]) => path.join(folder, ...x), { line, visual, screen, globe = s.globe ? { countries: ["PRT"], lon: -9.1, lat: 38.7, pin: true, panel: "drawing" as const } : undefined } = sampleOf(id);
-  try {
-    const ask = (extra = "") => askPlan(instructions("scene", ""), `ID: example\n${describeStyle({ ...s, colors: s.colors.length ? s.colors : PALETTE })}\nScene 1 of 1.\n\nRequested visual: ${visual}, in a rich composition that shows the style at its best.\nDuration: ${SECONDS.toFixed(2)} s\nLines:\n0.00s "${line}"${s.globe ? `\nThe panel opens at ${momentsOf(globe!, undefined, SECONDS, [{ start: 0 }]).opens!.toFixed(2)} s.` : `\nOn-screen texts: ${JSON.stringify(screen)}`}${extra}`, (t) => { const html = (t.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? t).trim(); parseScene(html, "example"); return html; });
-    fs.rmSync(folder, { recursive: true, force: true });
-    save(at("script.en-US.json"), { title: "Example", description: "", tags: [], sources: [], scenes: [{ id: "example", line, visual: "", origin: "code", screen, ...(s.globe ? { globe } : {}) }] });
-    save(at("voice/en-US/timings.json"), { language: "en-US", duration: SECONDS, scenes: [{ id: "example", start: 0, end: SECONDS }], captions: [{ start: 0, end: SECONDS, text: line }] });
-    await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", String(SECONDS), at("voice/en-US/full.wav")]);
-    const p = { ...prepareRequest({ channel: one<{ id: string }>("SELECT id FROM channels LIMIT 1")?.id ?? "", topic: "Example", languages: ["en-US"], platforms: ["youtube"], style: id }, true) };
-    const first = await ask(); save(at("scenes/example.html"), first);
-    const serious = async () => (await check(await compose(project, p, "en-US", "16:9"), "16:9", ["example"])).filter((x) => x.serious);
-    const found = await serious();
-    if (found.length) {
-      save(at("scenes/example.html"), await ask(`\n\nCurrent scene, to be corrected:\n${first}\n\nThe automatic check found these problems. Fix the real ones and keep the rest:\n${[...new Set(found.map((x) => `- ${x.message} ${x.tip}`))].slice(0, 12).join("\n")}`));
-      if ((await serious()).length > found.length) { save(at("scenes/example.html"), first); await compose(project, p, "en-US", "16:9"); }
-    }
-    const png = await snapshot(at("composition/en-US-16x9"), SECONDS - 0.5, at("shot"));
-    await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-i", png, "-vf", "scale=960:-2", "-q:v", "4", at("example.jpg")]);
-    fs.renameSync(at("example.jpg"), own(id));
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  } catch (e) { problems.set(id, (e as Error).message); throw e; } finally { drawing.delete(id); }
+  try { await drawSample({ project: path.join("..", "styles", id, "work"), id, style: s, sample: sampleOf(id), seconds: SECONDS, output: own(id), ask: (m, read) => askPlan(instructions("scene", ""), m, read) }); }
+  catch (e) { problems.set(id, (e as Error).message); throw e; } finally { drawing.delete(id); }
 }
