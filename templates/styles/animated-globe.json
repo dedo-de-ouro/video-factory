@@ -1,0 +1,30 @@
+{
+  "name": "Animated globe",
+  "visual": "a detailed drawn Earth that turns and travels to the place of each line, where the country rises in gold, with big words and framed illustrations in warm, rich and cinematic light",
+  "globe": true,
+  "guide": "Look: a rich modern illustration, like a frame of a high-quality animated documentary. Never flat clip art: every large shape has a gradient, a lit side, a shaded side and a soft shadow on the ground.\nLight: one clear source, usually a low warm sun, with a glowing sky of three or four tones, or a lamp or fire indoors. Things on the side of the light get a thin bright edge.\nDepth: always four layers: sky or back wall, a far layer pale with haze, the main thing, and a dark foreground shape that crosses a bottom corner. They slide at slightly different speeds while the camera comes slowly closer.\nMain thing: large, between 55 and 75 percent of the width, true to what is known of that place and time. Build it from many parts with varied tones: courses of stone, planks, folds, leaves, bricks. Repeat small details with a loop and api.random, so that no two are alike.\nPeople: small or medium, seen whole, with natural proportions, clothes of the place and time, simple faces and a gesture that belongs to the line. Two or three are better than one alone.\nTexture: fine grain made of many small translucent marks. No filters over the whole picture.\nColor: sand, gold and terracotta against deep blue and violet. Green for fields and turquoise for water. No pure black or pure white.\nMotion: when the panel opens the picture is already complete. Then one clear action follows the line, over a quiet life all the time: dust, smoke, water, cloth, birds.\nWrong if: it looks like icons on a flat background, the main thing is small or cut, there is any letter or number, or parts of an object don't touch.",
+  "colors": [
+    "#F2B83A",
+    "#14284F",
+    "#E8A85C",
+    "#B5562F",
+    "#2E7F86"
+  ],
+  "example": {
+    "line": "On the coast of Peru, people built stone pyramids five thousand years ago.",
+    "visual": "a stepped stone pyramid with a central stairway in a desert valley at sunset, with a round sunken plaza in front, a few people walking and hazy mountains behind",
+    "screen": {
+      "tag": "Peru · South America",
+      "keys": "pyramids"
+    },
+    "globe": {
+      "countries": [
+        "PER"
+      ],
+      "lon": -77.52,
+      "lat": -10.89,
+      "pin": true,
+      "panel": "drawing"
+    }
+  }
+}

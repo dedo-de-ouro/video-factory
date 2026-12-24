@@ -24,7 +24,12 @@ export function stock(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS results (video TEXT REFERENCES videos(id), platform TEXT, language TEXT, period TEXT, metrics TEXT, timestamp TEXT, PRIMARY KEY (video, platform, language, period));
     CREATE TABLE IF NOT EXISTS accounts (channel TEXT REFERENCES channels(id), platform TEXT, language TEXT, name TEXT NOT NULL, token TEXT NOT NULL, kids INTEGER, auto TEXT, PRIMARY KEY (channel, platform, language));
     CREATE TABLE IF NOT EXISTS posts (video TEXT REFERENCES videos(id), platform TEXT, language TEXT, state TEXT NOT NULL, visibility TEXT NOT NULL, ai INTEGER NOT NULL, session TEXT, external_id TEXT, url TEXT, detail TEXT, timestamp TEXT, PRIMARY KEY (video, platform, language));
-    CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, channel TEXT, skill TEXT, text TEXT, evidence TEXT, state TEXT, timestamp TEXT);`);
+    CREATE TABLE IF NOT EXISTS lessons (id INTEGER PRIMARY KEY, channel TEXT, skill TEXT, text TEXT, evidence TEXT, state TEXT, timestamp TEXT);
+    CREATE TABLE IF NOT EXISTS ais (id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, limit_usd REAL NOT NULL DEFAULT 0, sees INTEGER, removed INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+  // The lines of work came later: a database made before gets the columns now.
+  const columns = (db.prepare("PRAGMA table_info(videos)").all() as { name: string }[]).map((c) => c.name);
+  for (const [name, type] of [["queued", "INTEGER NOT NULL DEFAULT 0"], ["held", "INTEGER NOT NULL DEFAULT 0"], ["place", "REAL"]]) if (!columns.includes(name)) db.exec(`ALTER TABLE videos ADD COLUMN ${name} ${type}`);
   opened = { file, db };
   return db;
 }

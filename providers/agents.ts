@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { findProgram, execute } from "../core/process.ts";
-import { UsageError } from "../core/types.ts";
+import { PlanLimit, UsageError } from "../core/types.ts";
 import type { PlanUsage, TextRequest, Text } from "./types.ts";
 
 /** The agents don't need the other providers' keys. */
@@ -45,6 +45,13 @@ export function readStream(output: string) {
   return { reply, plan };
 }
 
+/** When a full plan renews. Without a date in the reply, it is worth trying again in half an hour. */
+export function limitOf(message: string, plan: PlanUsage | undefined, clock = Date.now()): PlanLimit | null {
+  if (!/\blimit\b/i.test(message) || !/\b(hit|reached|resets?)\b/i.test(message) || message.length > 400) return null;
+  const full = [plan?.five, plan?.week].filter((x) => x && x.used >= .99 && x.resets * 1000 > clock).map((x) => x!.resets * 1000);
+  return new PlanLimit(`Claude Code: ${message}`, full.length ? Math.max(...full) : clock + 30 * 60_000);
+}
+
 export const claudeCode: Text = {
   isPaid: () => Boolean(process.env.ANTHROPIC_API_KEY),
   ready: () => (findProgram("claude") ? null : "Not found. It writes the videos with your Claude plan."),
@@ -61,6 +68,8 @@ export const claudeCode: Text = {
       const r = await execute(program, args, { input: `${system}\n\n---\n\n${message}${getVideo}`, folder, env: environment(), timeoutMs: 900_000, allowError: true });
       const { reply: j, plan } = readStream(r.output);
       if (!j) throw new Error(`Claude Code didn't reply as expected: ${(r.error || r.output).slice(-500)}`);
+      const full = j.is_error ? limitOf(j.result ?? "", plan) : null;
+      if (full) throw full;
       if (j.is_error || !j.result) throw new Error(`Claude Code: ${j.result ?? "empty reply"}`);
       // On a subscription, the reported amount is only a reference and isn't charged.
       return { text: j.result, usd: process.env.ANTHROPIC_API_KEY ? j.total_cost_usd ?? 0 : 0, plan };

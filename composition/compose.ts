@@ -3,9 +3,14 @@ import path from "node:path";
 import { platforms } from "../platforms/index.ts";
 import { ROOT, save, readJson, videoFolder } from "../core/config.ts";
 import { execute, ffmpeg } from "../core/process.ts";
+import { getChannel } from "../core/registry.ts";
 import type { Format, VideoRequest, Script, Timings } from "../core/types.ts";
+import { globeLayer, momentsOf, PANEL, panelScene, placeBefore } from "./globe.ts";
 import { satelliteScene } from "./satellite.ts";
 import { parseScene } from "./scene.ts";
+
+/** The handwritten lettering, with the letters of most European languages. */
+const HAND = ["latin", "latin-ext"].map((x) => `patrick-hand-${x}-400-normal.woff2`);
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 // Inside <script>, "<" must become an escape so that a text can't close the tag.
@@ -27,16 +32,24 @@ export async function compose(id: string, p: VideoRequest, language: string, for
   fs.copyFileSync(path.join(import.meta.dirname, "stage.js"), path.join(platform, "assets/stage.js"));
   fs.copyFileSync(path.join(base, "voice", language, "full.wav"), path.join(platform, "assets/voice.wav"));
 
+  const { handwritten: hand, globe } = getChannel(p.channel, true, p.style);
+  if (hand) for (const f of HAND) fs.copyFileSync(path.join(ROOT, "node_modules/@fontsource/patrick-hand/files", f), path.join(platform, "assets", f));
+  const faces = hand ? HAND.map((f, i) => `@font-face{font-family:"Patrick Hand";font-weight:400;src:url(assets/${f}) format("woff2")${i ? ";unicode-range:U+0100-02BA,U+1E00-1EFF" : ""}}`).join("") : "";
+
   const scenes: Record<string, unknown> = {}, hosts: string[] = [];
   for (const [i, c] of r.scenes.entries()) {
     const { start, end } = t.scenes[i], real = n(end - start), b = t0.scenes[i], duration = n(b.end - b.start), k = duration / real;
     const lines = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => ({ start: n((l.start - start) * k), end: n((l.end - start) * k), text: l.text }));
-    scenes[c.id] = { base: duration, real, texts: c.screen, lines };
+    const panel = globe && c.globe?.panel === "drawing";
+    scenes[c.id] = { base: duration, real, texts: c.screen, lines, ...(panel ? { W: PANEL.w, H: PANEL.h, leaves: i < r.scenes.length - 1 } : {}) };
+    // The globe already shows this scene.
+    if (globe && c.globe && !panel) continue;
     let inner: { style: string; body: string; script: string };
     if (c.origin === "code") inner = parseScene(fs.readFileSync(path.join(base, "scenes", `${c.id}.html`), "utf8"), c.id);
     else if (c.origin === "satellite") inner = satelliteScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"));
     else if (c.origin === "museum") inner = museumScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"), format);
     else inner = await mediaScene(id, c.id, c.origin, format, real, platform, W, H);
+    if (panel) inner = panelScene(inner, c.id, momentsOf(c.globe!, placeBefore(r, i), real, lines.map((l) => ({ start: l.start / k }))).opens! * k, format);
     const media = c.origin === "image" || c.origin === "video" || c.origin === "stock", texts = media ? Object.keys(c.screen).map((x) => `<div class="strip"><span data-text="${x}"></span></div>`).join("") : "";
     const style = media ? `${inner.style} .strips{position:absolute;${format === "9:16" ? "left:120px;right:300px;bottom:910px" : "left:200px;right:200px;bottom:120px"};display:grid;gap:14px} .strip span{display:inline-block;padding:12px 26px;border-radius:16px;background:#10131CE6;color:#fff;font:900 56px/1.15 "Inter"}` : inner.style;
     const script = media ? `Factory.scene((tl, api) => { tl.fromTo(api.q(".zoom"), { scale: 1 }, { scale: 1.08, duration: api.duration, ease: "none" }, 0); tl.fromTo(api.q(".strip"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .4, stagger: .25 }, .3); });` : inner.script;
@@ -50,14 +63,20 @@ ${script}
 </template>`);
     hosts.push(`<div id="scene-${c.id}" class="clip" data-composition-id="scene-${c.id}" data-composition-src="compositions/${c.id}.html" data-start="${n(start)}" data-duration="${real}" data-track-index="0" data-track-kind="graphics" data-width="${W}" data-height="${H}"></div>`);
   }
+  if (globe) {
+    save(path.join(platform, "compositions/factory-globe.html"), await globeLayer(r, t, format, platform, language));
+    hosts.unshift(`<div id="factory-globe" class="clip" data-composition-id="factory-globe" data-composition-src="compositions/factory-globe.html" data-start="0" data-duration="${n(t.duration)}" data-track-index="9" data-track-kind="graphics" data-width="${W}" data-height="${H}"></div>`);
+  }
   // In portrait, the TikTok, Reels and Shorts buttons cover everything below 1250 px and the right side.
   const burned = p.platforms.some((d) => platforms[d].format === format && platforms[d].burnedCaptions);
-  const captions = burned ? t.captions.map((l, i) => { const end = Math.min(l.end + 0.3, t.captions[i + 1]?.start ?? t.duration); return `<div id="caption-${i}" class="clip caption" data-start="${n(l.start)}" data-duration="${n(end - l.start)}" data-track-index="1"><span>${esc(l.text)}</span></div>`; }) : [];
+  // Where the words are already written in the drawing, captions would say them twice.
+  const written = (l: { start: number }) => (hand || globe) && r.scenes.some((c, i) => c.origin === "code" && l.start >= t.scenes[i].start - 1e-6 && l.start < t.scenes[i].end - 1e-6);
+  const captions = burned ? t.captions.map((l, i) => { if (written(l)) return ""; const end = Math.min(l.end + 0.3, t.captions[i + 1]?.start ?? t.duration); return `<div id="caption-${i}" class="clip caption" data-start="${n(l.start)}" data-duration="${n(end - l.start)}" data-track-index="1"><span>${esc(l.text)}</span></div>`; }) : [];
   save(path.join(platform, "index.html"), `<!doctype html>
 <html lang="${language}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><title>${esc(r.title)}</title>
-<style>body{margin:0}#root{position:relative;width:${W}px;height:${H}px;overflow:hidden;background:#000}#root>.clip{position:absolute;inset:0}
+<style>${faces}body{margin:0}#root{position:relative;width:${W}px;height:${H}px;overflow:hidden;background:#000}#root>.clip{position:absolute;inset:0}
 #root>.caption{inset:${format === "9:16" ? "1030px 300px 672px 120px" : "850px 260px 108px"};display:grid;place-items:center;z-index:10}.caption span{padding:16px 30px;border-radius:24px;background:#10131CF2;color:#fff;font:900 ${format === "9:16" ? 50 : 56}px/1.2 "Inter";text-align:center;text-wrap:balance}</style>
-<script src="assets/gsap.min.js"></script><script>window.DATA=${data({ W, H, scenes })};</script><script src="assets/stage.js"></script></head>
+<script src="assets/gsap.min.js"></script><script>window.DATA=${data({ W, H, scenes })};</script><script src="assets/stage.js"></script>${globe ? '<script src="assets/globe-data.js"></script><script src="assets/globe.js"></script>' : ""}</head>
 <body><div id="root" data-composition-id="primary" data-start="0" data-width="${W}" data-height="${H}" data-duration="${n(t.duration)}">
 ${hosts.join("\n")}
 ${captions.join("\n")}

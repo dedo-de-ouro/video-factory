@@ -1,12 +1,13 @@
 // The factory's actions. The terminal and the API only call these functions.
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { UsageError, type VideoRequest } from "./types.ts";
+import path from "node:path";
+import { PlanLimit, UsageError, type VideoRequest } from "./types.ts";
 import { now, stock, run, all, one } from "./database.ts";
 import { getChannel } from "./registry.ts";
-import { videoFolder } from "./config.ts";
+import { readJson, videoFolder } from "./config.ts";
 import { findStep, estimateMedia, steps, writeFiles } from "./steps.ts";
-import { spent } from "./ai.ts";
+import { allowance, spent } from "./ai.ts";
 import { planNow, planUsedBy, progressOf, recordRun, setPart, workedOn } from "./progress.ts";
 import { listPosts, preparePost, publishAutomatically, settlePosts, type PublishOptions } from "./publish.ts";
 import { prepareRequest } from "./request.ts";
@@ -32,13 +33,14 @@ export function readRequest(id: string): VideoRequest {
   if (!v) throw new UsageError(`Video "${id}" doesn't exist. See yours with: node factory.ts list`);
   return JSON.parse(v.request) as VideoRequest;
 }
+export const stateOf = (id: string, step: string) => status(id).find((e) => e.step === step)!.state;
 const status = (id: string) => { const l = all<StepRow>("SELECT step, state, detail, changed FROM steps WHERE video=?", id); return steps.map((e) => l.find((x) => x.step === e.name) ?? { step: e.name, state: "pending" as State, detail: null, changed: null }); };
 
 export async function getVideo(id: string) {
   const request = readRequest(id), list = status(id), current = list.find((e) => e.state !== "done");
   let forecast: Awaited<ReturnType<typeof estimateMedia>> | null = null;
   if (list[0].state !== "pending" && list.find((e) => e.step === "scenes")!.state !== "done") try { forecast = await estimateMedia(id, request); } catch { /* no script yet, or no internet */ }
-  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), costs: all<{ provider: string; usd: number }>("SELECT provider, SUM(usd) usd FROM spending WHERE video=? GROUP BY provider ORDER BY usd DESC", id), work: progressOf(id, request, list, inProgress(id)), took: workedOn(id), plan: planNow(), planUsed: planUsedBy(id), forecast, fits: current ? [] : alsoFits(request.platforms), posts: listPosts(id, request, inProgress(id)), scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
+  return { id, request, folder: videoFolder(id), steps: list, status: !current ? "ready" : current.state, step: current?.step ?? null, active: inProgress(id), channel: getChannel(request.channel, true).name, spent_usd: spent(id), allowed_usd: allowance(request), costs: all<{ provider: string; usd: number }>("SELECT provider, SUM(usd) usd FROM spending WHERE video=? GROUP BY provider ORDER BY usd DESC", id), work: progressOf(id, request, list, inProgress(id)), took: workedOn(id), plan: planNow(), planUsed: planUsedBy(id), forecast, fits: current ? [] : alsoFits(request.platforms), posts: listPosts(id, request, inProgress(id)), scores: all("SELECT author, score, criteria, comment, timestamp FROM scores WHERE video=? ORDER BY id", id) };
 }
 /** Starting price of AI video scenes, with 8 s clips. Null when the model doesn't say. */
 export async function estimateVideo(name: string, duration: number, formats: number) {
@@ -47,7 +49,12 @@ export async function estimateVideo(name: string, duration: number, formats: num
   const clip = await target.estimate({ model, format: "16:9", seconds: 8 });
   return clip === null ? null : clip * Math.ceil(duration / 8) * formats;
 }
-export const listVideos = () => all<{ id: string; created: string; request: string }>("SELECT id, created, request FROM videos ORDER BY created DESC").map(({ request, ...v }) => { const p = JSON.parse(request) as VideoRequest, l = status(v.id), a = l.find((e) => e.state !== "done"); return { ...v, topic: p.topic, channel: getChannel(p.channel, true).name, active: inProgress(v.id), step: a?.step ?? null, status: a?.state ?? "ready", detail: a?.detail ?? null, work: a ? progressOf(v.id, p, l, inProgress(v.id)) : null }; });
+/** The name the script gave the video, once there is one. */
+function titleOf(id: string, language: string): string | null {
+  const file = path.join(videoFolder(id), `script.${language}.json`);
+  try { return fs.existsSync(file) ? readJson<{ title: string }>(file).title : null; } catch { return null; }
+}
+export const listVideos = () => all<{ id: string; created: string; request: string }>("SELECT id, created, request FROM videos ORDER BY created DESC").map(({ request, ...v }) => { const p = JSON.parse(request) as VideoRequest, l = status(v.id), a = l.find((e) => e.state !== "done"); return { ...v, topic: p.topic, title: titleOf(v.id, p.languages[0]), channel: getChannel(p.channel, true).name, style: p.style, duration: p.duration, language: p.languages[0], active: inProgress(v.id), step: a?.step ?? null, status: a?.state ?? "ready", detail: a?.detail ?? null, work: a ? progressOf(v.id, p, l, inProgress(v.id)) : null }; });
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 const inUse = new Set<string>();
@@ -63,17 +70,19 @@ function claim(id: string) {
 }
 const release = (id: string) => { inUse.delete(id); run("UPDATE videos SET pid=NULL WHERE id=?", id); };
 const inProgress = (id: string) => { const d = one<{ pid: number | null }>("SELECT pid FROM videos WHERE id=?", id)?.pid; return inUse.has(id) || Boolean(d && d !== process.pid && alive(d)); };
-function assertFree(id: string) { if (inProgress(id)) throw new UsageError("Wait for the current step to finish."); }
+export function assertFree(id: string) { if (inProgress(id)) throw new UsageError("Wait for the current step to finish."); }
 
-/** Moves forward until it finishes, needs a person or fails. It can be called again at any time. */
-export async function advance(id: string, notify: (m: string) => void = () => {}): Promise<void> {
+/** What can be made for many videos ahead of time. The rest draws and renders. */
+export const PREPARE = ["script", "translation", "voice"];
+/** Moves forward until it finishes, needs a person or fails. It can be called again at any time. "prepareOnly" stops before the scenes. */
+export async function advance(id: string, notify: (m: string) => void = () => {}, prepareOnly = false): Promise<void> {
   readRequest(id); claim(id);
   let finished = false;
   try {
     for (const e of steps) {
       const s = status(id).find((x) => x.step === e.name)!.state;
       if (s === "done") continue;
-      if (s === "waiting") return;
+      if (s === "waiting" || (prepareOnly && !PREPARE.includes(e.name))) return;
       const p = readRequest(id);
       mark(id, e.name, "running"); setPart(id); notify(`${e.does}...`);
       const start = Date.now(), took = (finished: boolean) => recordRun(id, p, e.name, (Date.now() - start) / 1000, finished);
@@ -85,7 +94,7 @@ export async function advance(id: string, notify: (m: string) => void = () => {}
         notify(`${e.name}: ${detail}`);
         if (wait) return;
         finished = e === steps.at(-1);
-      } catch (error) { took(false); mark(id, e.name, "error", (error as Error).message); throw error; }
+      } catch (error) { took(false); mark(id, e.name, error instanceof PlanLimit ? "pending" : "error", error instanceof PlanLimit ? null : (error as Error).message); throw error; }
     }
     if (finished) await publishAutomatically(id, readRequest(id), notify);
   } finally { setPart(id); release(id); }
@@ -123,6 +132,13 @@ export function redo(id: string, step: string, text = "", scene: string | null =
   if (list[i].state === "pending") throw new UsageError(`The step ${step} hasn't been done yet.`);
   run("INSERT INTO corrections (video, step, scene, text, timestamp) VALUES (?,?,?,?,?)", id, step, scene, text.trim(), now());
   for (const e of steps.slice(i)) mark(id, e.name, "pending");
+  settlePosts(id);
+}
+/** These steps will be done again: a list, or everything from one step on. What didn't change is kept. */
+export function rewind(id: string, from: string | string[]) {
+  assertFree(id);
+  const list = Array.isArray(from) ? from : steps.slice(steps.findIndex((e) => e.name === from)).map((e) => e.name);
+  for (const e of list) if (stateOf(id, e) !== "pending") mark(id, e, "pending");
   settlePosts(id);
 }
 export function limit(id: string, usd: number) {

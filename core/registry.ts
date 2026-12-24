@@ -18,16 +18,16 @@ function atomically<T>(fn: () => T): T {
 /** Copies the templates the first time. After that, whatever the person changes or archives doesn't come back by itself. */
 export function prepare() {
   const version = () => one<{ user_version: number }>("PRAGMA user_version")!.user_version;
-  if (version() >= 3) return;
+  if (version() >= 5) return;
   atomically(() => {
     const before = version(), folder = path.join(ROOT, "templates"), files = (f: string) => fs.readdirSync(f).filter((x) => x.endsWith(".json"));
     if (before < 1) for (const a of files(folder)) insert(readJson<Input>(path.join(folder, a)));
-    // Styles came later, in two batches: whoever already had channels gets only the missing ones.
+    // Styles came later, in batches: whoever already had channels gets only the missing ones.
     for (const a of files(path.join(folder, "styles"))) {
       const { example, ...style } = readJson<Input>(path.join(folder, "styles", a)); // The example's scene stays in the template.
       run("INSERT OR IGNORE INTO styles (id, data) VALUES (?,?)", a.slice(0, -5), JSON.stringify({ colors: [], credit: "", ...style }));
     }
-    stock().exec("PRAGMA user_version=3");
+    stock().exec("PRAGMA user_version=5");
   });
 }
 
@@ -132,5 +132,5 @@ export function getChannel(id: string, allowArchived = false, style?: string): R
   const c = channelExists(id), g = groupExists(c.group_id);
   if (!allowArchived && (c.archived || g.archived)) throw new UsageError(`The channel "${id}" is archived. Restore it to create videos.`);
   const channel = JSON.parse(c.data) as Channel, group = JSON.parse(g.data) as Group, s = styleOf(style ?? channel.style ?? "");
-  return { name: channel.name, group: group.name, tone: channel.tone || group.tone, style: s?.id ?? "", visual: s?.visual ?? (channel.visual || group.visual), guide: s?.guide ?? "", character: channel.character ?? "", colors: s?.colors.length ? s.colors : group.colors, rules: [...group.rules, ...channel.rules], alwaysApprove: group.alwaysApprove, fallback: { languages: channel.languages, platforms: channel.platforms } };
+  return { name: channel.name, group: group.name, tone: channel.tone || group.tone, style: s?.id ?? "", visual: s?.visual ?? (channel.visual || group.visual), guide: s?.guide ?? "", handwritten: Boolean(s?.handwritten), globe: Boolean(s?.globe), character: channel.character ?? "", colors: s?.colors.length ? s.colors : group.colors, rules: [...group.rules, ...channel.rules], alwaysApprove: group.alwaysApprove, fallback: { languages: channel.languages, platforms: channel.platforms } };
 }

@@ -1,4 +1,4 @@
-import type { Origin, Place, Scene, Script, Spot } from "./types.ts";
+import type { GlobeStop, Origin, Place, Scene, Script, Spot } from "./types.ts";
 
 export const SCRIPT_FORMAT = `{"title": "up to 90 characters", "description": "...", "tags": ["..."], "scenes": [{"id": "hook", "line": "...", "visual": "...", "origin": "code", "screen": {"key": "text"}}], "sources": [{"claim": "...", "url": "an address you opened or the calculation"}]}`;
 
@@ -7,9 +7,34 @@ export const REAL_FORMAT = `A "satellite" scene also has "place", and a "museum"
 {"id": "place", "origin": "satellite", "screen": {"country": "Iraq", "countryNote": "as it is today", "place": "Sumer", "note": "south of today's Iraq", "river1": "Euphrates", "city1": "Ur"}, "place": {"countries": ["IRQ"], "region": [[44.6, 32.2], [47.3, 31.4], [45.7, 30.6]], "rivers": [{"key": "river1", "lat": 31.5, "lon": 45.4}], "cities": [{"key": "city1", "lat": 30.96, "lon": 46.1}]}, ...}
 {"id": "cup", "origin": "museum", "screen": {"name": "Stone cup", "date": "3100 to 2900 BC"}, "piece": "1982.1", ...}`;
 
+/** Extra field of the scenes of a style with the globe. */
+export const GLOBE_FORMAT = `In this style, every scene with origin "code" also has "globe", and its screen has only the texts below:
+{"id": "age", "origin": "code", "screen": {"tag": "Peru · South America", "keys": "five thousand years", "number": "5,000", "unit": "years", "from": "Caral", "to": "today"}, "globe": {"countries": ["PER"], "lon": -77.52, "lat": -10.89, "pin": true, "panel": "number"}, ...}`;
+
+/** The globe shows the place of each scene, with at most one panel over it. */
+export function checkGlobe(r: Script) {
+  const e: string[] = [];
+  for (const c of r.scenes) {
+    const g = c.globe, n = `scene ${c.id}`, keys = Object.keys(c.screen);
+    if (c.origin !== "code") continue;
+    if (!g) { e.push(`${n}: needs globe`); continue; }
+    const allowed = g.panel === "number" ? ["tag", "keys", "number", "unit", "from", "to"] : ["tag", "keys"], long = Object.entries({ tag: 34, keys: 90, number: 12, unit: 14, from: 18, to: 18 }).filter(([k, max]) => (c.screen[k] ?? "").length > max).map(([k, max]) => `${k} up to ${max}`);
+    if (!c.screen.tag || !c.screen.keys || (g.panel === "number" && !c.screen.number)) e.push(`${n}: screen needs tag, keys${g.panel === "number" ? " and number" : ""}`);
+    if (keys.some((k) => !allowed.includes(k))) e.push(`${n}: with the panel "${g.panel}", screen accepts only ${allowed.join(", ")}`);
+    if (long.length) e.push(`${n}: too many characters, use ${long.join(", ")}`);
+    if (Boolean(c.screen.from) !== Boolean(c.screen.to)) e.push(`${n}: from and to go together`);
+    const line = ` ${c.line.toLowerCase()} `; if (c.screen.keys && !c.screen.keys.split(/[,、，]/).every((k) => line.includes(k.trim().toLowerCase()))) e.push(`${n}: keys must be words copied from the line, separated by commas`);
+  }
+  const code = r.scenes.filter((c) => c.origin === "code"), drawings = code.filter((c) => c.globe?.panel === "drawing").length;
+  if (code.length > 3 && drawings < code.length / 3) e.push("at least one third of the scenes need the panel drawing, or the video shows only maps");
+  if (e.length) throw new Error(e.join("; "));
+  return r;
+}
+
 const point = (lon: unknown, lat: unknown) => typeof lon === "number" && typeof lat === "number" && Math.abs(lon) <= 180 && Math.abs(lat) <= 75;
 function checkReal(c: Scene, i: number): string[] {
-  const e: string[] = [], n = `scene ${i + 1}`, screen = c.screen ?? {}, need = (keys: string[]) => { for (const k of keys) if (!screen[k]) e.push(`${n}: screen needs the text "${k}"`); };
+  const e: string[] = [], n = `scene ${i + 1}`, screen = c.screen ?? {}, g = c.globe as GlobeStop | undefined, need = (keys: string[]) => { for (const k of keys) if (!screen[k]) e.push(`${n}: screen needs the text "${k}"`); };
+  if (g !== undefined && (typeof g !== "object" || !g || !Array.isArray(g.countries) || g.countries.length > 12 || g.countries.some((x) => typeof x !== "string" || !/^[A-Z]{3}$/.test(x)) || !point(g.lon, g.lat) || typeof g.pin !== "boolean" || !["none", "number", "drawing"].includes(g.panel))) e.push(`${n}: globe needs countries (a list of up to 12 codes of three letters, or empty), lon, lat, pin (true or false) and panel (none, number or drawing)`);
   if (c.origin === "museum") { need(["name"]); if (typeof c.piece !== "string" || !/^\d{1,4}\.[\w.]{1,20}$/.test(c.piece)) e.push(`${n}: piece must be the accession number of the object, such as 1982.1`); }
   if (c.origin !== "satellite") return e;
   const p = c.place as Place | undefined, spots = (v: unknown, name: string, max: number) => {
@@ -23,7 +48,7 @@ function checkReal(c: Scene, i: number): string[] {
 }
 const spot = ({ key, lat, lon }: Spot) => ({ key, lat, lon });
 /** Only the known fields of the real images. */
-const real = (c: Scene) => (c.origin === "satellite" ? { place: { countries: c.place!.countries, region: c.place!.region.map(([a, b]): [number, number] => [a, b]), rivers: c.place!.rivers.map(spot), cities: c.place!.cities.map(spot) } } : c.origin === "museum" ? { piece: c.piece } : {});
+const real = (c: Scene) => (c.origin === "satellite" ? { place: { countries: c.place!.countries, region: c.place!.region.map(([a, b]): [number, number] => [a, b]), rivers: c.place!.rivers.map(spot), cities: c.place!.cities.map(spot) } } : c.origin === "museum" ? { piece: c.piece } : c.origin === "code" && c.globe ? { globe: { countries: c.globe.countries, lon: c.globe.lon, lat: c.globe.lat, pin: c.globe.pin, panel: c.globe.panel } } : {});
 
 export function checkScript(v: unknown, origins: Origin[], base?: Script): Script {
   const errors: string[] = [], r = v as Script;

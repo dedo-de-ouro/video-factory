@@ -33,7 +33,8 @@ Factory.scene((tl, api) => {
 - All visible text comes from `data-text="key"` or `api.text`. Never write fixed text.
 - No network, files, clock, `Math.random`, `setTimeout`, `requestAnimationFrame`, infinite repetition, `@import`, `@font-face` or `@keyframes`.
 - Select by class only, with `api.q`. Never build a selector for `querySelector` with `${...}`. If you need an `id` (SVG gradient), start it with `{{ID}}-`.
-- Fonts: "Archivo Black" for titles and "Inter" (400, 700, 900) for the rest.
+- Fonts: "Archivo Black" for titles and "Inter" (400, 700, 900) for the rest, unless the style asks for other lettering.
+- In a text, words between asterisks are the key ones: highlight them and never show the asterisks.
 - Use `fromTo`. Animate `x`, `y`, `scale`, `rotation` and `opacity`, not `left` or `width`.
 - In SVG groups, position with an outer `<g transform="translate()">` and rotate the inner one with `attr: { transform: "rotate()" }`.
 

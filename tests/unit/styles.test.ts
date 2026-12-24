@@ -13,16 +13,16 @@ let replies: unknown[] = [], asked: string[] = [];
 providers.text["claude-code"] = { isPaid: () => false, ready: () => null, generate: async ({ message }) => { asked.push(message); return { text: JSON.stringify(replies.shift()), usd: 0 }; } };
 
 test("styles: the included ones are valid, and archived ones don't come back", () => {
-  const l = listStyles(); assert.equal(l.length, 20);
+  const l = listStyles(); assert.equal(l.length, 22);
   for (const { id, name, visual, guide, colors, credit } of l) { assert.ok(exampleFile(id), `${id} needs a picture`); assert.ok([0, 5].includes(colors.length), id); const s = readStyle({ name, visual, guide, colors, credit }); assert.equal(s.guide, guide); }
-  archiveStyle("infographic", true); assert.equal(listStyles().filter((s) => !s.archived).length, 19); archiveStyle("infographic", false);
+  archiveStyle("infographic", true); assert.equal(listStyles().filter((s) => !s.archived).length, 21); archiveStyle("infographic", false);
 });
 test("styles: someone who already had channels gets the styles and keeps the rest", () => {
   const before = listGroups().length; run("DELETE FROM styles"); run("PRAGMA user_version=1");
-  assert.equal(listStyles().length, 20); assert.equal(listGroups().length, before);
+  assert.equal(listStyles().length, 22); assert.equal(listGroups().length, before);
   // Whoever had the first four gets the new ones, and what they changed or archived stays.
   run("DELETE FROM styles WHERE id='isometric'"); archiveStyle("bold-ink", true); run("PRAGMA user_version=2");
-  assert.equal(listStyles().length, 20); assert.equal(listStyles().find((s) => s.id === "bold-ink")!.archived, true); archiveStyle("bold-ink", false);
+  assert.equal(listStyles().length, 22); assert.equal(listStyles().find((s) => s.id === "bold-ink")!.archived, true); archiveStyle("bold-ink", false);
 });
 test("styles: the video's choice beats the channel's, which beats the written look", () => {
   const id = createStyle({ ...good, colors: ["#111111", "#222222"] }), channel = createChannel({ group: "science", name: "Stars", languages: ["pt-BR"], platforms: ["youtube"], visual: "written look", style: id, character: "Lia,\nyellow raincoat" });
@@ -33,6 +33,20 @@ test("styles: the video's choice beats the channel's, which beats the written lo
   archiveStyle(id, true); assert.throws(() => prepareRequest({ channel, topic: "Stars", style: id }), /archived/); assert.equal(prepareRequest({ channel, topic: "Stars" }).style, id);
   assert.throws(() => updateStyle("bold-ink", { ...good, name: "Infographic" }), /already a style/);
   assert.throws(() => createChannel({ group: "science", name: "Moons", languages: ["pt-BR"], platforms: ["youtube"], style: "nope" }), /doesn't exist/);
+});
+test("styles: a handwritten one writes its words in the drawing, with no captions there", async () => {
+  assert.throws(() => readStyle({ ...good, handwritten: "yes" }), /true or false/); assert.equal(readStyle(good).handwritten, false);
+  assert.match(describeStyle(getChannel("curiosities", true, "school-chalkboard")), /no caption box/); assert.doesNotMatch(describeStyle(getChannel("curiosities", true, "whiteboard")), /no caption box/);
+  const { compose } = await import("../../composition/compose.ts"), { save, videoFolder } = await import("../../core/config.ts"), at = (...x: string[]) => path.join(videoFolder("board"), ...x);
+  const scene = (id: string, origin: string) => ({ id, line: id, visual: "", origin, screen: {}, piece: "1.1" });
+  save(at("script.en-US.json"), { title: "T", description: "", tags: [], sources: [], scenes: [scene("photo", "museum"), scene("board", "code")] });
+  save(at("voice/en-US/timings.json"), { language: "en-US", duration: 4, scenes: [{ id: "photo", start: 0, end: 2 }, { id: "board", start: 2, end: 4 }], captions: [{ start: 0, end: 2, text: "Said over the photo" }, { start: 2, end: 4, text: "Said over the board" }] });
+  for (const f of ["voice/en-US/full.wav", "scenes/photo-9x16.jpg"]) save(at(f), "x");
+  save(at("scenes/board.html"), "<div class=\"a\"></div><script>Factory.scene(() => {});</script>");
+  const page = async (style: string) => { const folder = await compose("board", prepareRequest({ channel: "curiosities", topic: "Boards", languages: ["en-US"], platforms: ["shorts"], style }), "en-US", "9:16"); return { html: fs.readFileSync(path.join(folder, "index.html"), "utf8"), font: fs.existsSync(path.join(folder, "assets/patrick-hand-latin-400-normal.woff2")) }; };
+  const board = await page("school-chalkboard"), other = await page("whiteboard"), captions = (h: string) => [...h.matchAll(/id="caption-\d+"/g)].length;
+  assert.equal(captions(board.html), 1); assert.match(board.html, /caption-0/); assert.match(board.html, /@font-face/); assert.ok(board.font);
+  assert.equal(captions(other.html), 2); assert.doesNotMatch(other.html, /@font-face/); assert.ok(!other.font);
 });
 test("styles: only opens style texts on GitHub", () => {
   assert.equal(baseAddress("a warm look"), null); assert.equal(baseAddress("file:///c:/x.md"), null);

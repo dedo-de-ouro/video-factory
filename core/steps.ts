@@ -4,10 +4,12 @@ import { evaluate } from "../learning/score.ts";
 import { platforms } from "../platforms/index.ts";
 import { check, generateVideo } from "../composition/hyperframes.ts";
 import { parseScene } from "../composition/scene.ts";
+import { momentsOf, placeBefore } from "../composition/globe.ts";
 import { mediaFile, compose, projectFolder } from "../composition/compose.ts";
 import { buildMap, unknownCountries } from "../composition/satellite.ts";
 import { downloadPiece, findPiece, type Piece } from "../providers/museum.ts";
 import { providers, separate } from "../providers/index.ts";
+import { noteFor } from "./flow.ts";
 import { getChannel } from "./registry.ts";
 import { dataFolder, save, languages, readJson, videoFolder } from "./config.ts";
 import { authorize, extractJson, askChecked, recordCost } from "./ai.ts";
@@ -16,8 +18,8 @@ import type { Part } from "./progress.ts";
 import { describeStyle } from "./styles.ts";
 import { all } from "./database.ts";
 import { formatsOf } from "./request.ts";
-import { REAL_FORMAT, SCRIPT_FORMAT, checkScript } from "./script.ts";
-import { UsageError, type Origin, type VideoRequest, type Gate, type Script, type Timings } from "./types.ts";
+import { GLOBE_FORMAT, REAL_FORMAT, SCRIPT_FORMAT, checkGlobe, checkScript } from "./script.ts";
+import { UsageError, type ReadyChannel, type Origin, type VideoRequest, type Gate, type Script, type Timings } from "./types.ts";
 import { keyOf, inBatches, narrate } from "./voice.ts";
 
 export interface Step { name: string; does: string; gate?: Gate; advance(id: string, p: VideoRequest, notify: (m: string) => void, part?: (p: Part) => void): Promise<string> }
@@ -32,7 +34,7 @@ const originsOf = (p: VideoRequest): Origin[] => (p.scenes === "auto" ? EVERY.fi
 async function checkSources(r: Script, p: VideoRequest): Promise<Script> {
   const errors = await Promise.all(r.scenes.map(async (c) => {
     try {
-      const unknown = c.place ? await unknownCountries(c.place.countries) : [];
+      const codes = c.place?.countries ?? c.globe?.countries, unknown = codes ? await unknownCountries(codes) : [];
       if (unknown.length) return `scene ${c.id}: the map has no country with the code ${unknown.join(", ")}`;
       if (c.piece && !await findPiece(c.piece)) return `scene ${c.id}: the museum has no free picture for the object ${c.piece}. Choose one that you found in its catalog`;
     } catch { /* no answer: it isn't the script's fault */ }
@@ -43,16 +45,59 @@ async function checkSources(r: Script, p: VideoRequest): Promise<Script> {
   return r;
 }
 
+/** Words written in the drawing take the place of captions, so the script chooses them. */
+const WRITTEN = `In this style, the scenes with origin code have no captions: people read what is written in the drawing. In them, screen has one or two texts, "t1" and "t2", one for each moment of the scene. Each is a short sentence of 3 to 6 words, taken from what the line says at that moment, with its key words between asterisks, only one part in each text: "Water left *rich mud*". Describe in visual one large drawing for each text.`;
+
+/** The globe is drawn by the factory: the script only says where it stops and what opens over it. */
+const GLOBE = `In this style, one drawn globe runs under the whole video and travels from place to place. The factory draws the globe, the countries, the pin, the numbers and the words of the narration. In each scene with origin code:
+- "globe" is where the camera stops. "countries": the countries of today to highlight, or an empty list to show the whole Earth. "lon" and "lat": the exact place the line is about, inside those countries. "pin": true to mark that point. Keep the same values in a row while the subject stays in one place; travel only when the story does.
+- "panel" is what opens over it. "number": one big number, with "number" and "unit" in screen, and optionally "from" and "to", the ends of a line of time or distance. "drawing": an illustration, described in visual. "none": only the map, for arriving at a place.
+- Open with the place, in at most 5 seconds. After that, most scenes have the panel drawing. Never two scenes with the panel none in a row.
+- In a drawing, visual describes one clear picture without any text: the main thing up close, where it is, the light and one thing that moves. No maps or globes in it.
+- screen has only "tag", a label of up to 34 characters with the place or the subject, "keys", with the 1 to 3 most important words of the line copied from it and separated by commas, and the texts of the number.`;
+
+function checkWritten(r: Script) {
+  const wrong = r.scenes.filter((c) => c.origin === "code" && (!c.screen.t1 || Object.entries(c.screen).some(([k, t]) => !/^t[12]$/.test(k) || t.length > 50 || !/^[^*]*\*[^*]+\*[^*]*$/.test(t)))).map((c) => c.id);
+  if (wrong.length) throw new Error(`${wrong.join(", ")}: screen needs "t1", and may have "t2", each with up to 50 characters and exactly one part between asterisks`);
+  return r;
+}
+
+/** Who made each part, when it isn't the AI chosen for the step. */
+export interface Authors { script?: string; scenes: Record<string, string>; drawings: Record<string, string> }
+export const authorsOf = (id: string): Authors => { const f = fileOf(id, "authors.json"); return fs.existsSync(f) ? readJson<Authors>(f) : { scenes: {}, drawings: {} }; };
+export const saveAuthors = (id: string, a: Authors) => save(fileOf(id, "authors.json"), a);
+
+/** What a style asks from the script, besides the usual checks. */
+export function checkForStyle(r: Script, channel: ReadyChannel) { if (channel.globe) checkGlobe(r); return channel.handwritten ? checkWritten(r) : r; }
+const channelText = (p: VideoRequest, channel: ReadyChannel) => `Channel: ${channel.name}, from the group ${channel.group}. Tone: ${channel.tone}. Visual style: ${channel.visual}.${channel.character ? `\nRecurring character, to be used whenever a person is needed: ${channel.character}` : ""}\nChannel rules:\n${channel.rules.map((x) => `- ${x}`).join("\n")}\n\nTopic: ${p.topic}\nDuration: ${p.duration} seconds, about ${Math.round(p.duration * 2.4)} spoken words in total.\nWrite the script in this language: ${languages()[p.languages[0]].name}.`;
+const styleText = (channel: ReadyChannel) => `${channel.handwritten ? `\n${WRITTEN}` : ""}${channel.globe ? `\n${GLOBE}\n${GLOBE_FORMAT}` : ""}`;
+/** Writes the script. "again" is a script to be rewritten with the same facts, which needs no web search. */
+export async function writeScript(id: string, p: VideoRequest, corrections: string[], current: string, again = false): Promise<Script> {
+  const channel = getChannel(p.channel, true, p.style), origins = originsOf(p);
+  return askChecked({
+    video: id, request: p, step: "script", role: "script", skill: "script", search: !again,
+    message: `${channelText(p, channel)}\nAllowed scene origins: ${origins.join(", ")}.${styleText(channel)}${noteFor(p, "script")}${current ? again ? `\n\nThe person wants another version of the script below. Write it again in your own way, with other words and a better flow. You can't search the web now: use only its facts and keep its sources.\n${current}` : `\n\nCurrent script, to be corrected:\n${current}` : ""}${asRequests(corrections)}\n\nReply only with a JSON object in this format:\n${SCRIPT_FORMAT}${origins.some(isReal) ? `\n${REAL_FORMAT}` : ""}${p.scenes === "satellite" ? "\nThe first scene must be a satellite one." : ""}`,
+  }, (t) => checkSources(checkForStyle(checkScript(extractJson(t), origins), channel), p));
+}
+/** Another way of saying one scene. The rest of the script stays as it is. */
+export async function writeLine(id: string, p: VideoRequest, r: Script, scene: string, reason: string): Promise<Script> {
+  const channel = getChannel(p.channel, true, p.style), c = r.scenes.find((x) => x.id === scene)!;
+  return askChecked({
+    video: id, request: p, step: "script", role: "script", skill: "script",
+    message: `${channelText(p, channel)}${styleText(channel)}${noteFor(p, "script")}\n\nThe script is ready. The person wants another version of only one scene, "${scene}":\n${JSON.stringify(r, null, 2)}\n\nWrite that scene again in your own way. It must follow the scene before and lead to the next one, with a similar length. You can't search the web now: use only facts already in the script.${asRequests(reason ? [reason] : [])}\n\nReply only with this JSON object, keeping the keys of screen: ${JSON.stringify({ line: "...", screen: c.screen })}`,
+  }, (t) => {
+    const x = extractJson(t) as { line?: string; screen?: Record<string, string> };
+    if (!x.screen || typeof x.screen !== "object" || Object.keys(x.screen).sort().join() !== Object.keys(c.screen).sort().join()) throw new Error(`screen must have only these keys: ${Object.keys(c.screen).join(", ")}`);
+    return checkForStyle(checkScript({ ...r, scenes: r.scenes.map((s) => (s.id === scene ? { ...s, line: x.line, screen: x.screen } : s)) }, EVERY), channel);
+  });
+}
+
 const script: Step = {
   name: "script", does: "Researches and writes the script", gate: "script",
   async advance(id, p) {
-    const channel = getChannel(p.channel, true, p.style), language = p.languages[0], file = fileOf(id, `script.${language}.json`), corrections = correctionsFor(id, "script"), origins = originsOf(p);
-    const current = corrections.length && fs.existsSync(file) ? `\n\nCurrent script, to be corrected:\n${fs.readFileSync(file, "utf8")}` : "";
-    const r = await askChecked({
-      video: id, request: p, step: "script", role: "script", skill: "script", search: true,
-      message: `Channel: ${channel.name}, from the group ${channel.group}. Tone: ${channel.tone}. Visual style: ${channel.visual}.${channel.character ? `\nRecurring character, to be used whenever a person is needed: ${channel.character}` : ""}\nChannel rules:\n${channel.rules.map((x) => `- ${x}`).join("\n")}\n\nTopic: ${p.topic}\nDuration: ${p.duration} seconds, about ${Math.round(p.duration * 2.4)} spoken words in total.\nWrite the script in this language: ${languages()[language].name}.\nAllowed scene origins: ${origins.join(", ")}.${current}${asRequests(corrections)}\n\nReply only with a JSON object in this format:\n${SCRIPT_FORMAT}${origins.some(isReal) ? `\n${REAL_FORMAT}` : ""}${p.scenes === "satellite" ? "\nThe first scene must be a satellite one." : ""}`,
-    }, (t) => checkSources(checkScript(extractJson(t), origins), p));
-    save(file, r);
+    const file = fileOf(id, `script.${p.languages[0]}.json`), corrections = correctionsFor(id, "script");
+    const r = await writeScript(id, p, corrections, corrections.length && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
+    save(file, r); saveAuthors(id, { script: p.providers.script, scenes: {}, drawings: {} });
     return `${r.scenes.length} scenes, ${r.sources.length} sources`;
   },
 };
@@ -62,11 +107,11 @@ const translation: Step = {
   async advance(id, p) {
     const base = readScript(id, p.languages[0]), corrections = correctionsFor(id, "translation");
     await inBatches(p.languages.slice(1), 2, async (i) => {
-      const file = fileOf(id, `script.${i}.json`), key = keyOf(base, corrections, p.providers.translation), stamp = fileOf(id, `script.${i}.key.json`);
+      const file = fileOf(id, `script.${i}.json`), key = keyOf(base, corrections, p.providers.translation, ...(p.notes?.translation ? [p.notes.translation] : [])), stamp = fileOf(id, `script.${i}.key.json`);
       if (fs.existsSync(stamp) && readJson<{ key: string }>(stamp).key === key) return;
       save(file, await askChecked({
         video: id, request: p, step: "translation", role: "translation", skill: "translation",
-        message: `Adapt from ${languages()[p.languages[0]].name} to ${languages()[i].name}. Reply only with the complete JSON object, in the same format.${asRequests(corrections)}\n\n${JSON.stringify(base, null, 2)}`,
+        message: `Adapt from ${languages()[p.languages[0]].name} to ${languages()[i].name}. Reply only with the complete JSON object, in the same format.${noteFor(p, "translation")}${asRequests(corrections)}\n\n${JSON.stringify(base, null, 2)}`,
       }, (t) => checkScript(extractJson(t), EVERY, base)));
       save(stamp, { key });
     });
@@ -96,38 +141,55 @@ export async function estimateMedia(id: string, p: VideoRequest) {
   return { usd, unknown, paidCount };
 }
 
+/** What drawing a scene needs, the same for all of them. */
+interface Studio { channel: ReadyChannel; r: Script; t: Timings; cast: string }
+export async function openStudio(id: string, p: VideoRequest, notify: (m: string) => void = () => {}): Promise<Studio> {
+  const channel = getChannel(p.channel, true, p.style), language = p.languages[0], r = readScript(id, language), t = readJson<Timings>(fileOf(id, "voice", language, "timings.json"));
+  // Scenes are drawn apart. Without one drawing for all of them, the character would change from scene to scene.
+  let cast = "";
+  if (channel.character && r.scenes.some((c) => c.origin === "code")) {
+    const file = path.join(dataFolder(), "characters", `${keyOf(channel.character, channel.visual, channel.guide, channel.colors)}.svg`);
+    if (!fs.existsSync(file)) {
+      notify("drawing the character");
+      save(file, await askChecked({ video: id, request: p, step: "scenes", role: "scenes", skill: "character", message: `Character sheet: ${channel.character}\n${describeStyle(channel)}\n\nReply with a single <svg viewBox="0 0 400 800">, with up to 12,000 characters and nothing else. Use only g, path, circle, ellipse, rect, line, polyline and polygon, with colors in attributes. No ids, gradients, comments or text.` }, readCharacter));
+    }
+    cast = `\nRecurring character. When a person appears in this scene, copy this drawing and pose or animate its groups. Keep the same face, hair, clothes, proportions and colors:\n${fs.readFileSync(file, "utf8")}`;
+  }
+  return { channel, r, t, cast };
+}
+/** Asks for the drawing of one scene and returns its HTML. */
+export function drawScene(id: string, p: VideoRequest, { channel, r, t, cast }: Studio, i: number, current: string, extra = ""): Promise<string> {
+  const c = r.scenes[i], { start, end } = t.scenes[i];
+  const lines = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6), f = lines.map((l) => `${(l.start - start).toFixed(2)}s "${l.text}"`).join("\n");
+  return askChecked({
+    video: id, request: p, step: "scenes", role: "scenes", skill: "scene",
+    message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle(channel)}${cast}${noteFor(p, "scenes")}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s${channel.globe ? `\nThe panel opens at ${momentsOf(c.globe!, placeBefore(r, i), end - start, lines.map((l) => ({ start: l.start - start }))).opens!.toFixed(2)} s. Start the movement there; before that nobody sees it.` : ""}\nLines:\n${f}\n${channel.globe ? "" : `On-screen texts: ${JSON.stringify(c.screen)}`}${current ? `\n\nCurrent scene, to be corrected:\n${current}` : ""}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
+  }, (txt) => { const html = (txt.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? txt).trim(); parseScene(html, c.id); return html; });
+}
+export const problemsFound = (l: { format?: string; message: string; tip: string }[]) => `\n\nThe automatic check found these problems. Fix the real ones and keep the rest:\n${[...new Set(l.map((x) => `- ${x.format ? `(${x.format}) ` : ""}${x.message} ${x.tip}`))].slice(0, 12).join("\n")}`;
+/** A drawing the person chose stays while what it shows is the same, whoever draws the others. */
+export const chosenKey = (id: string, c: Script["scenes"][number]) => keyOf("chosen", c.line, c.visual, c.screen, correctionsFor(id, "scenes", c.id));
+
 const scenes: Step = {
   name: "scenes", does: "Creates the scenes and checks the composition",
   async advance(id, p, notify, part = () => {}) {
-    const channel = getChannel(p.channel, true, p.style), language = p.languages[0], r = readScript(id, language), t = readJson<Timings>(fileOf(id, "voice", language, "timings.json"));
+    const studio = await openStudio(id, p, notify), { channel, r, t } = studio, language = p.languages[0];
     fs.mkdirSync(fileOf(id, "scenes"), { recursive: true });
-    // Scenes are drawn apart. Without one drawing for all of them, the character would change from scene to scene.
-    let cast = "";
-    if (channel.character && r.scenes.some((c) => c.origin === "code")) {
-      const file = path.join(dataFolder(), "characters", `${keyOf(channel.character, channel.visual, channel.guide, channel.colors)}.svg`);
-      if (!fs.existsSync(file)) {
-        notify("drawing the character");
-        save(file, await askChecked({ video: id, request: p, step: "scenes", role: "scenes", skill: "character", message: `Character sheet: ${channel.character}\n${describeStyle(channel)}\n\nReply with a single <svg viewBox="0 0 400 800">, with up to 12,000 characters and nothing else. Use only g, path, circle, ellipse, rect, line, polyline and polygon, with colors in attributes. No ids, gradients, comments or text.` }, readCharacter));
-      }
-      cast = `\nRecurring character. When a person appears in this scene, copy this drawing and pose or animate its groups. Keep the same face, hair, clothes, proportions and colors:\n${fs.readFileSync(file, "utf8")}`;
-    }
     const buildScene = async (i: number, extra = "") => {
-      const c = r.scenes[i], { start, end } = t.scenes[i], file = fileOf(id, "scenes", `${c.id}.html`);
-      const f = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => `${(l.start - start).toFixed(2)}s "${l.text}"`).join("\n");
-      const current = fs.existsSync(file) && (extra || correctionsFor(id, "scenes", c.id).length) ? `\n\nCurrent scene, to be corrected:\n${fs.readFileSync(file, "utf8")}` : "";
-      save(file, await askChecked({
-        video: id, request: p, step: "scenes", role: "scenes", skill: "scene",
-        message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle(channel)}${cast}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s\nLines:\n${f}\nOn-screen texts: ${JSON.stringify(c.screen)}${current}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
-      }, (txt) => { const html = (txt.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? txt).trim(); parseScene(html, c.id); return html; }));
+      const c = r.scenes[i], file = fileOf(id, "scenes", `${c.id}.html`);
+      save(file, await drawScene(id, p, studio, i, fs.existsSync(file) && (extra || correctionsFor(id, "scenes", c.id).length) ? fs.readFileSync(file, "utf8") : "", extra));
     };
     /** True when the scene was made now, and not kept from before. */
     const make = async (c: Script["scenes"][number], i: number): Promise<boolean> => {
       const [ini, end] = [t.scenes[i].start, t.scenes[i].end], stamp = fileOf(id, "scenes", `${c.id}.key.json`);
-      const key = keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - ini, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character] : isReal(c.origin) ? [c.place, c.piece] : c.origin === "stock" ? "" : p.providers[c.origin as "image" | "video"], correctionsFor(id, "scenes", c.id));
-      const same = fs.existsSync(stamp) && readJson<{ key: string }>(stamp).key === key;
+      const key = keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - ini, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character, ...(p.notes?.scenes ? [p.notes.scenes] : []), ...(channel.handwritten ? [true] : []), ...(c.globe ? [c.globe.panel, i ? placeBefore(r, i) : null, c.globe] : [])] : isReal(c.origin) ? [c.place, c.piece] : c.origin === "stock" ? "" : p.providers[c.origin as "image" | "video"], correctionsFor(id, "scenes", c.id));
+      const last = fs.existsSync(stamp) ? readJson<{ key: string; chosen?: string }>(stamp) : null, same = last !== null && (last.key === key || last.chosen === chosenKey(id, c));
+      // The factory draws the map and the numbers by itself.
+      if (channel.globe && c.globe && c.globe.panel !== "drawing") return false;
       if (c.origin === "code") {
         if (same && fs.existsSync(fileOf(id, "scenes", `${c.id}.html`))) return false;
         notify(`building scene ${c.id}`); await buildScene(i);
+        const a = authorsOf(id); if (a.drawings[c.id]) { delete a.drawings[c.id]; saveAuthors(id, a); }
       } else if (c.origin === "satellite" || c.origin === "museum") {
         for (const f of formatsOf(p)) {
           const output = mediaFile(id, c.id, f, c.origin);
@@ -143,13 +205,13 @@ const scenes: Step = {
         const name = c.origin === "stock" ? "pexels" : p.providers[c.origin], { provider, model = "" } = separate(name), target = providers[c.origin][provider], seconds = end - ini;
         // Marks the scene as its own before generating, so a crash halfway doesn't pay twice for the same format.
         if (!same && f === formatsOf(p)[0]) for (const g of formatsOf(p)) fs.rmSync(mediaFile(id, c.id, g, c.origin), { force: true });
-        if (c.origin !== "stock") { authorize(id, p, await target.estimate({ model, format: f, seconds }), `Scene ${c.id} by ${name}`); }
+        if (c.origin !== "stock") { authorize(id, p, await target.estimate({ model, format: f, seconds }), `Scene ${c.id} by ${name}`, name); }
         notify(`generating ${c.id} in ${f} by ${name}`);
         const cost = await target.generate({ description: c.origin === "stock" ? c.visual : `${c.visual}\nStyle: ${channel.visual}.${channel.character ? ` Recurring character, when a person appears: ${channel.character}.` : ""} No text or logos.${asRequests(correctionsFor(id, "scenes", c.id))}`, format: f, model, seconds, output });
         recordCost(id, "scenes", name, cost.usd);
         save(stamp, { key });
       }
-      save(stamp, { key });
+      if (!same) save(stamp, { key });
       return !same;
     };
     const count = { done: 0, made: 0, total: r.scenes.length }; part({ ...count });
@@ -163,7 +225,7 @@ const scenes: Step = {
     if (withError.length) {
       notify(`fixing ${withError.map((x) => x.c.id).join(", ")}`);
       const before = new Map(withError.map((x) => [x.c.id, fs.readFileSync(fileOf(id, "scenes", `${x.c.id}.html`), "utf8")])), seriousOnes = findings.filter((x) => x.serious).length;
-      await inBatches(withError, 3, ({ i, a }) => buildScene(i, `\n\nThe automatic check found these problems. Fix the real ones and keep the rest:\n${[...new Set(a.map((x) => `- (${x.format}) ${x.message} ${x.tip}`))].slice(0, 12).join("\n")}`));
+      await inBatches(withError, 3, ({ i, a }) => buildScene(i, problemsFound(a)));
       const after = await refresh();
       // Only keeps the fix if it made things better.
       if (after.filter((x) => x.serious).length <= seriousOnes) findings = after;

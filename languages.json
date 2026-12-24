@@ -2,16 +2,30 @@
   "pt-BR": {
     "name": "Brazilian Portuguese",
     "voice": "pt-BR-AntonioNeural",
-    "speed": "+6%"
+    "speed": "+6%",
+    "voices": {
+      "pt-BR-AntonioNeural": "male",
+      "pt-BR-FranciscaNeural": "female"
+    }
   },
   "en-US": {
     "name": "US English",
     "voice": "en-US-BrianNeural",
-    "speed": "+0%"
+    "speed": "+0%",
+    "voices": {
+      "en-US-BrianNeural": "male",
+      "en-US-AndrewNeural": "male",
+      "en-US-AvaNeural": "female",
+      "en-US-EmmaNeural": "female"
+    }
   },
   "es-MX": {
     "name": "Mexican Spanish",
     "voice": "es-MX-JorgeNeural",
-    "speed": "+0%"
+    "speed": "+0%",
+    "voices": {
+      "es-MX-JorgeNeural": "male",
+      "es-MX-DaliaNeural": "female"
+    }
   }
 }

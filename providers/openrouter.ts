@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { save, readJson } from "../core/config.ts";
 import { UsageError } from "../core/types.ts";
-import type { Media, Text, Voice } from "./types.ts";
+import type { Media, Text, TextRequest, Voice } from "./types.ts";
 
 const origin = () => process.env.OPENROUTER_API_ORIGIN || "https://openrouter.ai";
 const key = () => process.env.OPENROUTER_API_KEY || (() => { throw new UsageError("OPENROUTER_API_KEY is missing from the .env file"); })();
@@ -22,7 +22,7 @@ async function call(route: string, body?: unknown, timeoutMs = 300_000): Promise
 const requireModel = (m?: string) => m || (() => { throw new UsageError('Enter the model, for example "openrouter/anthropic/claude-sonnet-5-6".'); })();
 
 export interface FreeModel { id: string; name: string; drawing: number | null; intelligence: number | null; sees: boolean }
-interface ListedModel { id: string; name: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] }; top_provider?: { max_completion_tokens?: number | null }; supported_parameters?: string[]; benchmarks?: { design_arena?: { category: string; elo: number }[]; artificial_analysis?: { intelligence_index?: number | null } } }
+interface ListedModel { id: string; name: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] }; top_provider?: { max_completion_tokens?: number | null }; supported_parameters?: string[]; pricing?: { prompt?: string; completion?: string }; benchmarks?: { design_arena?: { category: string; elo: number }[]; artificial_analysis?: { intelligence_index?: number | null } } }
 /** The free text models that can write a scene, best first. The scores are the ones OpenRouter publishes; a model nobody tested has none. */
 export function pickFree(all: ListedModel[]): FreeModel[] {
   // "~" is another name for a model already on the list. Without "temperature", the model only calls tools and never writes.
@@ -30,11 +30,19 @@ export function pickFree(all: ListedModel[]): FreeModel[] {
     .map((m) => ({ id: m.id, name: m.name.replace(/\s*\(free\)\s*$/i, ""), drawing: m.benchmarks?.design_arena?.find((x) => x.category === "svg")?.elo ?? null, intelligence: m.benchmarks?.artificial_analysis?.intelligence_index ?? null, sees: Boolean(m.architecture?.input_modalities?.includes("image")) }))
     .sort((a, b) => (b.drawing ?? 0) - (a.drawing ?? 0) || (b.intelligence ?? 0) - (a.intelligence ?? 0) || a.name.localeCompare(b.name));
 }
-let freeList: { at: number; models: FreeModel[] } | undefined;
+export interface PaidModel { id: string; name: string; sees: boolean; /** Dollars per million tokens, written and read by the AI. */ writes: number; reads: number }
+export function pickPaid(all: ListedModel[]): PaidModel[] {
+  return all.filter((m) => !m.id.startsWith("~") && Number(m.pricing?.completion) > 0 && m.architecture?.output_modalities?.join() === "text" && (m.top_provider?.max_completion_tokens ?? 16_000) >= 16_000)
+    .map((m) => ({ id: m.id, name: m.name, sees: Boolean(m.architecture?.input_modalities?.includes("image")), writes: Number(m.pricing!.completion) * 1e6, reads: Number(m.pricing!.prompt) * 1e6 })).sort((a, b) => a.name.localeCompare(b.name));
+}
+let freeList: { at: number; models: FreeModel[]; paid: PaidModel[] } | undefined;
 /** The list changes often, so it is read again every hour, or at once when `fresh`. If reading fails, the previous list stays. */
-export async function freeModels(fresh = false): Promise<{ at: number | null; models: FreeModel[] }> {
-  if (ready()) return { at: null, models: [] };
-  if (fresh || !freeList || Date.now() - freeList.at > 3_600_000) freeList = { at: Date.now(), models: pickFree(((await (await call("/models", undefined, 20_000)).json()) as { data: ListedModel[] }).data) };
+export async function freeModels(fresh = false): Promise<{ at: number | null; models: FreeModel[]; paid: PaidModel[] }> {
+  if (ready()) return { at: null, models: [], paid: [] };
+  if (fresh || !freeList || Date.now() - freeList.at > 3_600_000) {
+    const { data } = (await (await call("/models", undefined, 20_000)).json()) as { data: ListedModel[] };
+    freeList = { at: Date.now(), models: pickFree(data), paid: pickPaid(data) };
+  }
   return freeList;
 }
 
@@ -42,17 +50,25 @@ export const text: Text = {
   // OpenRouter charges for web search even when the model is free.
   isPaid: (m, search) => Boolean(search) || !m?.endsWith(":free"),
   ready,
-  async generate({ system, message, model, search, images = [] }) {
-    const pictures = images.map((a) => ({ type: "image_url", image_url: { url: `data:image/${path.extname(a).slice(1).replace("jpg", "jpeg")};base64,${fs.readFileSync(a, "base64")}` } }));
-    const j = await (await call("/chat/completions", {
-      model: requireModel(model), messages: [{ role: "system", content: system }, { role: "user", content: pictures.length ? [{ type: "text", text: message }, ...pictures] : message }],
-      ...(search ? { plugins: [{ id: "web" }] } : {}), usage: { include: true },
-    }, 900_000)).json() as { choices?: { message?: { content?: string } }[]; usage?: { cost?: number } };
-    const t = j.choices?.[0]?.message?.content;
-    if (!t) throw new Error("OpenRouter returned an empty reply.");
-    return { text: t, usd: j.usage?.cost ?? 0 };
+  async generate(r) {
+    if (r.model !== "best:free") return write(r);
+    // The best one may be busy, so two others get a chance.
+    const l = (await freeModels()).models.filter((m) => !r.images?.length || m.sees).slice(0, 3); let last: unknown;
+    if (!l.length) throw new UsageError("OpenRouter has no free model for this right now.");
+    for (const m of l) try { return await write({ ...r, model: m.id }); } catch (e) { if (e instanceof UsageError) throw e; last = e; }
+    throw last;
   },
 };
+async function write({ system, message, model, search, images = [] }: TextRequest) {
+  const pictures = images.map((a) => ({ type: "image_url", image_url: { url: `data:image/${path.extname(a).slice(1).replace("jpg", "jpeg")};base64,${fs.readFileSync(a, "base64")}` } }));
+  const j = await (await call("/chat/completions", {
+    model: requireModel(model), messages: [{ role: "system", content: system }, { role: "user", content: pictures.length ? [{ type: "text", text: message }, ...pictures] : message }],
+    ...(search ? { plugins: [{ id: "web" }] } : {}), usage: { include: true },
+  }, 900_000)).json() as { choices?: { message?: { content?: string } }[]; usage?: { cost?: number } };
+  const t = j.choices?.[0]?.message?.content;
+  if (!t) throw new Error("OpenRouter returned an empty reply.");
+  return { text: t, usd: j.usage?.cost ?? 0 };
+}
 
 export const voice: Voice = {
   isPaid: true, ready,

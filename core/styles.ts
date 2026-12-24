@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { check, snapshot } from "../composition/hyperframes.ts";
 import { compose } from "../composition/compose.ts";
+import { momentsOf, PANEL } from "../composition/globe.ts";
 import { parseScene } from "../composition/scene.ts";
 import { askPlan, extractJson, instructions } from "./ai.ts";
 import { dataFolder, ROOT, save, videoFolder } from "./config.ts";
@@ -10,15 +11,18 @@ import { all, one, run } from "./database.ts";
 import { execute, ffmpeg } from "./process.ts";
 import { freeId, prepare, reader } from "./registry.ts";
 import { prepareRequest } from "./request.ts";
-import { UsageError, type Style } from "./types.ts";
+import { UsageError, type GlobeStop, type Style } from "./types.ts";
 
 type Input = Record<string, unknown>;
 interface Row { id: string; data: string; archived: number }
 const LIMITS = "Limits in characters: name 60, visual 600, guide 8000.";
 
 export function readStyle(e: Input): Omit<Style, "id" | "archived"> {
-  const l = reader(e, ["name", "visual", "guide", "colors", "credit"]);
-  const s = { name: l.text("name", "the style name", 60, true), visual: l.text("visual", "the look", 600, true), guide: l.long("guide", "The drawing guide", 8000), colors: l.list("colors", "Colors", 6, (x) => /^#[0-9a-f]{6}$/i.test(x)), credit: l.text("credit", "the source", 300) };
+  const l = reader(e, ["name", "visual", "guide", "colors", "credit", "handwritten", "globe"]);
+  const s = { name: l.text("name", "the style name", 60, true), visual: l.text("visual", "the look", 600, true), guide: l.long("guide", "The drawing guide", 8000), colors: l.list("colors", "Colors", 6, (x) => /^#[0-9a-f]{6}$/i.test(x)), credit: l.text("credit", "the source", 300), handwritten: e.handwritten === true, globe: e.globe === true };
+  if (e.handwritten !== undefined && typeof e.handwritten !== "boolean") l.errors.push("handwritten accepts true or false.");
+  if (e.globe !== undefined && typeof e.globe !== "boolean") l.errors.push("globe accepts true or false.");
+  if (s.handwritten && s.globe) l.errors.push("Choose either handwritten words or the globe.");
   l.end(); return s;
 }
 const exists = (id: string) => { prepare(); const s = one<Row>("SELECT * FROM styles WHERE id=?", id); if (!s) throw new UsageError(`Style "${id}" doesn't exist.`); return s; };
@@ -84,9 +88,24 @@ export const exampleFile = (id: string) => { if (!/^[a-z0-9-]+$/.test(id)) retur
 const exampleVersion = (id: string) => { const f = exampleFile(id); return f && Math.round(fs.statSync(f).mtimeMs); };
 
 /** What tells the AI how to draw, in a video or in an example. */
-export const describeStyle = (s: { visual: string; guide: string; colors: string[] }) => `Visual style: ${s.visual}.\nColors: ${s.colors.join(", ")}${s.guide ? `\nDrawing guide, to be followed within the technical rules:\n${s.guide}` : ""}`;
+/** A handwritten style has no captions: the words belong to the drawing, so they need their own room. */
+const HANDWRITTEN = `
+Lettering, which replaces the usual rules for fonts, texts and captions:
+- The factory writes the words, always large and in the same place. You never draw a text, and never use data-text or api.text.
+- Call api.write("t1", start, end, { color, key, line }) once for each on-screen text, with the colors of the words, of the key words and of the line under them. It writes the text from \`start\`, when the voice says it, and wipes it at \`end\`. Leave \`end\` as undefined for the last one.
+- There is no caption box in this scene.
+- Portrait: keep the box from 80 to 900 px across and from 750 to 1260 px down empty. The drawings go above it, between 90 and 940 px across and 110 and 730 px down. One drawing alone is at least 800 px wide and 480 px high. Two are stacked, with an arrow down, each at least 600 px wide. Below 1270 px there is only the background, or one light detail.
+- Landscape: keep the box from 1040 to 1740 px across empty. The drawings go on the left, between 160 and 1000 px across and 130 and 950 px down.
+- Before a new drawing comes in, wipe the previous one, unless the line links them.`;
+/** Over the globe, the AI only draws what goes inside a frame. */
+const ON_GLOBE = `
+This drawing goes inside a framed panel, which replaces the usual rules for texts, captions, safe areas and the sizes of portrait and landscape:
+- The scene is always ${PANEL.w} px wide and ${PANEL.h} px high, in every format: api.W and api.H. Use fixed positions inside it, and one <svg viewBox="0 0 ${PANEL.w} ${PANEL.h}"> for the picture.
+- The factory draws the frame, the map behind it, the words and the numbers, and opens and closes the panel. Draw no border, title, caption, letter, number, label, map or globe, and never use data-text or api.text.
+- Fill the whole panel, corner to corner. The main thing is large, whole, near the middle and at least 40 px from the edges.`;
+export const describeStyle = (s: { visual: string; guide: string; colors: string[]; handwritten?: boolean; globe?: boolean }) => `Visual style: ${s.visual}.\nColors: ${s.colors.join(", ")}${s.guide ? `\nDrawing guide, to be followed within the technical rules:\n${s.guide}` : ""}${s.handwritten ? HANDWRITTEN : ""}${s.globe ? ON_GLOBE : ""}`;
 
-interface Sample { line: string; visual: string; screen: Record<string, string> }
+interface Sample { line: string; visual: string; screen: Record<string, string>; globe?: GlobeStop }
 const SAMPLE: Sample = { line: "A small boat crosses three kilometers of sea and finds an island.", visual: "one person in a small boat on the sea at sunset, reaching out toward an island with a lighthouse. By second 3 everything is in place", screen: { title: "Land!", distance: "3 km" } };
 /** Most styles share one scene, which makes them easy to compare. An included style may bring one that suits it better. */
 const sampleOf = (id: string) => { const f = path.join(ROOT, "templates/styles", `${id}.json`); return (fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, "utf8")) as { example?: Sample }).example : null) ?? SAMPLE; };
@@ -97,14 +116,14 @@ export async function makeExample(id: string): Promise<void> {
   if (drawing.has(id)) return;
   drawing.add(id); problems.delete(id);
   // A sibling of the videos folder, so that the example never shows up as a video.
-  const project = path.join("..", "styles", id, "work"), folder = videoFolder(project), at = (...x: string[]) => path.join(folder, ...x), { line, visual, screen } = sampleOf(id);
+  const project = path.join("..", "styles", id, "work"), folder = videoFolder(project), at = (...x: string[]) => path.join(folder, ...x), { line, visual, screen, globe = s.globe ? { countries: ["PRT"], lon: -9.1, lat: 38.7, pin: true, panel: "drawing" as const } : undefined } = sampleOf(id);
   try {
-    const ask = (extra = "") => askPlan(instructions("scene", ""), `ID: example\n${describeStyle({ ...s, colors: s.colors.length ? s.colors : PALETTE })}\nScene 1 of 1.\n\nRequested visual: ${visual}, in a rich composition that shows the style at its best.\nDuration: ${SECONDS.toFixed(2)} s\nLines:\n0.00s "${line}"\nOn-screen texts: ${JSON.stringify(screen)}${extra}`, (t) => { const html = (t.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? t).trim(); parseScene(html, "example"); return html; });
+    const ask = (extra = "") => askPlan(instructions("scene", ""), `ID: example\n${describeStyle({ ...s, colors: s.colors.length ? s.colors : PALETTE })}\nScene 1 of 1.\n\nRequested visual: ${visual}, in a rich composition that shows the style at its best.\nDuration: ${SECONDS.toFixed(2)} s\nLines:\n0.00s "${line}"${s.globe ? `\nThe panel opens at ${momentsOf(globe!, undefined, SECONDS, [{ start: 0 }]).opens!.toFixed(2)} s.` : `\nOn-screen texts: ${JSON.stringify(screen)}`}${extra}`, (t) => { const html = (t.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? t).trim(); parseScene(html, "example"); return html; });
     fs.rmSync(folder, { recursive: true, force: true });
-    save(at("script.en-US.json"), { title: "Example", description: "", tags: [], sources: [], scenes: [{ id: "example", line, visual: "", origin: "code", screen }] });
+    save(at("script.en-US.json"), { title: "Example", description: "", tags: [], sources: [], scenes: [{ id: "example", line, visual: "", origin: "code", screen, ...(s.globe ? { globe } : {}) }] });
     save(at("voice/en-US/timings.json"), { language: "en-US", duration: SECONDS, scenes: [{ id: "example", start: 0, end: SECONDS }], captions: [{ start: 0, end: SECONDS, text: line }] });
     await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", String(SECONDS), at("voice/en-US/full.wav")]);
-    const p = { ...prepareRequest({ channel: one<{ id: string }>("SELECT id FROM channels LIMIT 1")?.id ?? "", topic: "Example", languages: ["en-US"], platforms: ["youtube"] }, true) };
+    const p = { ...prepareRequest({ channel: one<{ id: string }>("SELECT id FROM channels LIMIT 1")?.id ?? "", topic: "Example", languages: ["en-US"], platforms: ["youtube"], style: id }, true) };
     const first = await ask(); save(at("scenes/example.html"), first);
     const serious = async () => (await check(await compose(project, p, "en-US", "16:9"), "16:9", ["example"])).filter((x) => x.serious);
     const found = await serious();

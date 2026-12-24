@@ -5,6 +5,7 @@ import { now, run, all, one } from "../core/database.ts";
 import { readJson, videoFolder } from "../core/config.ts";
 import { finalFile, readScript } from "../core/steps.ts";
 import { extractJson, askChecked } from "../core/ai.ts";
+import { noteFor } from "../core/flow.ts";
 import { formatsOf } from "../core/request.ts";
 import { execute, ffmpeg } from "../core/process.ts";
 import { UsageError, type VideoRequest, type Timings } from "../core/types.ts";
@@ -48,7 +49,7 @@ export async function evaluate(id: string, p: VideoRequest, notify: (m: string) 
     for (const [k, s] of moments.entries()) { const a = path.join(folder, `${k}.jpg`); await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-ss", s.toFixed(2), "-i", finalFile(id, i, f), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", "-q:v", "4", a]); images.push(a); }
     const n = await askChecked({
       video: id, request: p, step: "score", role: "review", skill: "review", images,
-      message: `The frames are from these seconds: ${moments.map((x) => x.toFixed(1)).join(", ")}.\n\nScript and timings:\n${r.scenes.map((c, k) => `[${c.id}, ${t.scenes[k].start.toFixed(1)}s] ${c.line}`).join("\n")}\n\nSources:\n${r.sources.map((x) => `- ${x.claim}: ${x.url}`).join("\n") || "none"}\n\nReply with JSON only: {"hook": 0, "clarity": 0, "visual": 0, "pacing": 0, "originality": 0, "problems": ["..."]}`,
+      message: `The frames are from these seconds: ${moments.map((x) => x.toFixed(1)).join(", ")}.\n\nScript and timings:\n${r.scenes.map((c, k) => `[${c.id}, ${t.scenes[k].start.toFixed(1)}s] ${c.line}`).join("\n")}\n\nSources:\n${r.sources.map((x) => `- ${x.claim}: ${x.url}`).join("\n") || "none"}${noteFor(p, "review")}\n\nReply with JSON only: {"hook": 0, "clarity": 0, "visual": 0, "pacing": 0, "originality": 0, "problems": ["..."]}`,
     }, (txt) => {
       const j = extractJson(txt) as Record<string, unknown>;
       for (const k of Object.keys(WEIGHTS)) if (typeof j[k] !== "number" || (j[k] as number) < 0 || (j[k] as number) > 100) throw new Error(`${k} must be a number from 0 to 100`);

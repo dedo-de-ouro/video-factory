@@ -33,6 +33,13 @@ const hasCode = (f: Feature, code: string) => ["ADM0_A3", "ISO_A3", "ISO_A3_EH"]
 /** Country codes that aren't on the map. */
 export async function unknownCountries(codes: string[]) { const all = await countries(); return codes.filter((c) => !all.some((f) => hasCode(f, c))); }
 
+/** Every country, for the drawn globe. */
+export async function countryShapes() {
+  return (await countries()).map((f) => ({ codes: ["ADM0_A3", "ISO_A3", "ISO_A3_EH"].map((k) => String(f.properties[k])), shape: (f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates) as Point[][][] }));
+}
+const EW = 5400, EH = 2700;
+export const earthPicture = () => fetched(`${NASA}/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=BlueMarble_ShadedRelief_Bathymetry&STYLES=&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=${EW}&HEIGHT=${EH}&FORMAT=image/jpeg`, "earth.jpg");
+
 const lines = (f: Feature) => (f.geometry.type === "LineString" ? [f.geometry.coordinates as Point[]] : f.geometry.coordinates as Point[][]);
 const distance = (a: Point, b: Point) => Math.hypot((a[0] - b[0]) * Math.cos(a[1] * RAD), a[1] - b[1]);
 /** The river that passes by a point. Where one line ends and exactly one other begins, it is the same river under another name. */
@@ -115,7 +122,7 @@ export async function buildMap(place: Place, format: Format, output: string) {
 
 /** Looks at the Earth from right above the place, with a soft blue edge. */
 async function buildGlobe(lat: number, lon: number, output: string) {
-  const EW = 5400, EH = 2700, earth = await fetched(`${NASA}/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=BlueMarble_ShadedRelief_Bathymetry&STYLES=&SRS=EPSG:4326&BBOX=-180,-90,180,90&WIDTH=${EW}&HEIGHT=${EH}&FORMAT=image/jpeg`, "earth.jpg"), raw = `${output}.raw`;
+  const earth = await earthPicture(), raw = `${output}.raw`;
   try {
     await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-i", earth, "-f", "rawvideo", "-pix_fmt", "rgb24", raw]);
     const e = fs.readFileSync(raw), o = Buffer.alloc(GLOBE * GLOBE * 4), sin = Math.sin(lat * RAD), cos = Math.cos(lat * RAD), edge = [120, 180, 255];

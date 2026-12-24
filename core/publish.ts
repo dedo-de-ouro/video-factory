@@ -67,7 +67,7 @@ const looksReal = (id: string, p: VideoRequest) => { try { return readScript(id,
 export function listPosts(id: string, p: VideoRequest, active: boolean) {
   return p.platforms.filter((d) => Object.hasOwn(publishers, accountOf(d))).flatMap((platform) => p.languages.map((language) => {
     const a = account(p.channel, platform, language), x = post(id, platform, language), lost = x?.state === "sending" && !active;
-    return { platform, language, account: a?.name ?? null, configured: a?.kids != null, auto: a?.auto ?? null, looksReal: looksReal(id, p), state: lost ? "error" : x?.state ?? null, detail: lost ? "The upload was interrupted. Try again to continue." : x?.detail ?? null, visibility: x?.visibility ?? null, url: x?.url ?? null, started: Boolean(x?.session || x?.external_id), timestamp: x?.timestamp ?? null };
+    return { platform, language, account: a?.name ?? null, configured: a?.kids != null, auto: a && p.visibility === "none" ? null : (a && p.visibility as Visibility) || a?.auto || null, looksReal: looksReal(id, p), state: lost ? "error" : x?.state ?? null, detail: lost ? "The upload was interrupted. Try again to continue." : x?.detail ?? null, visibility: x?.visibility ?? null, url: x?.url ?? null, started: Boolean(x?.session || x?.external_id), timestamp: x?.timestamp ?? null };
   }));
 }
 export interface PublishOptions { visibility?: string; ai?: boolean; again?: boolean }

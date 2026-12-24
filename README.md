@@ -8,7 +8,7 @@ You send a request with a channel, a topic, languages and platforms. The factory
 
 **What it doesn't do yet:** publish on TikTok and Instagram, or fetch results from any platform. For those two you get files ready to upload.
 
-**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. OpenRouter has only been tested against simulated servers. Codex and Pexels haven't been tested yet.
+**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. The best free model on OpenRouter answered the connection test, but hasn't made a video yet; everything else on OpenRouter has only been tested against simulated servers. Codex and Pexels haven't been tested yet.
 
 ## Install
 
@@ -46,7 +46,7 @@ The last command prepares the free voice and lists what is missing, with the com
 
 If PowerShell says that running scripts is disabled, type `npm.cmd` instead of `npm`.
 
-**Other AIs, optional:** Codex can take the place of Claude Code, though it hasn't been tested yet. For OpenRouter or Pexels, copy `.env.example` to `.env` and fill in the key. Choose who does each part in **New video**, under **AIs, approvals and spending**.
+**Other AIs, optional:** Codex can take the place of Claude Code, though it hasn't been tested yet. For OpenRouter or Pexels, copy `.env.example` to `.env` and fill in the key. Then open **AIs** in the app to see if it is ready or to add another model.
 
 ## Open the app
 
@@ -69,13 +69,29 @@ The window it opens is the factory working: closing it closes the factory. An in
 - **Channels**: add groups and the channels inside them.
 - **Styles**: choose how the scenes are drawn, or add your own style.
 - **New video**: make a request.
-- **Videos**: follow progress, approve, ask for changes and download the files.
+- **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts move on while a video is drawn. Each tab also shows who does each step.
+- **Videos**: follow progress, edit the script, approve, ask for changes and download the files.
+- **AIs**: add the AIs that can be chosen in each step.
 
 ![New video, with the topic, channel, languages, platforms and style](docs/new-video.jpg)
 
 While a video is made, its page shows how far it is, about how long is left, how long each step took, how full your Claude plan's 5-hour and weekly limits are, and what each paid AI has charged. The times come from the videos already made on your computer, so the first estimate is rough.
 
 ![A video being made, with its progress, the time left, the Claude plan limits and the cost of the other AIs](docs/progress.jpg)
+
+## Choose who does each step
+
+Everything comes ready, so you can skip this.
+
+**1. Add your AIs.** In **AIs**, choose **Register AI**, then Claude, Codex or an OpenRouter model, free or paid. The factory asks it for one word before saving, so only an AI that works gets in. A paid one has the most it may spend per video. **Best free of the day** picks the best free model each time it is used.
+
+**2. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI, write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
+
+**3. Change a single video.** On its page, **Who does what** has the same choices, only for that video and for the steps still ahead.
+
+**Edit the script by hand:** in the **Script** tab, click any text to change it, and move, add or take out scenes. Only what changed is made again: the narration, and the drawings of those scenes.
+
+**Didn't like something?** **Try another AI** rewrites one line or the whole script, or draws a scene again. The current version stays until you compare the two and choose. The new text uses only the facts already found; for new research, use **Ask for a change**.
 
 **Theme**, in the menu, changes the colors and switches between light and dark.
 
@@ -223,15 +239,18 @@ If something fails, `node factory.ts resume <id>` resumes from the step that sto
 | `platforms` | `youtube` (landscape), `shorts`, `tiktok` and `instagram` (portrait) | the channel's |
 | `style` | Code of a style, such as `paper-cutout` | the channel's |
 | `scenes` | `code` (animation), `satellite` (opens with a trip from space to the place, with real museum objects), `image` (AI), `video` (AI), `stock` (Pexels footage) or `auto` | `code` |
-| `providers` | Who does each part: `claude-code`, `codex`, `openrouter/<model>`, `edge` | see the example |
+| `providers` | Who does each part: `claude-code`, `codex`, `openrouter/<model>`, `edge` | see **Who does what** |
+| `notes` | What you want in each step: `script`, `translation`, `scenes`, `review` | see **Who does what** |
+| `voices`, `pace`, `pause` | A voice from `languages.json` for each language, `slow`, `normal` or `fast`, and `short`, `normal` or `long` | see **Who does what** |
+| `visibility` | Who can watch when it is published by itself: `private`, `unlisted`, `public` or `none` | the account's |
 | `approve` | Where to wait for you: `script`, `preview`, `publishing`. An empty list makes it automatic | all three |
 | `min_score` | Minimum score. Below it, the video waits for you even in automatic mode | 75 |
-| `limit_usd` | Spending limit in US dollars. At zero, nothing paid is used | 0 |
+| `limit_usd` | Spending limit in US dollars. At zero, nothing paid is used, except an AI with its own limit on the **AIs** screen | 0 |
 | `music` | Background music, a file in `music/` | none |
 
 A group can always require your approval. In the examples, Kids and Religion require it for the script and for publishing.
 
-**Free models:** with an OpenRouter key, **New video** lists the free text models with their scores for drawing (Design Arena) and intelligence (Artificial Analysis), when they have been tested. The list is read again every hour, or right away with **Update list**. In a request file, their codes end in `:free`. They work with the limit at zero for scenes, translation and review. The script searches the web, which OpenRouter charges for even with a free model, so there it needs a limit above zero.
+**Free models:** with an OpenRouter key, the **AIs** screen lists the free text models with their scores for drawing (Design Arena) and intelligence (Artificial Analysis), when they have been tested. The list is read again every hour, or right away with **Update list**. In a request file, their codes end in `:free`, and `openrouter/best:free` is the best one at the time. They cost nothing for scenes, translation and review. The script searches the web, which OpenRouter charges for even with a free model, so there it needs a limit: the one on the **AIs** screen, or `limit_usd`.
 
 **About the limit:** the price of AI video is calculated beforehand. Paid text, images and voice only report their cost afterwards, so the last call may go slightly over the limit. Set a limit on your OpenRouter key too.
 
@@ -243,14 +262,22 @@ A group can always require your approval. In the examples, Kids and Religion req
 |---|---|
 | `GET /api/setup` | What is ready and what is missing on this computer |
 | `GET /api/options` | Styles, groups with channels, languages, platforms and providers |
+| `GET /api/ais`, `POST /api/ais` | The registered AIs, and add one after testing it. With `/:id`, change it; with `/:id/test`, test it; with `/:id/remove`, take it off the list or put it back |
+| `POST /api/flow` | Change who does what in the next videos |
 | `GET /api/kits/:channel?language=` | Launch kit. `POST` creates it, and `/step` marks a step |
 | `POST /api/suggest` | Suggest a group from an `idea`, or a channel when you also send `group`. Saves nothing |
 | `POST /api/groups`, `POST /api/channels` | Add a group or channel. With `/:id`, change it; with `/:id/archive`, archive or restore it |
 | `POST /api/suggest-style` | Suggest a style from an `idea`: a sentence, a text or a GitHub link. Saves nothing |
 | `POST /api/styles` | Add a style. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/example`, draw its example. `GET` on the same address returns the picture |
 | `POST /api/videos` | Create and start. The body is the request |
+| `POST /api/topics` | Prepare many videos at once. The body is the request, with `topics`, a list of up to 50, in place of `topic`. They stop after the narration, until you send them to the line, unless **When it is ready** says to create by itself |
+| `GET /api/queue` | Both lines of work, with the `stage` and `place` of each video |
+| `POST /api/queue/send`, `remove`, `order`, `pause` | Send ready videos to the line, take them out, set the whole order (all with `ids`), or pause it (`paused`) |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
 | `POST /api/videos/:id/approve`, `resume`, `redo`, `limit`, `score`, `result` | Approve, resume, redo, set the limit, score, save results. In `approve`, send the `step` the person saw |
+| `POST /api/videos/:id/setup` | Change who does what in one video |
+| `POST /api/videos/:id/script` | Save the edited script. Goes back only as far as needed |
+| `POST /api/videos/:id/try` | Ask another AI for a `script`, a `line` or a `drawing`. `/drop-try` discards it |
 | `POST /api/videos/:id/publish` | Publish. Send `platform`, `language` and `visibility` |
 | `GET /api/accounts/:channel` | Accounts connected to a channel. `POST` changes the settings; with `/connect` or `/disconnect`, connect or disconnect |
 | `GET /api/videos/:id/files/...` | Preview and final files |

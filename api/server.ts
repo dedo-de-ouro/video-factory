@@ -7,8 +7,13 @@ import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
 import { giveScore, result } from "../learning/score.ts";
 import { archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
 import { ROOT, languages, videoFolder } from "../core/config.ts";
-import { approve, create, readRequest, limit, listVideos, estimateVideo, redo, advance, getVideo, publish, addPlatform } from "../core/factory.ts";
+import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, addPlatform } from "../core/factory.ts";
 import { accountSettings, disconnect, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
+import { addAi, checkAis, listAis, removeAi, testAi, updateAi, aiById } from "../core/ais.ts";
+import { configure, dropTry, getTry, isHeld, saveScript, startTry } from "../core/edit.ts";
+import { changeGeneral, flowOf, general, generalView } from "../core/flow.ts";
+import { authorsOf } from "../core/steps.ts";
+import { createQueue, listQueue, queueState } from "../core/queue.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
 import { prepareRequest } from "../core/request.ts";
 import { assertReady, checkSetup } from "../core/setup.ts";
@@ -22,8 +27,8 @@ import { freeModels } from "../providers/openrouter.ts";
 
 const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "theme.js": ["theme.js", "text/javascript"], "style.css": ["style.css", "text/css"], "themes.css": ["themes.css", "text/css"] };
 type Body = Record<string, unknown>;
-const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8" };
-export const options = () => ({ groups: listGroups(), styles: listStyles(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
+const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg" };
+export const options = () => ({ ais: listAis(), flow: generalView(), groups: listGroups(), styles: listStyles(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
 
 /** Languages of the screens: each file in web/lang is one, and shows up in the menu by itself. */
 export const interfaceLanguages = () => { const folder = path.join(ROOT, "web/lang"); return Object.fromEntries(fs.readdirSync(folder).filter((f) => /^[a-z]{2,3}(-[A-Za-z]{2,4})?\.json$/.test(f)).sort().map((f) => [f.slice(0, -5), JSON.parse(fs.readFileSync(path.join(folder, f), "utf8"))])); };
@@ -35,11 +40,12 @@ export function privateAddress(): string {
   return address;
 }
 
+const placeOf = (id: string) => { const v = listQueue().find((x) => x.id === id); return { queued: v?.queued ?? false, stage: v?.stage ?? null, held: v?.held ?? false }; };
+
 export function createApi() {
   const address = privateAddress();
-  // One video at a time: each one already uses several processor cores.
-  let queue = Promise.resolve(); const waitingOnes = new Set<string>(), progress = new Map<string, string>();
-  const enqueue = (id: string) => { if (waitingOnes.has(id)) return; waitingOnes.add(id); queue = queue.then(() => { waitingOnes.delete(id); return advance(id, (m) => progress.set(id, m)).finally(() => progress.delete(id)); }).catch((e) => console.error(`${id}: ${(e as Error).message}`)); };
+  // One video at a time in each line: drawing already uses several processor cores.
+  const progress = new Map<string, string>(), queue = createQueue((id, m) => (m === null ? progress.delete(id) : progress.set(id, m))), { enqueue } = queue;
 
   // What went wrong on the way back from a platform, shown once on the channel's page.
   const problems = new Map<string, string>();
@@ -78,6 +84,12 @@ export function createApi() {
         case "GET /api/options": return respond(200, options());
         case "GET /api/free-models": return respond(200, await freeModels());
         case "POST /api/free-models": return respond(200, await freeModels(true));
+        case "GET /api/ais": return respond(200, await checkAis());
+        case "POST /api/ais": return respond(201, { id: await addAi(body) });
+        case "POST /api/ais/:id": await updateAi(id, body); return respond(200, { id });
+        case "POST /api/ais/:id/test": { const a = aiById(id); if (!a) throw new UsageError("This AI isn't on the list."); await testAi(a.provider); return respond(200, { id }); }
+        case "POST /api/ais/:id/remove": removeAi(id, body.removed); return respond(200, { id });
+        case "POST /api/flow": changeGeneral(body); return respond(200, generalView());
         case "GET /api/interface": return respond(200, interfaceLanguages());
         case "GET /api/setup": return respond(200, await checkSetup());
         case "POST /api/suggest": return respond(200, await suggest(text("idea"), text("group")));
@@ -108,9 +120,27 @@ export function createApi() {
         case "POST /api/accounts/:id": accountSettings(id, text("platform"), text("language"), body.kids, body.auto ?? null); return respond(200, { id });
         case "POST /api/forecast": return respond(200, { usd: await estimateVideo(text("video"), Number(body.duration), Number(body.formats)) });
         case "POST /api/time": return respond(200, { ...estimate(prepareRequest({ ...body, topic: "time" })), plan: planNow() });
-        case "GET /api/videos": return respond(200, listVideos().map((v) => ({ ...v, queued: waitingOnes.has(v.id) })));
+        case "GET /api/videos": return respond(200, listQueue());
         case "POST /api/videos": { await assertReady(prepareRequest(body)); const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
-        case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), queued: waitingOnes.has(id), progress: progress.get(id) ?? null });
+        case "POST /api/topics": {
+          const { topics, ...rest } = body;
+          if (!Array.isArray(topics) || !topics.length || topics.length > 50) throw new UsageError("Send from 1 to 50 topics.");
+          // Checks them all before creating any, so an error doesn't leave half of the list behind.
+          const requests = topics.map((topic) => ({ ...rest, topic }));
+          await assertReady(requests.map((r) => prepareRequest(r))[0]);
+          const ids = requests.map((r) => create(r)); const held = general().ready === "wait"; for (const i of ids) enqueue(i, held);
+          return respond(201, { ids });
+        }
+        case "GET /api/queue": return respond(200, { ...queueState(), videos: listQueue() });
+        case "POST /api/queue/:id": {
+          if (id === "send") queue.send(body.ids); else if (id === "remove") queue.remove(body.ids); else if (id === "order") queue.order(body.ids); else if (id === "pause") queue.pause(body.paused); else return respond(404, { error: "Address not found" });
+          return respond(200, { ...queueState(), videos: listQueue() });
+        }
+        case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), ...placeOf(id), progress: progress.get(id) ?? null, flow: flowOf(readRequest(id), isHeld(id)), authors: authorsOf(id), other: getTry(id) });
+        case "POST /api/videos/:id/setup": configure(id, body); return respond(200, { id });
+        case "POST /api/videos/:id/script": { const r = saveScript(id, body); if (r.again) enqueue(id); return respond(200, r); }
+        case "POST /api/videos/:id/try": startTry(id, body).catch((e) => console.error(`${id}: ${(e as Error).message}`)); return respond(202, { id });
+        case "POST /api/videos/:id/drop-try": dropTry(id); return respond(200, { id });
         case "POST /api/videos/:id/resume": readRequest(id); enqueue(id); return respond(202, { id });
         case "POST /api/videos/:id/approve": { const step = approve(id, text("step")); enqueue(id); return respond(202, { id, step }); }
         case "POST /api/videos/:id/redo": redo(id, text("step"), text("correction"), text("scene") || null); enqueue(id); return respond(202, { id });
@@ -133,7 +163,7 @@ export function createApi() {
       console.error(e); respond(500, { error: "Internal error. Check the terminal." });
     }
   });
-  server.on("listening", () => { for (const v of listVideos()) if (v.status === "running") enqueue(v.id); });
+  server.on("listening", () => queue.start()); server.on("close", () => queue.close());
   return server;
 }
 
