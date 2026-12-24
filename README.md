@@ -93,7 +93,9 @@ Everything comes ready, so you can skip this.
 
 **Economy mode**, in the first tab of **Queue**, sends the translation, the review and, if you want, the drawings to free AIs. When they are all crowded, the video waits and the others go on. You choose what happens then: after one hour an AI of your plan does the step, or it waits until a free one works, or it asks you. If the free requests of the day are over, it doesn't wait the hour. The factory must stay open to try again.
 
-![Who does what, with the AI that writes the script and what is asked of it](docs/who-does-what.jpg)
+![Economy mode, with a video waiting for a free AI and the free requests used today](docs/economy.jpg)
+
+![Who does what, with the AI and the model that write the script and what is asked of them](docs/who-does-what.jpg)
 
 **4. Change a single video.** On its page, **Who does what** has the same choices, only for that video and for the steps still ahead.
 
