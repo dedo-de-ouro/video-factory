@@ -87,6 +87,8 @@ Everything comes ready, so you can skip this.
 
 **2. Compare them, if you want.** In **AIs**, open **Test**, choose drawing, script, translation or review, and mark the AIs. They all get the same ready example, about why ice floats. You see what each one made side by side, with an automatic check, the time and the cost. One tap puts the one you liked in that step. No video is created. The test counts toward your plan's limit, and paid models are charged.
 
+![Three AIs that drew the same scene, side by side, with the check, the time and the cost](docs/test-ais.jpg)
+
 **3. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI, write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
 
 ![Who does what, with the AI that writes the script and what is asked of it](docs/who-does-what.jpg)
