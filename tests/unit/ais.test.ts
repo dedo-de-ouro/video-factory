@@ -11,7 +11,7 @@ import { ffmpeg } from "../../core/process.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "factory-ais-"));
 Object.assign(process.env, { FACTORY_DATA: data, OPENROUTER_API_KEY: "test", FACTORY_WAIT_MS: "5" });
-const asked: { model: string; system: string; message: string; search: boolean }[] = []; let refuse = "";
+const asked: { model: string; system: string; message: string; search: boolean }[] = []; let refuse = "", crowded = 0, limit = "raw";
 const reply = (line: string) => ({ title: "Ice", description: "D", tags: ["a"], sources: [{ claim: "a", url: "math" }], scenes: ["one", "two"].map((id) => ({ id, line: `${line} ${id}.`, visual: "ice", origin: "code", screen: { title: id } })) });
 const fake = http.createServer(async (req, res) => {
   let body = ""; for await (const p of req) body += p;
@@ -19,6 +19,7 @@ const fake = http.createServer(async (req, res) => {
   const say = (text: string, cost = 0) => res.end(JSON.stringify({ choices: [{ message: { content: text } }], usage: { cost } }));
   if (req.url!.endsWith("/models")) return void res.end(JSON.stringify({ data: ["a/busy:free", "a/calm:free"].map((id) => ({ id, name: id, architecture: { output_modalities: ["text"] }, supported_parameters: ["temperature"], benchmarks: { design_arena: [{ category: "svg", elo: id.includes("busy") ? 9 : 1 }] } })) }));
   const { model, messages, plugins } = JSON.parse(body); asked.push({ model, system: messages[0].content, message: messages[1].content, search: Boolean(plugins) });
+  if (crowded && crowded--) { res.statusCode = 429; return void res.end(JSON.stringify({ error: { message: limit, code: 429, metadata: { raw: limit } } })); }
   if (model === refuse) { res.statusCode = 500; return void res.end("busy"); }
   if (messages[0].content.includes("connection tests")) return say("OK");
   if (messages[1].content.includes("another version of only one scene")) return say(JSON.stringify({ line: "A fresh line.", screen: { title: "fresh" } }), .6);
@@ -52,6 +53,13 @@ test("AIs: the best free one gives its place to the next when it is busy", async
   assert.equal(providers.text.openrouter.isPaid("best:free"), false);
   assert.equal((await providers.text.openrouter.generate({ system: "connection tests", message: "x", model: "best:free" })).text, "OK"); refuse = "";
   assert.deepEqual(asked.map((a) => a.model), ["a/busy:free", "a/calm:free"]);
+});
+test("AIs: a crowded model gets two more chances, and the message says what to do", async () => {
+  const { providers } = await import("../../providers/index.ts"), ask = (model: string) => providers.text.openrouter.generate({ system: "connection tests", message: "x", model });
+  crowded = 2; asked.length = 0; assert.equal((await ask("a/b")).text, "OK"); assert.equal(asked.length, 3);
+  crowded = 3; const { error } = await call("ais", { name: "Full", provider: "openrouter/a/full:free" }); assert.match(error, /crowded right now.*Best free/); assert.doesNotMatch(error, /[{}]/);
+  crowded = 1; asked.length = 0; assert.equal((await ask("best:free")).text, "OK"); assert.deepEqual(asked.map((a) => a.model), ["a/busy:free", "a/calm:free"], "the best free one switches at once");
+  crowded = 9; limit = "Rate limit exceeded: free-models-per-day"; asked.length = 0; await assert.rejects(ask("best:free"), /come back tomorrow/); assert.equal(asked.length, 1); crowded = 0;
 });
 test("who does what: the general choice reaches new videos, and a removed AI gives way to the default", async () => {
   assert.equal((await call("flow", { ais: { script: writer }, notes: { script: "Use a joke." }, voices: { "en-US": "en-US-AvaNeural" }, pace: "slow", approve: ["script"], ready: "create" })).code, 200);

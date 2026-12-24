@@ -757,6 +757,8 @@
     "This scene isn't drawn by an AI.": "이 장면은 AI가 그린 것이 아닙니다.",
     "The text can have up to 4000 characters.": "글은 4000자까지 쓸 수 있습니다.",
     "Choose a style from the list.": "목록에서 스타일을 고르세요.",
+    "Today's free requests on OpenRouter are used up. They come back tomorrow. Until then, use another AI.": "오늘 OpenRouter의 무료 요청을 모두 사용했습니다. 내일 다시 사용할 수 있습니다. 그때까지 다른 AI를 사용하세요.",
+    "This model is crowded right now. Wait a few minutes and try again, or use Best free of the day, which switches models by itself.": "지금 이 모델은 사용자가 너무 많습니다. 몇 분 기다렸다가 다시 시도하거나, 모델을 자동으로 바꾸는 '오늘의 최고 무료 모델'을 사용하세요.",
     "OpenRouter has no free model for this right now.": "지금은 OpenRouter에 여기에 맞는 무료 모델이 없습니다.",
     "The factory closed before this was done. Ask for it again.": "끝나기 전에 팩토리가 닫혔습니다. 다시 요청하세요."
   }

@@ -8,15 +8,23 @@ const origin = () => process.env.OPENROUTER_API_ORIGIN || "https://openrouter.ai
 const key = () => process.env.OPENROUTER_API_KEY || (() => { throw new UsageError("OPENROUTER_API_KEY is missing from the .env file"); })();
 const ready = () => (process.env.OPENROUTER_API_KEY ? null : "OPENROUTER_API_KEY is missing from the .env file");
 
+/** The model is crowded. It usually passes in minutes, and nothing was charged. */
+class Crowded extends Error {}
+/** What went wrong, without the wrapping OpenRouter puts around it. */
+function reason(text: string) {
+  try { const { error: e } = JSON.parse(text) as { error?: { message?: string; metadata?: { raw?: unknown } } }; return String(e?.metadata?.raw || e?.message || text); } catch { return text; }
+}
 async function call(route: string, body?: unknown, timeoutMs = 300_000): Promise<Response> {
   const url = route.startsWith("http") ? route : `${origin()}/api/v1${route}`;
   // The key may only go to OpenRouter itself, even if the reply points to another address.
   if (new URL(url).origin !== new URL(origin()).origin) throw new Error("OpenRouter pointed to an unexpected address.");
   const r = await fetch(url, { method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(timeoutMs), headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   if (r.ok) return r;
-  const text = (await r.text()).slice(0, 400);
+  const text = reason(await r.text()).slice(0, 400);
   if (r.status === 401) throw new UsageError("OpenRouter refused the key. Check OPENROUTER_API_KEY in .env");
   if (r.status === 402) throw new UsageError("No OpenRouter credit, or the key's limit was reached.");
+  if (r.status === 429 && /per-day/.test(text)) throw new UsageError("Today's free requests on OpenRouter are used up. They come back tomorrow. Until then, use another AI.");
+  if (r.status === 429) throw new Crowded("This model is crowded right now. Wait a few minutes and try again, or use Best free of the day, which switches models by itself.");
   throw new Error(`OpenRouter ${r.status}: ${text}`);
 }
 const requireModel = (m?: string) => m || (() => { throw new UsageError('Enter the model, for example "openrouter/anthropic/claude-sonnet-5-6".'); })();
@@ -51,7 +59,10 @@ export const text: Text = {
   isPaid: (m, search) => Boolean(search) || !m?.endsWith(":free"),
   ready,
   async generate(r) {
-    if (r.model !== "best:free") return write(r);
+    if (r.model !== "best:free") for (let turn = 1; ; turn++) try { return await write(r); } catch (e) {
+      if (!(e instanceof Crowded) || turn === 3) throw e;
+      await new Promise((ok) => setTimeout(ok, Number(process.env.FACTORY_WAIT_MS) || turn * 6000));
+    }
     // The best one may be busy, so two others get a chance.
     const l = (await freeModels()).models.filter((m) => !r.images?.length || m.sees).slice(0, 3); let last: unknown;
     if (!l.length) throw new UsageError("OpenRouter has no free model for this right now.");

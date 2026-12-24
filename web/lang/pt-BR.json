@@ -757,6 +757,8 @@
     "This scene isn't drawn by an AI.": "Esta cena não é desenhada por uma IA.",
     "The text can have up to 4000 characters.": "O texto pode ter até 4000 letras.",
     "Choose a style from the list.": "Escolha um estilo da lista.",
+    "Today's free requests on OpenRouter are used up. They come back tomorrow. Until then, use another AI.": "Os pedidos grátis de hoje no OpenRouter acabaram. Eles voltam amanhã. Até lá, use outra IA.",
+    "This model is crowded right now. Wait a few minutes and try again, or use Best free of the day, which switches models by itself.": "Este modelo está lotado agora. Espere alguns minutos e tente de novo, ou use o Melhor grátis do dia, que troca de modelo sozinho.",
     "OpenRouter has no free model for this right now.": "O OpenRouter não tem modelo grátis para isso agora.",
     "The factory closed before this was done. Ask for it again.": "A fábrica fechou antes de terminar. Peça de novo."
   }

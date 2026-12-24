@@ -757,6 +757,8 @@
     "This scene isn't drawn by an AI.": "此场景不是由 AI 绘制的。",
     "The text can have up to 4000 characters.": "文字最多 4000 个字符。",
     "Choose a style from the list.": "请从列表中选择一种风格。",
+    "Today's free requests on OpenRouter are used up. They come back tomorrow. Until then, use another AI.": "今天在 OpenRouter 上的免费请求已用完，明天恢复。在此之前请使用其他 AI。",
+    "This model is crowded right now. Wait a few minutes and try again, or use Best free of the day, which switches models by itself.": "此模型目前很拥挤。请等几分钟再试，或使用会自动切换模型的“今日最佳免费”。",
     "OpenRouter has no free model for this right now.": "OpenRouter 目前没有适合的免费模型。",
     "The factory closed before this was done. Ask for it again.": "工厂在完成之前关闭了。请重新制作。"
   }

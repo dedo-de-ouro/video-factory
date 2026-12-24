@@ -757,6 +757,8 @@
     "This scene isn't drawn by an AI.": "このシーンはAIが描いたものではありません。",
     "The text can have up to 4000 characters.": "文章は4000文字までです。",
     "Choose a style from the list.": "一覧からスタイルを選んでください。",
+    "Today's free requests on OpenRouter are used up. They come back tomorrow. Until then, use another AI.": "OpenRouterの今日の無料リクエストを使い切りました。明日また使えます。それまでは別のAIを使ってください。",
+    "This model is crowded right now. Wait a few minutes and try again, or use Best free of the day, which switches models by itself.": "このモデルは今混み合っています。数分待ってからもう一度試すか、自動でモデルを切り替える「今日の無料の最良モデル」を使ってください。",
     "OpenRouter has no free model for this right now.": "今、OpenRouterにはこれに使える無料モデルがありません。",
     "The factory closed before this was done. Ask for it again.": "終わる前にファクトリーが閉じられました。もう一度依頼してください。"
   }
