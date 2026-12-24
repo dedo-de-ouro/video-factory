@@ -5,7 +5,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "factory-styles-"));
 process.env.FACTORY_DATA = data;
-const { providers } = await import("../../providers/index.ts"), { archiveStyle, baseAddress, createStyle, describeStyle, exampleFile, listStyles, readStyle, suggestStyle, updateStyle } = await import("../../core/styles.ts");
+const { providers } = await import("../../providers/index.ts"), { archiveStyle, baseAddress, createStyle, describeStyle, exampleFile, favoriteStyle, listStyles, readStyle, suggestStyle, updateStyle } = await import("../../core/styles.ts");
 const { createChannel, getChannel, listGroups } = await import("../../core/registry.ts"), { prepareRequest } = await import("../../core/request.ts"), { readCharacter } = await import("../../core/kit.ts"), { closeDatabase, run } = await import("../../core/database.ts");
 after(() => { closeDatabase(); fs.rmSync(data, { recursive: true, force: true }); });
 const good = { name: "My pencil anime", visual: "pencil lines", guide: "Line: thin.\nLight: warm.", colors: [] as string[] };
@@ -16,6 +16,14 @@ test("styles: the included ones are valid, and archived ones don't come back", (
   const l = listStyles(); assert.equal(l.length, 22);
   for (const { id, name, visual, guide, colors, credit } of l) { assert.ok(exampleFile(id), `${id} needs a picture`); assert.ok([0, 5].includes(colors.length), id); const s = readStyle({ name, visual, guide, colors, credit }); assert.equal(s.guide, guide); }
   archiveStyle("infographic", true); assert.equal(listStyles().filter((s) => !s.archived).length, 21); archiveStyle("infographic", false);
+});
+test("styles: favorites come first, and editing one keeps it", () => {
+  const first = () => listStyles().slice(0, 3).map((s) => [s.id, s.favorite]), usual = first();
+  favoriteStyle("whiteboard", true); favoriteStyle("paper-cutout", true); favoriteStyle("whiteboard", true);
+  assert.deepEqual(first(), [["paper-cutout", true], ["whiteboard", true], [usual[0][0], false]]);
+  const { name, visual, guide, colors, credit } = listStyles()[1]; updateStyle("whiteboard", { name, visual, guide, colors, credit }); assert.equal(listStyles()[1].favorite, true);
+  assert.throws(() => favoriteStyle("nope", true), /doesn't exist/);
+  favoriteStyle("whiteboard", false); favoriteStyle("paper-cutout", false); assert.deepEqual(first(), usual);
 });
 test("styles: someone who already had channels gets the styles and keeps the rest", () => {
   const before = listGroups().length; run("DELETE FROM styles"); run("PRAGMA user_version=1");

@@ -88,6 +88,7 @@ function field(caption, input, help) {
 /** A style's picture, or a quiet space of the same size. */
 const thumb = (src) => (src ? el("img", { className: "thumb", src, alt: "", loading: "lazy" }) : el("span", { className: "thumb", ariaHidden: "true" }));
 const pictureOf = (s) => (s?.example ? `/api/styles/${encodeURIComponent(s.id)}/example?v=${s.example}` : null);
+const styleName = (s) => (s.favorite ? `★ ${s.name}` : s.name);
 const styleOf = (id) => options.styles.find((s) => s.id === id);
 /** Choice buttons. items: [{value, name, hint, color, picture, missing}]. */
 function choice(title, items, checkedOnes, { multiple = false, frames = false, first = Infinity, changed = () => {} } = {}) {
@@ -162,8 +163,8 @@ function newVideo() {
   // The draft may name a style that was archived since.
   if (S.style && (!styleOf(S.style) || styleOf(S.style).archived)) S.style = "";
   const styles = () => {
-    const usual = styleOf(channel.style);
-    styleSlot.replaceChildren(choice(T`Style`, [{ value: "", name: T`Same as the channel`, hint: usual?.name ?? T`The look written in it`, picture: pictureOf(usual) }, ...options.styles.filter((s) => !s.archived && s.id !== channel.style).map((s) => ({ value: s.id, name: s.name, picture: pictureOf(s) }))], [S.style ?? ""], { frames: true, first: 5, changed: ([v]) => { S.style = v; summary(); } }));
+    const usual = styleOf(channel.style), others = options.styles.filter((s) => !s.archived && s.id !== channel.style);
+    styleSlot.replaceChildren(choice(T`Style`, [{ value: "", name: T`Same as the channel`, hint: usual?.name ?? T`The look written in it`, picture: pictureOf(usual) }, ...others.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s) }))], [S.style ?? ""], { frames: true, first: Math.max(5, others.filter((s) => s.favorite).length + 1), changed: ([v]) => { S.style = v; summary(); } }));
   };
   const useChannel = (c) => { S.style = ""; channel = c; S.channel = c.id; S.languages = [...c.languages]; S.platforms = [...c.platforms]; languages(); networks(); approve(); styles(); summary(); };
   const channels = () => channelSlot.replaceChildren(choice(T`Channel`, group.channels.map((c) => ({ value: c.id, name: c.name })), [channel.id], { changed: ([v]) => useChannel(channelOf(v)) }));
@@ -438,7 +439,7 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
     if (role(k)) nodes.push(aiCards(T`Who does it`, flow.ais[k], (id) => change({ ais: { [k]: id } }), { role: k, hint: (a) => [aiHint(a), a.isDefault && T`default`].filter(Boolean).join(" · "), here: async (id) => { openStep = k; await back({ ais: { [k]: id } }); } }));
     if (k === "scenes" && !fixedStyle) {
       const styles = options.styles.filter((s) => !s.archived || s.id === flow.style), first = video ? !usual.style && { value: "", name: T`Same as the channel` } : { value: "", name: T`Style of each channel`, hint: T`Set in Channels` };
-      nodes.push(cards(T`Style`, [...(first ? [first] : []), ...styles.map((s) => ({ value: s.id, name: s.name, picture: pictureOf(s) }))], flow.style, (style) => change({ style }), { pictures: true }));
+      nodes.push(cards(T`Style`, [...(first ? [first] : []), ...styles.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s) }))], flow.style, (style) => change({ style }), { pictures: true }));
     }
     if (k === "voice") {
       for (const l of languages) nodes.push(cards(languages.length > 1 ? T`Who narrates in ${languageName(l)}` : T`Who narrates`, Object.entries(options.languages[l].voices).map(([v, g]) => ({ value: v, name: voiceName(v), hint: g === "male" ? T`Male voice` : T`Female voice` })), voiceIn(l), (v) => change({ voices: { [l]: v === options.languages[l].voice ? "" : v } })));
@@ -661,7 +662,7 @@ function channelDialog(g, c, archiveItem) {
   const group = el("select", {}, activeOnes().map((x) => el("option", { value: x.id, selected: x.id === g.id }, x.name)));
   const languages = choice(T`Usual languages`, languageItems(), c?.languages ?? ["pt-BR"], { multiple: true }), networks = choice(T`Usual platforms`, platformItems(), c?.platforms ?? ["youtube"], { multiple: true });
   const tone = el("input", { type: "text", maxLength: 300, value: c?.tone ?? "", placeholder: g.tone }), visual = el("textarea", { rows: 3, maxLength: 600, value: c?.visual ?? "", placeholder: g.visual }), rules = el("textarea", { rows: 3, value: c?.rules.join("\n") ?? "" });
-  const usual = el("select", {}, el("option", { value: "" }, T`Follow the group, or the look written below`), options.styles.filter((s) => !s.archived || s.id === c?.style).map((s) => el("option", { value: s.id, selected: s.id === c?.style }, s.name)));
+  const usual = el("select", {}, el("option", { value: "" }, T`Follow the group, or the look written below`), options.styles.filter((s) => !s.archived || s.id === c?.style).map((s) => el("option", { value: s.id, selected: s.id === c?.style }, styleName(s))));
   const character = el("textarea", { rows: 3, maxLength: 1000, value: c?.character ?? "", placeholder: T`Lia, about 10 years old, short curly black hair, round glasses, yellow raincoat, red boots` });
   const style = el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length || c.style || c.character)) }, el("summary", {}, T`Own style`, " ", el("span", { className: "hint" }, T`empty follows the group`)), el("div", { className: "body" }, field(T`Usual style`, usual, T`Each video can use another one.`), field(T`Character`, character, T`Optional. It is drawn once, and every animated scene uses the same drawing.`), field(T`Tone`, tone), field(T`Visual`, visual, T`Used when there is no usual style.`), field(T`Extra rules`, rules, T`One per line. Added to the group's rules.`)));
   openDialog(c ? T`Edit ${c.name}` : T`New channel in ${g.name}`, [
@@ -684,10 +685,17 @@ function stylesScreen() {
   const archiveItem = async (s, yes) => {
     try { await api(`${route(s)}/archive`, { archived: yes }); await redraw(); notify(yes ? T`${s.name} was archived.` : T`${s.name} was restored.`, yes ? () => archiveItem(s, false) : null); } catch (e) { notify(e.message); }
   };
+  /** The card stays where it is, under the person's finger. The new order comes the next time the screen opens. */
+  const favorite = async (s, yes) => {
+    const mark = (on) => { s.favorite = on; screen.querySelector(`[data-star="${s.id}"]`)?.setAttribute("aria-pressed", on); };
+    mark(yes);
+    try { await api(`${route(s)}/favorite`, { favorite: yes }); await reload(); notify(yes ? T`${s.name} is a favorite. It comes first when you choose a style.` : T`${s.name} is no longer a favorite.`, () => favorite(s, !yes)); } catch (e) { mark(!yes); notify(e.message); }
+  };
   const card = (s) => {
+    const star = el("button", { type: "button", className: "icon star", ariaLabel: T`Favorite ${s.name}`, title: T`Favorite ${s.name}`, ariaPressed: String(s.favorite), "data-star": s.id, onclick: () => favorite(s, !s.favorite) }, iconOf("star"));
     const error = el("p", { className: "error", role: "alert" }, s.problem && !s.drawing ? T`The example couldn't be drawn. ${known(s.problem)}` : "");
     const draw = el("button", { type: "button", ariaLabel: s.example ? T`Redraw the example of ${s.name}` : T`Draw the example of ${s.name}`, disabled: s.drawing, onclick: () => busy(draw, error, async () => { await api(`${route(s)}/example`, {}); await redraw(); notify(T`Drawing the example. It takes several minutes, and you can leave this page.`); }) }, s.drawing ? T`Drawing…` : s.example ? T`Redraw example` : T`Draw example`);
-    return el("li", { className: "card style" }, pictureOf(s) ? el("img", { className: "sample", src: pictureOf(s), alt: T`Scene drawn in the style ${s.name}` }) : el("div", { className: "sample empty" }, el("p", { className: "hint" }, s.drawing ? T`Drawing the example. It takes several minutes.` : T`No example yet`)),
+    return el("li", { className: "card style" }, pictureOf(s) ? el("img", { className: "sample", src: pictureOf(s), alt: T`Scene drawn in the style ${s.name}` }) : el("div", { className: "sample empty" }, el("p", { className: "hint" }, s.drawing ? T`Drawing the example. It takes several minutes.` : T`No example yet`)), star,
       el("div", { className: "body" }, el("div", {}, el("h2", {}, s.name), el("p", { className: "hint" }, s.visual), s.credit && el("p", { className: "hint" }, T`Based on:`, " ", /^https:\/\//.test(s.credit) ? el("a", { href: s.credit, target: "_blank", rel: "noreferrer" }, s.credit.replace(/^https:\/\//, "")) : s.credit)), error,
         el("div", { className: "options" }, draw, el("button", { type: "button", ariaLabel: T`Duplicate ${s.name}`, onclick: () => styleDialog({ ...s, id: null, name: T`${s.name} copy`.slice(0, 60) }) }, T`Duplicate`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit ${s.name}`, onclick: () => styleDialog(s, () => archiveItem(s, true)) }, T`Edit`))));
   };
@@ -865,7 +873,7 @@ async function videosScreen() {
 /** The title from the script. Before it, the topic. */
 const nameOf = (v) => v.title ?? v.topic;
 const TABS = [["preparing", T`Preparing`], ["approve", T`To approve`], ["ready", T`Ready to go`], ["creating", T`Creating`]];
-const ICONS = { grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", up: "m6 14 6-6 6 6", down: "m6 10 6 6 6-6", out: "M7 7l10 10M17 7 7 17", plus: "M12 5v14M5 12h14", check: "m6 12.500 4 4 8-9", alert: "M12 7v6M12 16.500h.010M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" };
+const ICONS = { star: "m12 3.500 2.600 5.300 5.900.900-4.250 4.100 1 5.800L12 16.900l-5.250 2.700 1-5.800L3.500 9.700l5.900-.900z", grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", up: "m6 14 6-6 6 6", down: "m6 10 6 6 6-6", out: "M7 7l10 10M17 7 7 17", plus: "M12 5v14M5 12h14", check: "m6 12.500 4 4 8-9", alert: "M12 7v6M12 16.500h.010M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" };
 const iconOf = (name) => drawIcon(ICONS[name]);
 function drawIcon(path) {
   const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
@@ -1030,7 +1038,7 @@ async function queueScreen(tab) {
     const slot = el("div", { className: "two" }); let languages, networks;
     const useChannel = () => {
       const c = current(), usual = styleOf(c.style);
-      style.replaceChildren(el("option", { value: "" }, `${T`Same as the channel`}: ${usual?.name ?? T`The look written in it`}`), ...options.styles.filter((s) => !s.archived && s.id !== c.style).map((s) => el("option", { value: s.id, selected: c.id === r.channel && s.id === r.style }, s.name)));
+      style.replaceChildren(el("option", { value: "" }, `${T`Same as the channel`}: ${usual?.name ?? T`The look written in it`}`), ...options.styles.filter((s) => !s.archived && s.id !== c.style).map((s) => el("option", { value: s.id, selected: c.id === r.channel && s.id === r.style }, styleName(s))));
       languages = checkboxes(T`Languages`, languageItems().map((i) => [i.value, i.name]), c.languages); networks = checkboxes(T`Where you'll publish`, platformItems().map((i) => [i.value, i.name]), c.platforms);
       slot.replaceChildren(languages, networks);
     };

@@ -17,7 +17,7 @@ import { createQueue, listQueue, queueState } from "../core/queue.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
 import { prepareRequest } from "../core/request.ts";
 import { assertReady, checkSetup } from "../core/setup.ts";
-import { archiveStyle, createStyle, exampleFile, listStyles, makeExample, suggestStyle, updateStyle } from "../core/styles.ts";
+import { archiveStyle, createStyle, exampleFile, favoriteStyle, listStyles, makeExample, suggestStyle, updateStyle } from "../core/styles.ts";
 import { estimate, planNow } from "../core/progress.ts";
 import { suggest } from "../core/suggest.ts";
 import { UsageError } from "../core/types.ts";
@@ -104,6 +104,7 @@ export function createApi() {
         case "POST /api/suggest-style": return respond(200, await suggestStyle(text("idea")));
         case "POST /api/styles/:id": updateStyle(id, body); return respond(200, { id });
         case "POST /api/styles/:id/archive": if (typeof body.archived !== "boolean") throw new UsageError("Set archived to true or false."); archiveStyle(id, body.archived); return respond(200, { id });
+        case "POST /api/styles/:id/favorite": if (typeof body.favorite !== "boolean") throw new UsageError("Set favorite to true or false."); favoriteStyle(id, body.favorite); return respond(200, { id });
         case "POST /api/styles/:id/example": if (!listStyles().some((s) => s.id === id)) throw new UsageError(`Style "${id}" doesn't exist.`); makeExample(id).catch((e) => console.error(`Example of ${id}: ${(e as Error).message}`)); return respond(202, { id });
         case "GET /api/styles/:id/example": {
           const file = exampleFile(id); if (!file) return respond(404, { error: "This style has no example yet" });

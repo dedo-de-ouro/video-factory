@@ -162,7 +162,7 @@ A **style** says how the scenes look and move. Twenty are included as examples t
 
 Maps are drawn by the AI from what it knows: shapes are simplified, so check borders and positions before you publish.
 
-Choose a channel's usual style in **Channels**, and a different one for a single video in **New video**.
+Choose a channel's usual style in **Channels**, and a different one for a single video in **New video**. In **Styles**, tap the star of the ones you like: they come first wherever you choose a style.
 
 To add one, open **Styles**. Choose **New style** to start from an idea, or **Import style** to start from the text of a style you found or from a GitHub link to one: a `.md` or `.txt` file, or a folder with a `STYLE.md`. The AI adapts it to what the scenes can do, and you review it before saving. You can also duplicate a style and change the copy. **Draw example** makes one real scene, so you see the result before using it in a video. It uses your Claude Code or Codex plan and takes several minutes.
 
@@ -270,7 +270,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/suggest` | Suggest a group from an `idea`, or a channel when you also send `group`. Saves nothing |
 | `POST /api/groups`, `POST /api/channels` | Add a group or channel. With `/:id`, change it; with `/:id/archive`, archive or restore it |
 | `POST /api/suggest-style` | Suggest a style from an `idea`: a sentence, a text or a GitHub link. Saves nothing |
-| `POST /api/styles` | Add a style. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/example`, draw its example. `GET` on the same address returns the picture |
+| `POST /api/styles` | Add a style. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/favorite`, put it first in the lists or not; with `/:id/example`, draw its example. `GET` on the same address returns the picture |
 | `POST /api/videos` | Create and start. The body is the request |
 | `POST /api/topics` | Prepare many videos at once. The body is the request, with `topics`, a list of up to 50, in place of `topic`. They stop after the narration, until you send them to the line, unless **When it is ready** says to create by itself |
 | `GET /api/queue` | Both lines of work, with the `stage` and `place` of each video |

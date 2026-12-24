@@ -37,9 +37,16 @@ export function createStyle(e: Input) {
 }
 export function updateStyle(id: string, e: Input) { exists(id); const s = readStyle(e); assertUnique(s.name, id); run("UPDATE styles SET data=? WHERE id=?", JSON.stringify(s), id); }
 export function archiveStyle(id: string, yes: boolean) { exists(id); run("UPDATE styles SET archived=? WHERE id=?", yes ? 1 : 0, id); }
+/** Kept apart from the styles, so that editing one doesn't lose it. */
+const favorites = (): string[] => JSON.parse(one<{ value: string }>("SELECT value FROM settings WHERE key='favorite_styles'")?.value ?? "[]");
+export function favoriteStyle(id: string, yes: boolean) {
+  exists(id); const l = favorites().filter((x) => x !== id); if (yes) l.push(id);
+  run("INSERT INTO settings VALUES ('favorite_styles',?) ON CONFLICT DO UPDATE SET value=excluded.value", JSON.stringify(l));
+}
+/** Favorites first, then by name. */
 export function listStyles() {
-  prepare();
-  return all<Row>("SELECT * FROM styles").map((x) => ({ ...(JSON.parse(x.data) as Style), id: x.id, archived: Boolean(x.archived), example: exampleVersion(x.id), drawing: drawing.has(x.id), problem: problems.get(x.id) ?? null })).sort((a, b) => a.name.localeCompare(b.name, "en"));
+  prepare(); const liked = new Set(favorites());
+  return all<Row>("SELECT * FROM styles").map((x) => ({ ...(JSON.parse(x.data) as Style), id: x.id, archived: Boolean(x.archived), favorite: liked.has(x.id), example: exampleVersion(x.id), drawing: drawing.has(x.id), problem: problems.get(x.id) ?? null })).sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.name.localeCompare(b.name, "en"));
 }
 
 // ---------- Suggestion and import ----------
