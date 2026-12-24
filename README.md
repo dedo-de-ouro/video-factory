@@ -2,7 +2,7 @@
 
 You send a request with a channel, a topic, languages and platforms. The factory researches, writes, narrates, animates, translates and hands you files ready for YouTube, TikTok and Instagram. You choose which AI does each part.
 
-![A video page waiting for script approval](docs/screen.jpg)
+![The script of a video, ready to edit and approve](docs/screen.jpg)
 
 **What it does today:** takes a video from script to final files in Portuguese, English and Spanish, with your approval along the way, and publishes it on YouTube.
 
@@ -86,6 +86,8 @@ Everything comes ready, so you can skip this.
 **1. Add your AIs.** In **AIs**, choose **Register AI**, then Claude, Codex or an OpenRouter model, free or paid. The factory asks it for one word before saving, so only an AI that works gets in. A paid one has the most it may spend per video. **Best free of the day** picks the best free model each time it is used.
 
 **2. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI, write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
+
+![Who does what, with the AI that writes the script and what is asked of it](docs/who-does-what.jpg)
 
 **3. Change a single video.** On its page, **Who does what** has the same choices, only for that video and for the steps still ahead.
 
