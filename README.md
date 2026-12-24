@@ -231,7 +231,7 @@ If something fails, `node factory.ts resume <id>` resumes from the step that sto
 
 A group can always require your approval. In the examples, Kids and Religion require it for the script and for publishing.
 
-**Free models:** on OpenRouter, the codes of free text models end in `:free`. They work with the limit at zero for scenes, translation and review. The script searches the web, which OpenRouter charges for even with a free model, so there it needs a limit above zero.
+**Free models:** with an OpenRouter key, **New video** lists the free text models with their scores for drawing (Design Arena) and intelligence (Artificial Analysis), when they have been tested. The list is read again every hour, or right away with **Update list**. In a request file, their codes end in `:free`. They work with the limit at zero for scenes, translation and review. The script searches the web, which OpenRouter charges for even with a free model, so there it needs a limit above zero.
 
 **About the limit:** the price of AI video is calculated beforehand. Paid text, images and voice only report their cost afterwards, so the last call may go slightly over the limit. Set a limit on your OpenRouter key too.
 

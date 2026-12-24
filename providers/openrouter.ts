@@ -21,6 +21,23 @@ async function call(route: string, body?: unknown, timeoutMs = 300_000): Promise
 }
 const requireModel = (m?: string) => m || (() => { throw new UsageError('Enter the model, for example "openrouter/anthropic/claude-sonnet-5-6".'); })();
 
+export interface FreeModel { id: string; name: string; drawing: number | null; intelligence: number | null; sees: boolean }
+interface ListedModel { id: string; name: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] }; top_provider?: { max_completion_tokens?: number | null }; supported_parameters?: string[]; benchmarks?: { design_arena?: { category: string; elo: number }[]; artificial_analysis?: { intelligence_index?: number | null } } }
+/** The free text models that can write a scene, best first. The scores are the ones OpenRouter publishes; a model nobody tested has none. */
+export function pickFree(all: ListedModel[]): FreeModel[] {
+  // "~" is another name for a model already on the list. Without "temperature", the model only calls tools and never writes.
+  return all.filter((m) => m.id.endsWith(":free") && !m.id.startsWith("~") && m.architecture?.output_modalities?.join() === "text" && m.supported_parameters?.includes("temperature") && (m.top_provider?.max_completion_tokens ?? 16_000) >= 16_000)
+    .map((m) => ({ id: m.id, name: m.name.replace(/\s*\(free\)\s*$/i, ""), drawing: m.benchmarks?.design_arena?.find((x) => x.category === "svg")?.elo ?? null, intelligence: m.benchmarks?.artificial_analysis?.intelligence_index ?? null, sees: Boolean(m.architecture?.input_modalities?.includes("image")) }))
+    .sort((a, b) => (b.drawing ?? 0) - (a.drawing ?? 0) || (b.intelligence ?? 0) - (a.intelligence ?? 0) || a.name.localeCompare(b.name));
+}
+let freeList: { at: number; models: FreeModel[] } | undefined;
+/** The list changes often, so it is read again every hour, or at once when `fresh`. If reading fails, the previous list stays. */
+export async function freeModels(fresh = false): Promise<{ at: number | null; models: FreeModel[] }> {
+  if (ready()) return { at: null, models: [] };
+  if (fresh || !freeList || Date.now() - freeList.at > 3_600_000) freeList = { at: Date.now(), models: pickFree(((await (await call("/models", undefined, 20_000)).json()) as { data: ListedModel[] }).data) };
+  return freeList;
+}
+
 export const text: Text = {
   // OpenRouter charges for web search even when the model is free.
   isPaid: (m, search) => Boolean(search) || !m?.endsWith(":free"),

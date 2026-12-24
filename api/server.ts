@@ -18,6 +18,7 @@ import { suggest } from "../core/suggest.ts";
 import { UsageError } from "../core/types.ts";
 import { platforms } from "../platforms/index.ts";
 import { providers } from "../providers/index.ts";
+import { freeModels } from "../providers/openrouter.ts";
 
 const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "theme.js": ["theme.js", "text/javascript"], "style.css": ["style.css", "text/css"], "themes.css": ["themes.css", "text/css"] };
 type Body = Record<string, unknown>;
@@ -75,6 +76,8 @@ export function createApi() {
       const text = (k: string) => (body[k] === undefined || body[k] === null ? "" : String(body[k]));
       switch (route) {
         case "GET /api/options": return respond(200, options());
+        case "GET /api/free-models": return respond(200, await freeModels());
+        case "POST /api/free-models": return respond(200, await freeModels(true));
         case "GET /api/interface": return respond(200, interfaceLanguages());
         case "GET /api/setup": return respond(200, await checkSetup());
         case "POST /api/suggest": return respond(200, await suggest(text("idea"), text("group")));

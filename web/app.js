@@ -98,7 +98,8 @@ function choice(title, items, checkedOnes, { multiple = false, frames = false, f
   const short = items.length > first + 1 && !items.slice(first).some((i) => checkedOnes.includes(i.value));
   const box = el("fieldset", {}, el("legend", {}, title), el("div", { className: frames ? "frames" : "options" }, items.map((i, k) => {
     const dot = i.color && el("span", { className: "color", ariaHidden: "true" }); if (dot) dot.style.background = i.color;
-    return el("label", { className: "option", hidden: short && k >= first }, inputs[k], i.picture !== undefined && thumb(i.picture), dot, el("span", {}, i.name), (i.missing || i.hint) && el("small", {}, i.missing || i.hint));
+    const sample = i.sample && el("span", { className: "sample-theme", "data-theme": i.sample, ariaHidden: "true" }, el("i"), el("i"));
+    return el("label", { className: "option", hidden: short && k >= first }, inputs[k], sample, i.picture !== undefined && thumb(i.picture), dot, el("span", {}, i.name), (i.missing || i.hint) && el("small", {}, i.missing || i.hint));
   })), short && el("button", { type: "button", className: "more", onclick: (e) => { box.querySelectorAll(".option").forEach((o) => { o.hidden = false; }); e.target.remove(); inputs[first].focus(); } }, T`Show ${items.length - first} more`));
   return Object.assign(box, { read });
 }
@@ -115,6 +116,7 @@ const platformItems = () => Object.entries(options.platforms).map(([v, d]) => ({
 const listOf = (l) => new Intl.ListFormat(locale).format(l);
 /** English shows dates and money the American way. */
 const FORMATS = locale === "en" ? "en-US" : locale;
+const number = (x) => x.toLocaleString(FORMATS);
 const percent = (x) => x.toLocaleString(FORMATS, { style: "percent", maximumFractionDigits: 0 });
 const span = (seconds) => { const m = Math.round(seconds / 60), h = Math.floor(m / 60); return m < 1 ? T`less than 1 min` : [h && `${h} h`, m % 60 && `${m % 60} min`].filter(Boolean).join(" "); };
 /** For what is still ahead, which is never exact: at least 1 min. */
@@ -179,16 +181,43 @@ function newVideo() {
   S.providers = { script: mine, scenes: mine, translation: mine, review: mine, voice: "edge", ...S.providers };
   // A choice saved before may name a program that is no longer here.
   if (mine === "codex") for (const k of ["script", "scenes", "translation", "review"]) if (S.providers[k] === "claude-code") S.providers[k] = mine;
+  // The free models arrive after the screen; until then, the lists only have what this computer knows.
+  let freeOnes = [];
+  const redraw = [];
+  const score = (m) => [m.drawing && T`drawing ${number(m.drawing)}`, m.intelligence !== null && T`intelligence ${number(m.intelligence)}`].filter(Boolean).join(", ") || T`no score`;
   const who = (role, name, kind) => {
-    const [current, ...m] = S.providers[role].split("/"), id = `q-${role}`;
-    const model = el("input", { type: "text", className: "full", value: m.join("/"), placeholder: kind === "voice" ? "author/model#voice" : "author/model", ariaLabel: T`OpenRouter model for ${lower(name)}`, hidden: current !== "openrouter", oninput: () => run() });
-    const list = el("select", { id, onchange: () => run() }, options.providers[kind].map((p) => el("option", { value: p.name, disabled: Boolean(p.missing), selected: p.name === current }, `${NAMES[p.name] ?? p.name}${p.missing ? ` (${T`unavailable`})` : ""}`)));
+    const id = `q-${role}`, list = el("select", { id, onchange: () => run() });
+    const model = el("input", { type: "text", className: "full", placeholder: kind === "voice" ? "author/model#voice" : "author/model", ariaLabel: T`OpenRouter model for ${lower(name)}`, oninput: () => run() });
     const run = () => { model.hidden = list.value !== "openrouter"; S.providers[role] = list.value === "openrouter" ? `openrouter/${model.value.trim()}` : list.value; summary(); };
+    const draw = () => {
+      const now = S.providers[role], label = (p) => `${NAMES[p.name] ?? p.name}${p.missing ? ` (${T`unavailable`})` : ""}`, all = options.providers[kind], router = all.find((p) => p.name === "openrouter");
+      // The review looks at pictures of the video.
+      const free = kind === "text" && !router?.missing ? freeOnes.filter((m) => role !== "review" || m.sees).map((m) => ({ value: `openrouter/${m.id}`, text: `${m.name} (${score(m)})` })) : [], listed = free.some((x) => x.value === now), current = listed || !now.startsWith("openrouter") ? now : "openrouter";
+      const item = (value, text, disabled = false) => el("option", { value, disabled, selected: value === current }, text);
+      list.replaceChildren(...all.filter((p) => p !== router).map((p) => item(p.name, label(p), Boolean(p.missing))), ...(free.length ? [el("optgroup", { label: T`Free on OpenRouter` }, free.map((x) => item(x.value, x.text)))] : []), ...(router ? [item("openrouter", free.length ? T`Another OpenRouter model…` : label(router), Boolean(router.missing))] : []));
+      model.hidden = current !== "openrouter"; if (!model.hidden) model.value = now.split("/").slice(1).join("/");
+    };
+    draw(); redraw.push(draw);
     return [el("label", { htmlFor: id }, name), list, model];
+  };
+  const scores = el("p", { className: "hint", hidden: true }, T`Scores come from independent tests published by OpenRouter: the higher, the better. The best free one in drawing is at the top. Free models can be busy at times.`);
+  const updated = el("p", { className: "hint", role: "status" }), update = el("button", { type: "button", onclick: () => loadFree(true) }, T`Update list`);
+  const refresh = el("div", { className: "row", hidden: Boolean(options.providers.text.find((x) => x.name === "openrouter")?.missing) }, updated, update);
+  const artist = el("div", { className: "artist" }, who("scenes", T`AI that makes the animation`, "text"), refresh, scores);
+  const loadFree = async (fresh = false) => {
+    if (fresh) { update.disabled = true; updated.textContent = T`Updating…`; }
+    try {
+      const list = await api("free-models", fresh ? {} : undefined);
+      if (!artist.isConnected) return;
+      freeOnes = list.models; scores.hidden = !freeOnes.length; redraw.forEach((d) => d());
+      updated.textContent = list.at ? T`List updated at ${hour(list.at)}.` : "";
+    } catch { updated.textContent = T`Couldn't update the list. Try again in a moment.`; }
+    if (fresh) { update.disabled = false; update.focus(); }
   };
   const missingList = [...new Set(["text", "voice"].flatMap((t) => options.providers[t]).filter((p) => p.missing).map((p) => `${NAMES[p.name] ?? p.name}: ${known(p.missing)}`))];
   const mediaSlot = el("div");
   const media = () => {
+    artist.hidden = !["code", "satellite"].includes(S.scenes);
     if (S.scenes !== "image" && S.scenes !== "video") return mediaSlot.replaceChildren();
     const role = S.scenes; S.providers[role] ??= role === "image" ? "openrouter/google/gemini-nano-banana-3" : "openrouter/google/veo-3.1-lite";
     const m = el("input", { type: "text", value: S.providers[role].replace("openrouter/", ""), oninput: () => { S.providers[role] = `openrouter/${m.value.trim()}`; summary(); } });
@@ -241,13 +270,13 @@ function newVideo() {
 
   const setup = el("div");
   screen.replaceChildren(el("h1", {}, T`New video`), setup, el("div", { className: "card" },
-    el("div", { className: "body" }, field(T`What is the video about?`, topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), styleSlot, el("div", {}, scenes, reasons.map((x) => el("p", { className: "hint reason" }, x))), mediaSlot,
+    el("div", { className: "body" }, field(T`What is the video about?`, topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), styleSlot, el("div", {}, scenes, reasons.map((x) => el("p", { className: "hint reason" }, x))), mediaSlot, artist,
       el("div", {}, el("label", { className: "label", htmlFor: (duration.id = "duration") }, T`Length:`, " ", time), duration),
       el("details", {}, el("summary", {}, T`AIs, approvals and spending`, " ", hint), el("div", { className: "two" },
-        el("div", {}, el("div", { className: "pair" }, who("script", T`Script`, "text"), who("scenes", T`Animation`, "text"), who("translation", T`Translation`, "text"), who("review", T`Review and score`, "text"), who("voice", T`Voice`, "voice")), missingList.map((x) => el("p", { className: "hint" }, x))),
+        el("div", {}, el("div", { className: "pair" }, who("script", T`Script`, "text"), who("translation", T`Translation`, "text"), who("review", T`Review and score`, "text"), who("voice", T`Voice`, "voice")), missingList.map((x) => el("p", { className: "hint" }, x))),
         el("div", {}, approveSlot, el("label", { className: "label", htmlFor: (limit.id = "limit") }, T`Spending limit:`, " ", ceiling), limit)))),
     el("div", { className: "footer dock" }, el("div", {}, total, pace, cost, error), create)));
-  channels(); languages(); networks(); approve(); styles(); media(); summary(); setupCard(setup);
+  channels(); languages(); networks(); approve(); styles(); media(); summary(); setupCard(setup); loadFree();
 }
 
 /** What this computer still lacks. It only takes space when something is missing. */
@@ -459,7 +488,7 @@ async function kitScreen(id, language = "") {
   const image = (svg, alt, cssClass, name, help) => { const problem = el("p", { className: "error", role: "alert" }), b = el("button", { type: "button", onclick: () => busy(b, problem, () => savePng(svg, name)) }, T`Download ${lower(alt)}`); return el("div", { className: "fields" }, el("h3", {}, alt), el("img", { className: cssClass, src: drawing(svg), alt: T`${alt} for ${d.name}` }), el("p", { className: "hint" }, help), el("div", {}, b), problem); };
   const platform = ([p, o]) => {
     const name = options.platforms[p].name, problem = el("p", { className: "error", role: "alert" });
-    const step = (s) => { const c = el("input", { type: "checkbox", checked: k.done.includes(`${p}/${s.id}`), onchange: async () => { problem.textContent = ""; try { await api(`${route}/step`, { language: d.language, platform: p, step: s.id, done: c.checked }); } catch (e) { c.checked = !c.checked; problem.textContent = e.message; } } }); return el("li", {}, el("label", { className: "check" }, c, known(s.text)), s.url && el("a", { href: s.url, target: "_blank", rel: "noreferrer", ariaLabel: T`Open ${name} to create the account` }, T`Open ${name}`)); };
+    const step = (s) => { const c = el("input", { type: "checkbox", checked: k.done.includes(`${p}/${s.id}`), onchange: async () => { problem.textContent = ""; try { await api(`${route}/step`, { language: d.language, platform: p, step: s.id, done: c.checked }); } catch (e) { c.checked = !c.checked; problem.textContent = e.message; } } }); return el("li", {}, el("label", { className: "check todo" }, c, known(s.text)), s.url && el("a", { href: s.url, target: "_blank", rel: "noreferrer", ariaLabel: T`Open ${name} to create the account` }, T`Open ${name}`)); };
     return el("section", { className: "card body" }, el("h2", {}, name), el("ul", { className: "steps-list" }, o.steps.map(step)), problem,
       el("div", { className: "fields" }, el("h3", {}, p === "youtube" ? T`Description` : T`Bio`), el("p", { className: "quote" }, k.bios[p]), el("div", {}, copyButton(k.bios[p], T`${name} text`, T`Copy text`))),
       p === "youtube" ? el("p", {}, T`Channel created?`, " ", el("a", { href: `#accounts/${encodeURIComponent(id)}` }, T`Connect it to publish from here`), ".") : el("p", { className: "hint" }, T`Videos are uploaded by hand here. Each finished video has its files ready to download.`));
@@ -670,13 +699,17 @@ async function videoScreen(id) {
 }
 
 // ---------- Theme ----------
-const THEMES = { classic: [T`Classic`, "light-dark(#2456d6, #93b1ff)"], ocean: [T`Ocean`, "light-dark(#0b6477, #6fcbe0)"], forest: [T`Forest`, "light-dark(#2c6b2f, #8fd08f)"], sunset: [T`Sunset`, "light-dark(#a5401a, #f5a97f)"], grape: [T`Grape`, "light-dark(#6a3bb0, #c3a5f3)"], contrast: [T`High contrast`, "light-dark(#0033a0, #ffe14d)"] };
+const THEMES = { cupertino: "Cupertino", midnight: T`Midnight`, aurora: "Aurora", iris: "Iris", blush: T`Blush`, sunrise: T`Sunrise`, mint: T`Mint`, sand: T`Sand`, mono: "Mono", contrast: T`High contrast` };
 function appearancePanel() {
   const { theme, mode } = document.documentElement.dataset;
   const set = (change) => { try { localStorage.setItem(APPEARANCE, JSON.stringify({ ...document.documentElement.dataset, ...change })); applyAppearance(); } catch { Object.assign(document.documentElement.dataset, change); } };
+  const brightness = choice(T`Brightness`, [{ value: "system", name: T`Same as device` }, { value: "light", name: T`Light` }, { value: "dark", name: T`Dark` }], [mode], { changed: ([v]) => set({ mode: v }) });
+  brightness.classList.add("segmented");
+  // Each sample carries the theme it shows, so it is painted with that theme's own colors.
+  const themes = choice(T`Colors`, Object.entries(THEMES).map(([value, name]) => ({ value, name, sample: value })), [theme], { changed: ([v]) => set({ theme: v }) });
+  themes.classList.add("themes");
   document.getElementById("appearance").replaceChildren(
-    choice(T`Colors`, Object.entries(THEMES).map(([value, [name, color]]) => ({ value, name, color })), [theme], { changed: ([v]) => set({ theme: v }) }),
-    choice(T`Brightness`, [{ value: "system", name: T`Same as device` }, { value: "light", name: T`Light` }, { value: "dark", name: T`Dark` }], [mode], { changed: ([v]) => set({ mode: v }) }),
+    brightness, themes,
     el("p", { className: "hint" }, T`Saved in this browser. It doesn't change your videos.`));
 }
 appearancePanel();
