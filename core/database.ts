@@ -29,7 +29,7 @@ export function stock(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   // The lines of work came later: a database made before gets the columns now.
   const columns = (db.prepare("PRAGMA table_info(videos)").all() as { name: string }[]).map((c) => c.name);
-  for (const [name, type] of [["queued", "INTEGER NOT NULL DEFAULT 0"], ["held", "INTEGER NOT NULL DEFAULT 0"], ["place", "REAL"]]) if (!columns.includes(name)) db.exec(`ALTER TABLE videos ADD COLUMN ${name} ${type}`);
+  for (const [name, type] of [["queued", "INTEGER NOT NULL DEFAULT 0"], ["held", "INTEGER NOT NULL DEFAULT 0"], ["place", "REAL"], ["wait", "TEXT"]]) if (!columns.includes(name)) db.exec(`ALTER TABLE videos ADD COLUMN ${name} ${type}`);
   opened = { file, db };
   return db;
 }

@@ -5,6 +5,7 @@ export interface Place { countries: string[]; region: [number, number][]; rivers
 /** Where the drawn globe stops in a scene, and what opens over it. Without countries, it shows the whole Earth. */
 export interface GlobeStop { countries: string[]; lon: number; lat: number; pin: boolean; panel: "none" | "number" | "drawing" }
 export interface Spot { key: string; lat: number; lon: number }
+export type Wait = "hour" | "day" | "ask";
 export type Gate = "script" | "preview" | "publishing";
 
 /** What the person asks for. The screen, the terminal and the API all create this same object. */
@@ -35,6 +36,8 @@ export interface VideoRequest {
   pause?: "short" | "normal" | "long";
   /** Who can watch when it is published by itself. Empty follows the channel's account; "none" publishes nowhere. */
   visibility?: string;
+  /** What to do when the free AIs are crowded: wait one hour and pass the step to an AI of a plan, wait until it works, or ask the person. Empty stops with an error. */
+  wait?: "" | Wait;
 }
 
 export interface Scene {
@@ -81,6 +84,11 @@ export interface Language { name: string; voice: string; speed: string; voices: 
 
 /** An error the person can fix. The message says how. */
 export class UsageError extends Error {}
+/** The AI has no room now, and nothing was charged. "until" is when it comes back, in milliseconds, when that is known. */
+export class Busy extends UsageError {
+  until: number | null;
+  constructor(message: string, until: number | null = null) { super(message); this.until = until; }
+}
 /** The AI plan is full. The work can go on after "until", in milliseconds. */
 export class PlanLimit extends Error {
   until: number;

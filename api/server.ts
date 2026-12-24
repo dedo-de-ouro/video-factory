@@ -24,7 +24,7 @@ import { suggest } from "../core/suggest.ts";
 import { UsageError } from "../core/types.ts";
 import { platforms } from "../platforms/index.ts";
 import { providers } from "../providers/index.ts";
-import { freeModels } from "../providers/openrouter.ts";
+import { freeModels, freeToday } from "../providers/openrouter.ts";
 
 const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "theme.js": ["theme.js", "text/javascript"], "style.css": ["style.css", "text/css"], "themes.css": ["themes.css", "text/css"] };
 type Body = Record<string, unknown>;
@@ -41,7 +41,7 @@ export function privateAddress(): string {
   return address;
 }
 
-const placeOf = (id: string) => { const v = listQueue().find((x) => x.id === id); return { queued: v?.queued ?? false, stage: v?.stage ?? null, held: v?.held ?? false }; };
+const placeOf = (id: string) => { const v = listQueue().find((x) => x.id === id); return { queued: v?.queued ?? false, stage: v?.stage ?? null, held: v?.held ?? false, waiting: v?.waiting ?? null }; };
 
 export function createApi() {
   const address = privateAddress();
@@ -85,6 +85,7 @@ export function createApi() {
         case "GET /api/options": return respond(200, options());
         case "GET /api/free-models": return respond(200, await freeModels());
         case "POST /api/free-models": return respond(200, await freeModels(true));
+        case "GET /api/free-today": return respond(200, await freeToday().catch(() => null));
         case "GET /api/ais": return respond(200, await checkAis());
         case "POST /api/ais": return respond(201, { id: await addAi(body) });
         case "POST /api/ais/:id": await updateAi(id, body); return respond(200, { id });
@@ -150,6 +151,7 @@ export function createApi() {
         case "POST /api/videos/:id/try": startTry(id, body).catch((e) => console.error(`${id}: ${(e as Error).message}`)); return respond(202, { id });
         case "POST /api/videos/:id/drop-try": dropTry(id); return respond(200, { id });
         case "POST /api/videos/:id/resume": readRequest(id); enqueue(id); return respond(202, { id });
+        case "POST /api/videos/:id/pass": readRequest(id); queue.pass(id); return respond(202, { id });
         case "POST /api/videos/:id/approve": { const step = approve(id, text("step")); enqueue(id); return respond(202, { id, step }); }
         case "POST /api/videos/:id/redo": redo(id, text("step"), text("correction"), text("scene") || null); enqueue(id); return respond(202, { id });
         case "POST /api/videos/:id/platforms": addPlatform(id, text("platform")); return respond(200, { id });

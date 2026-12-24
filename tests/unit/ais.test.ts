@@ -102,3 +102,16 @@ test("script: is edited by hand, and another AI writes one scene without touchin
   assert.match(fs.readFileSync(path.join(data, "videos", id, "voice/en-US/captions.srt"), "utf8"), /once more/);
   again.title = "Only the title"; assert.equal((await call(`videos/${id}/script`, { script: again })).again, false); assert.equal((await call(`videos/${id}`)).stage, "ready");
 });
+test("models: each step can use its own model of an AI, and goes back when the AI leaves", async () => {
+  const { aiFor, choiceOf } = await import("../../core/ais.ts"), { changeGeneral, flowOf, generalView, general, asRequest } = await import("../../core/flow.ts");
+  assert.deepEqual([aiFor("claude:haiku")?.provider, aiFor("claude:haiku")?.name, aiFor("claude")?.provider], ["claude-code/haiku", "Claude Haiku", "claude-code"]);
+  for (const bad of ["claude:", "claude:a b", "claude:../x", "free:haiku", "nobody:haiku", ""]) assert.equal(aiFor(bad), null, bad);
+  assert.deepEqual([choiceOf("claude-code/haiku"), choiceOf("claude-code"), choiceOf("openrouter/not/registered")], ["claude:haiku", "claude", null]);
+  const before = general().ais;
+  changeGeneral({ ais: { translation: "claude:haiku", scenes: "claude:opus" } });
+  const p = asRequest(general()).providers; assert.deepEqual([p.translation, p.scenes], ["claude-code/haiku", "claude-code/opus"]);
+  assert.equal(generalView().ais.translation, "claude:haiku"); assert.equal(generalView().chosen.translation, true);
+  assert.equal(flowOf({ providers: p, approve: [] } as never, false).ais.scenes, "claude:opus");
+  assert.throws(() => changeGeneral({ ais: { review: "claude:a b" } }), /isn't on the list/);
+  changeGeneral({ ais: { translation: before.translation ?? "", scenes: before.scenes ?? "" } });
+});

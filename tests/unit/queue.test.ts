@@ -81,3 +81,60 @@ test("queue: a full plan makes the work wait, not fail", async () => {
   await call("topics", { ...request, topics: ["Beta two"] }); const v = (await call("queue")).videos.find((x) => x.topic === "Beta two")!; assert.deepEqual([v.stage, v.queued, v.status], ["preparing", true, "pending"]);
   await call("queue/pause", { paused: false }); await until((l) => l.some((x) => x.topic === "Beta two" && x.stage === "approve"));
 });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Wait = any;
+test("economy: a crowded free AI makes the video wait, let others pass, and go to the plan's AI in the end", { timeout: 60_000 }, async () => {
+  const { standIn } = await import("../../core/ais.ts"), { changeGeneral, generalView } = await import("../../core/flow.ts"), { prepareRequest } = await import("../../core/request.ts"), { readRequest } = await import("../../core/factory.ts"), { providers } = await import("../../providers/index.ts"), { one } = await import("../../core/database.ts");
+  const { Busy } = await import("../../core/types.ts"), free = providers.text.openrouter, claude = providers.text["claude-code"], real = { f: free.generate, c: claude.generate, r: claude.ready }, codexReady = providers.text.codex.ready;
+  let crowd = true, spentUntil: number | null = null; const by: string[] = [];
+  const answer = (who: string, m: string) => { by.push(who); return { usd: 0, text: m.slice(m.indexOf("{")) }; };
+  claude.ready = () => null; providers.text.codex.ready = () => "missing"; claude.generate = async (r) => answer("claude", r.message);
+  free.generate = async (r) => { if (r.model !== "best:free") return real.f(r); if (crowd) { by.push("busy"); throw new Busy("crowded", spentUntil); } return answer("free", r.message); };
+  const get = async (id: string): Promise<Wait> => (await call("queue")).videos.find((v) => v.id === id), when = async (id: string, ok: (v: Wait) => boolean) => { await until((l) => ok(l.find((v) => v.id === id))); return get(id); };
+  const age = (id: string, x: object) => run("UPDATE videos SET wait=? WHERE id=?", JSON.stringify({ ...JSON.parse(one<{ wait: string }>("SELECT wait FROM videos WHERE id=?", id)!.wait), ...x }), id);
+  try {
+    assert.equal(standIn()!.name, "Claude"); assert.equal(prepareRequest({ channel: "curiosities", topic: "Mode off" }).wait, "");
+    for (const bad of [{ roles: ["script"] }, { wait: "never" }, { on: 1 }, { other: 1 }]) assert.throws(() => changeGeneral({ economy: bad }));
+    changeGeneral({ economy: { on: true } });
+    const p = prepareRequest({ channel: "curiosities", topic: "Mode on" }); assert.deepEqual([p.wait, p.providers.translation, p.providers.review, p.providers.scenes, p.providers.script], ["hour", "openrouter/best:free", "openrouter/best:free", "claude-code", "claude-code"]);
+    // Choosing an AI by hand takes the step out; turning the mode off brings back what was chosen before.
+    changeGeneral({ ais: { review: "claude:haiku" } }); assert.deepEqual([generalView().economy.roles, generalView().ais.review], [["translation"], "claude:haiku"]);
+
+    const { translation: _, review: __, ...rest } = request.providers, two = { ...request, languages: ["en-US", "pt-BR"], approve: ["preview"], providers: rest };
+    const start = async (topic: string) => { const id = (await call("videos", { ...two, topic }) as Wait).id as string; return id; };
+    const a = await start("Alpha waits"); let v = await when(a, (x) => x.waiting);
+    assert.equal(v.status, "pending"); assert.equal(v.stage, "preparing"); assert.equal(v.waiting.then, "Claude");
+    const min = (ms: number) => Math.round((ms - Date.now()) / 60_000); assert.deepEqual([min(v.waiting.retry), min(v.waiting.deadline)], [10, 60]);
+    // The others go on, and the person can try at once.
+    await call("topics", { ...request, topics: ["Beta passes"] }); await until((l) => l.some((x) => x.topic === "Beta passes" && x.stage === "approve"));
+    const tries = by.length; await call(`videos/${a}/resume`, {}); await when(a, (x) => x.waiting && by.length > tries); assert.equal(by.at(-1), "busy");
+    // After the hour, one last try and the AI of the plan does it.
+    age(a, { since: Date.now() - 3_700_000 }); await call(`videos/${a}/resume`, {}); await when(a, (x) => x.step !== "translation");
+    assert.deepEqual(by.slice(-2), ["busy", "claude"]); assert.equal(readRequest(a).providers.translation, "claude-code");
+
+    // "ask" stops until the person decides.
+    changeGeneral({ economy: { wait: "ask" } }); const b = await start("Gamma asks"); v = await when(b, (x) => x.waiting); assert.deepEqual([v.waiting.retry, v.queued, v.status], [null, false, "pending"]);
+    assert.equal((await call(`videos/${b}/pass`, {})).code, 202); await when(b, (x) => x.step !== "translation"); assert.equal(by.at(-1), "claude"); assert.match((await call(`videos/${b}/pass`, {})).error!, /isn't waiting/);
+
+    // "day" never leaves the free ones, and with no requests left it waits for them to come back.
+    changeGeneral({ economy: { wait: "day" } }); spentUntil = Date.now() + 5 * 3_600_000; const c = await start("Delta waits"); v = await when(c, (x) => x.waiting); assert.deepEqual([v.waiting.retry, v.waiting.deadline, v.waiting.spent], [spentUntil, null, true]);
+    crowd = false; await call(`videos/${c}/resume`, {}); await when(c, (x) => x.step !== "translation"); assert.equal(by.at(-1), "free");
+    // With "hour", there is no point in waiting for tomorrow.
+    crowd = true; changeGeneral({ economy: { wait: "hour" } }); const d = await start("Alpha now"); await when(d, (x) => x.step !== "translation" && x.step !== "script"); assert.deepEqual(by.slice(-2), ["busy", "claude"]);
+    changeGeneral({ economy: { on: false } }); assert.equal(prepareRequest({ channel: "curiosities", topic: "Mode off" }).providers.translation, "claude-code");
+  } finally { changeGeneral({ economy: { on: false, roles: ["translation", "review"], wait: "hour" }, ais: { review: "" } }); free.generate = real.f; claude.generate = real.c; claude.ready = real.r; providers.text.codex.ready = codexReady; }
+});
+test("economy: drawings already made stay when another AI takes over", async () => {
+  const { save, videoFolder } = await import("../../core/config.ts"), { passOn, readRequest } = await import("../../core/factory.ts"), { authorsOf } = await import("../../core/steps.ts"), { providers } = await import("../../providers/index.ts"), claude = providers.text["claude-code"], ready = claude.ready; claude.ready = () => null;
+  try {
+    const id = create({ ...request, topic: "Half drawn", wait: "hour", providers: { ...request.providers, scenes: "openrouter/best:free" } }), at = (...p: string[]) => path.join(videoFolder(id), ...p), scene = (x: string) => ({ id: x, line: `Line ${x}.`, visual: "ice", origin: "code", screen: { title: x } });
+    save(at("script.en-US.json"), { title: "T", description: "D", tags: [], sources: [], scenes: [scene("a"), scene("b")] }); save(at("voice", "en-US", "timings.json"), { language: "en-US", duration: 4, scenes: [{ id: "a", start: 0, end: 2 }, { id: "b", start: 2, end: 4 }], captions: [] });
+    for (const s of ["script", "translation", "voice"]) run("UPDATE steps SET state='done' WHERE video=? AND step=?", id, s);
+    const { getChannel } = await import("../../core/registry.ts"), { keyOf } = await import("../../core/voice.ts"), p = readRequest(id), ch = getChannel(p.channel, true, p.style);
+    const key = keyOf("code", "ice", { title: "a" }, ["Line a.", 2, p.providers.scenes, ch.visual, ch.guide, ch.colors, ch.character], []);
+    for (const s of ["a", "b"]) { save(at("scenes", `${s}.html`), "<x>"); save(at("scenes", `${s}.key.json`), { key: s === "a" ? key : "from before a correction" }); }
+    assert.equal(passOn(id), true); assert.equal(readRequest(id).providers.scenes, "claude-code");
+    const stamp = (s: string) => JSON.parse(fs.readFileSync(at("scenes", `${s}.key.json`), "utf8")); assert.ok(stamp("a").chosen, "the finished one stays"); assert.equal(stamp("b").chosen, undefined, "an old one is drawn again");
+    assert.deepEqual(authorsOf(id).drawings, { a: "openrouter/best:free" }); assert.equal(passOn(id), false);
+  } finally { claude.ready = ready; }
+});

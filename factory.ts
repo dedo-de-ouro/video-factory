@@ -45,7 +45,9 @@ async function setup(advice: string): Promise<boolean> {
   return !missing.length;
 }
 async function serve(port: number, ready?: () => void) {
-  const { createApi, privateAddress } = await import("./api/server.ts"), s = createApi(), address = privateAddress();
+  const { createApi, privateAddress } = await import("./api/server.ts"), { checkAis } = await import("./core/ais.ts"), s = createApi(), address = privateAddress();
+  // So the screens already know the models to choose from.
+  checkAis().catch(() => {});
   s.on("error", (e: NodeJS.ErrnoException) => { console.error(e.code === "EADDRINUSE" ? `Port ${port} is busy. The factory may already be open: try http://127.0.0.1:${port}\nTo use another port: node factory.ts serve --port ${port + 1}` : e.message); process.exit(1); });
   s.listen(port, "127.0.0.1", () => { console.log(`Factory open at http://127.0.0.1:${port}\n${address ? `On your other devices: https://${address}\n` : ""}Keep this window open. To close the factory, press Ctrl+C.`); ready?.(); });
 }

@@ -2,11 +2,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { PlanLimit, UsageError, type VideoRequest } from "./types.ts";
+import { Busy, PlanLimit, UsageError, type VideoRequest } from "./types.ts";
+import { standIn } from "./ais.ts";
 import { now, stock, run, all, one } from "./database.ts";
 import { getChannel } from "./registry.ts";
 import { readJson, videoFolder } from "./config.ts";
-import { findStep, estimateMedia, steps, writeFiles } from "./steps.ts";
+import { findStep, estimateMedia, keepDrawings, steps, writeFiles } from "./steps.ts";
 import { allowance, spent } from "./ai.ts";
 import { planNow, planUsedBy, progressOf, recordRun, setPart, workedOn } from "./progress.ts";
 import { listPosts, preparePost, publishAutomatically, settlePosts, type PublishOptions } from "./publish.ts";
@@ -94,7 +95,7 @@ export async function advance(id: string, notify: (m: string) => void = () => {}
         notify(`${e.name}: ${detail}`);
         if (wait) return;
         finished = e === steps.at(-1);
-      } catch (error) { took(false); mark(id, e.name, error instanceof PlanLimit ? "pending" : "error", error instanceof PlanLimit ? null : (error as Error).message); throw error; }
+      } catch (error) { const later = error instanceof PlanLimit || (error instanceof Busy && Boolean(p.wait)); took(false); mark(id, e.name, later ? "pending" : "error", later ? null : (error as Error).message); throw error; }
     }
     if (finished) await publishAutomatically(id, readRequest(id), notify);
   } finally { setPart(id); release(id); }
@@ -140,6 +141,15 @@ export function rewind(id: string, from: string | string[]) {
   const list = Array.isArray(from) ? from : steps.slice(steps.findIndex((e) => e.name === from)).map((e) => e.name);
   for (const e of list) if (stateOf(id, e) !== "pending") mark(id, e, "pending");
   settlePosts(id);
+}
+/** Gives the step that waits for a free AI to one that uses a plan. What is ready stays. False when there is nobody to do it. */
+export function passOn(id: string): boolean {
+  assertFree(id);
+  const p = readRequest(id), step = status(id).find((e) => e.state !== "done")?.step ?? "", role = ({ script: "script", translation: "translation", scenes: "scenes", score: "review" } as Record<string, "script" | "translation" | "scenes" | "review">)[step], a = standIn();
+  if (!role || !a || p.providers[role] === a.provider) return false;
+  if (role === "scenes") keepDrawings(id, p);
+  run("UPDATE videos SET request=? WHERE id=?", JSON.stringify({ ...p, providers: { ...p.providers, [role]: a.provider } }), id);
+  return true;
 }
 export function limit(id: string, usd: number) {
   const p = readRequest(id); assertFree(id);

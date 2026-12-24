@@ -180,10 +180,10 @@ function newVideo() {
 
   // Only what differs from "Who does what" is kept. An AI that left the list gives way to it.
   S.ais = Object.fromEntries(Object.entries(S.ais ?? {}).filter(([k, x]) => aiById(x) && x !== options.flow.ais[k])); delete S.providers;
-  const doer = (role) => aiById(S.ais[role] ?? options.flow.ais[role]), media0 = S.media ??= {}; S.voice ??= "edge";
-  const providersNow = () => ({ ...Object.fromEntries(Object.keys(S.ais).map((r) => [r, doer(r).provider])), voice: S.voice, ...(S.scenes === "image" || S.scenes === "video" ? { [S.scenes]: S.media[S.scenes] } : {}) });
+  const doer = (role) => S.ais[role] ?? options.flow.ais[role], media0 = S.media ??= {}; S.voice ??= "edge";
+  const providersNow = () => ({ ...Object.fromEntries(Object.keys(S.ais).map((r) => [r, providerOf(S.ais[r])])), voice: S.voice, ...(S.scenes === "image" || S.scenes === "video" ? { [S.scenes]: S.media[S.scenes] } : {}) });
   const who = (role, name) => {
-    const id = `q-${role}`, list = el("select", { id, onchange: () => { if (list.value === options.flow.ais[role]) delete S.ais[role]; else S.ais[role] = list.value; summary(); } }, options.ais.map((x) => { const no = unableTo(x, role); return el("option", { value: x.id, selected: x.id === doer(role).id, disabled: Boolean(no) }, no ? `${aiName(x)} (${lower(no)})` : aiName(x)); }));
+    const id = `q-${role}`, list = el("select", { id, onchange: () => { if (list.value === options.flow.ais[role]) delete S.ais[role]; else S.ais[role] = list.value; summary(); } }, options.ais.flatMap((a) => { const no = unableTo(a, role); return choicesOf(a).filter((x) => x.id === a.id || x.id === doer(role) || (!no && !options.ais.some((o) => o.provider === x.provider))).map((x) => el("option", { value: x.id, selected: x.id === doer(role), disabled: Boolean(no) }, no ? `${x.name} (${lower(no)})` : x.name)); }));
     return [el("label", { htmlFor: id }, name), list];
   };
   const router = options.providers.voice.find((p) => p.name === "openrouter"), voiceList = el("select", { id: "q-voice", onchange: () => voiceChanged() }, el("option", { value: "edge" }, NAMES.edge), router && el("option", { value: "openrouter", disabled: Boolean(router.missing), selected: S.voice.startsWith("openrouter") }, router.missing ? `OpenRouter (${T`unavailable`})` : "OpenRouter"));
@@ -211,14 +211,14 @@ function newVideo() {
     ceiling.textContent = dollars(S.limit);
     total.textContent = n ? T`${n > 1 ? T`${n} videos` : T`1 video`} to ${channel.name}: ${S.languages.length > 1 ? T`${S.languages.length} languages` : T`1 language`}, ${listOf([f.has("16:9") && FORMAT["16:9"], f.has("9:16") && FORMAT["9:16"]].filter(Boolean))}` : T`Choose at least one language and one platform.`;
     const p = new Set([...(S.approve ?? options.flow.approve), ...group.alwaysApprove]).size;
-    const paidOnes = [...new Set(ROLES.filter(([r]) => (r !== "translation" || S.languages.length > 1) && (r !== "scenes" || !artist.hidden)).map(([r]) => doer(r)))].reduce((x, y) => x + y.limit_usd, 0), most = S.limit + paidOnes;
+    const paidOnes = [...new Set(ROLES.filter(([r]) => (r !== "translation" || S.languages.length > 1) && (r !== "scenes" || !artist.hidden)).map(([r]) => aiById(doer(r))))].reduce((x, y) => x + y.limit_usd, 0), most = S.limit + paidOnes;
     hint.textContent = p === 1 ? T`1 stop, up to ${dollars(most)}` : T`${p} stops, up to ${dollars(most)}`;
     const v = ++poll; clearTimeout(wait); clearTimeout(waitPace);
     if (!n) pace.textContent = "";
     else waitPace = setTimeout(async () => {
       try {
         const { total, learned, plan } = await api("time", { channel: channel.id, duration: S.duration, languages: S.languages, platforms: S.platforms, scenes: S.scenes, providers: providersNow() }), five = plan?.five;
-        if (v === poll) pace.textContent = [T`Takes about ${ahead(total)}.`, !learned && T`First estimate: it gets better with each video.`, five?.used >= .8 && ROLES.some(([r]) => doer(r).provider.startsWith("claude-code")) && T`Your Claude plan is at ${percent(five.used)} of the 5-hour limit, which renews at ${hour(five.resets * 1000)}.`].filter(Boolean).join(" ");
+        if (v === poll) pace.textContent = [T`Takes about ${ahead(total)}.`, !learned && T`First estimate: it gets better with each video.`, five?.used >= .8 && ROLES.some(([r]) => providerOf(doer(r)).startsWith("claude-code")) && T`Your Claude plan is at ${percent(five.used)} of the 5-hour limit, which renews at ${hour(five.resets * 1000)}.`].filter(Boolean).join(" ");
       } catch { if (v === poll) pace.textContent = ""; }
     }, 300);
     const anyPaid = S.voice !== "edge";
@@ -277,10 +277,13 @@ const SOURCES = {
 const FACES = ["#A3356B", "#2B6CB0", "#8A5A00", "#5A46C8", "#4C6B1F"], BEST_FREE = "openrouter/best:free";
 const splitAi = (provider) => { const [from, ...rest] = provider.split("/"); return { from, model: rest.join("/") }; };
 const aiName = (a) => (a.name === "Best free" ? T`Best free` : a.name);
-const aiById = (id) => options.ais.find((a) => a.id === id);
+/** A choice is the id of an AI, or that id and a model, such as "claude:haiku". */
+const aiById = (choice) => options.ais.find((a) => a.id === String(choice).split(":")[0]);
+const choicesOf = (a) => [{ id: a.id, name: aiName(a), provider: a.provider }, ...a.models.map((m) => ({ id: `${a.id}:${m.id}`, name: `${aiName(a)} ${m.name}`, provider: `${a.provider}/${m.id}` }))];
+const providerOf = (choice) => { const a = aiById(choice), model = String(choice).split(":")[1]; return a && (model ? `${a.provider}/${model}` : a.provider); };
 /** What to call an AI, even one that left the list. */
 function faceOf(provider) {
-  const a = options.ais.find((x) => x.provider === provider), { from, model } = splitAi(provider), name = a ? aiName(a) : model || (SOURCES[from]?.name ?? from);
+  const a = options.ais.find((x) => x.provider === provider), { from, model } = splitAi(provider), base = !a && model && options.ais.find((x) => x.provider === from), name = a ? aiName(a) : base ? `${aiName(base)} ${base.models.find((m) => m.id === model)?.name ?? model}` : model || (SOURCES[from]?.name ?? from);
   return { name, color: from === "openrouter" ? FACES[[...(a?.id ?? name)].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length] : SOURCES[from]?.color ?? FACES[0] };
 }
 function face(provider) { const { name, color } = faceOf(provider), e = el("span", { className: "face", ariaHidden: "true" }, (/[\p{L}\p{N}]/u.exec(name)?.[0] ?? "?").toUpperCase()); e.style.setProperty("--c", color); return e; }
@@ -295,12 +298,19 @@ function cards(title, items, value, changed, { pictures = false, more = null } =
     el("input", { type: "radio", name, value: i.value, checked: i.value === value, disabled: Boolean(i.off), onchange: () => changed(i.value) }), i.face, pictures && (i.picture ? el("img", { src: i.picture, alt: "", loading: "lazy" }) : el("span", { className: "blank" })), el("span", {}, el("b", {}, i.name), (i.off || i.hint) && el("small", {}, i.off || i.hint)))), more));
 }
 /** The registered AIs, and a way to register one more and come back. "here" says what to do with the new one. */
-const aiCards = (title, id, changed, { role, hint = aiHint, here }) => cards(title, options.ais.map((a) => ({ value: a.id, name: aiName(a), hint: hint(a), off: unableTo(a, role), face: face(a.provider) })), id, changed, {
+const aiCards = (title, choice, changed, { role, hint = aiHint, here }) => cards(title, options.ais.map((a) => ({ value: a.id, name: aiName(a), hint: hint(a), off: unableTo(a, role), face: face(a.provider) })), aiById(choice)?.id, changed, {
   more: el("button", { type: "button", className: "opt add", onclick: () => { comeBack = { hash: location.hash, use: here }; location.hash = "ais"; } }, iconOf("plus"), T`Register another`),
 });
 /** Where to return after registering an AI from another screen. */
 let comeBack = null;
 
+const MODEL_HINTS = [[/opus/, T`Most careful, uses more`], [/sonnet/, T`Balanced`], [/haiku/, T`Faster, uses less`], [/luna|mini/, T`Faster, for simple tasks`]];
+/** The models of the chosen AI, when it has any to choose from. */
+function modelCards(choice, changed) {
+  const a = aiById(choice); if (!a?.models.length) return null;
+  return el("div", { className: "model" }, cards(T`${aiName(a)} model`, [{ value: a.id, name: T`Automatic`, hint: T`default` }, ...a.models.map((m) => ({ value: `${a.id}:${m.id}`, name: m.name, hint: MODEL_HINTS.find(([x]) => x.test(m.id))?.[1] }))], choice, changed),
+    el("p", { className: "hint" }, splitAi(a.provider).from === "codex" ? T`Only the models your ChatGPT account offers.` : T`Automatic is the model your Claude already uses.`));
+}
 /** The two parts of the AIs screen. */
 const aiParts = (now) => el("div", { className: "seg", role: "navigation", ariaLabel: T`Parts of the AIs screen` }, [["ais", T`Registered`], ["ais/test", T`Test`]].map(([hash, name]) => el("a", { href: `#${hash}`, "aria-current": hash === now ? "page" : null }, name)));
 
@@ -354,7 +364,7 @@ async function benchScreen() {
     if (x.state === "working") return el("li", { className: "tested" }, who, el("div", { className: "made-by wait" }, el("span", { className: "spin", ariaHidden: "true" }), T`Working…`));
     const wrong = el("p", { className: "error", role: "alert" });
     if (x.state === "error") { const again = el("button", { type: "button", disabled: Boolean(canTest(a)), onclick: () => busy(again, wrong, send([a.id])) }, T`Try again`); return el("li", { className: "tested" }, who, el("div", { className: "made-by wait" }, known(x.detail)), wrong, again); }
-    const inUse = options.flow.ais[bench.job] === a.id, off = unableTo(a, bench.job), t = TESTS[bench.job];
+    const inUse = providerOf(options.flow.ais[bench.job]) === a.provider, off = unableTo(a, bench.job), t = TESTS[bench.job];
     const use = el("button", { type: "button", disabled: inUse || Boolean(off), onclick: () => busy(use, wrong, async () => {
       const was = options.flow.chosen[bench.job] ? options.flow.ais[bench.job] : "", put = async (id) => { await api("flow", { ais: { [job]: id } }); await reload(); if (v0 === visit) show(); }, job = bench.job;
       await put(a.id); notify(T`${aiName(a)} now does this step in the next videos.`, () => put(was).catch((e) => notify(e.message)));
@@ -380,7 +390,7 @@ function aisScreen(part) {
   let list = options.ais, form = back ? "new" : null, models = null;
   const leave = () => { location.hash = back.hash; };
   const update = async () => { list = options.ais = await api("ais"); if (v0 === visit && !form) draw(); };
-  const uses = (a) => ROLES.filter(([r]) => options.flow.ais[r] === a.id).map(([, n]) => lower(n));
+  const uses = (a) => ROLES.filter(([r]) => aiById(options.flow.ais[r])?.id === a.id).map(([, n]) => lower(n));
   const loadModels = async (fresh) => { models = await api("free-models", fresh ? {} : undefined); return models; };
 
   function editor(a) {
@@ -498,7 +508,7 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
     if (k === "ready") return flow.ready === "wait" ? T`You choose which ones to create` : T`It goes to the end of the line`;
     return WATCH.find(([x]) => x === flow.visibility)[2];
   };
-  const who = (k) => (role(k) ? aiChip(aiById(flow.ais[k])?.provider ?? flow.names?.[k] ?? "?") : el("span", { className: "who plain" }, k === "voice" ? listOf([...new Set(languages.map((l) => voiceName(voiceIn(l))))].slice(0, 2)) : k === "approve" ? T`${STOPS.filter(([g]) => flow.approve.includes(g) || always.includes(g)).length} of 3` : k === "ready" ? flow.ready === "wait" ? T`Wait for me` : T`Create by itself` : WATCH.find(([x]) => x === flow.visibility)[1]));
+  const who = (k) => (role(k) ? aiChip(providerOf(flow.ais[k]) ?? flow.names?.[k] ?? "?") : el("span", { className: "who plain" }, k === "voice" ? listOf([...new Set(languages.map((l) => voiceName(voiceIn(l))))].slice(0, 2)) : k === "approve" ? T`${STOPS.filter(([g]) => flow.approve.includes(g) || always.includes(g)).length} of 3` : k === "ready" ? flow.ready === "wait" ? T`Wait for me` : T`Create by itself` : WATCH.find(([x]) => x === flow.visibility)[1]));
   const merge = (x) => { for (const [k, v] of Object.entries(x)) if (["ais", "notes", "voices"].includes(k)) for (const [n, y] of Object.entries(v)) { if (y) flow[k][n] = y; else delete flow[k][n]; } else flow[k] = v; };
   /** Shows the change at once. If it can't be saved, says why and puts the old one back. */
   const change = async (x, redraw = true) => {
@@ -510,7 +520,7 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
   function panel(k) {
     if (done.includes(k)) return el("div", { className: "panel" }, el("p", { className: "hint" }, k === "script" || k === "scenes" ? T`Already done in this video. To redo it, use Try another AI, on the Script tab.` : T`Already done in this video.`));
     const nodes = [];
-    if (role(k)) nodes.push(aiCards(T`Who does it`, flow.ais[k], (id) => change({ ais: { [k]: id } }), { role: k, hint: (a) => [aiHint(a), a.isDefault && T`default`].filter(Boolean).join(" · "), here: async (id) => { openStep = k; await back({ ais: { [k]: id } }); } }));
+    if (role(k)) nodes.push(aiCards(T`Who does it`, flow.ais[k], (id) => change({ ais: { [k]: id } }), { role: k, hint: (a) => [aiHint(a), a.isDefault && T`default`].filter(Boolean).join(" · "), here: async (id) => { openStep = k; await back({ ais: { [k]: id } }); } }), modelCards(flow.ais[k], (id) => change({ ais: { [k]: id } })));
     if (k === "scenes" && !fixedStyle) {
       const styles = options.styles.filter((s) => !s.archived || s.id === flow.style), first = video ? !usual.style && { value: "", name: T`Same as the channel` } : { value: "", name: T`Style of each channel`, hint: T`Set in Channels` };
       nodes.push(cards(T`Style`, [...(first ? [first] : []), ...styles.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s) }))], flow.style, (style) => change({ style }), { pictures: true }));
@@ -543,10 +553,10 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
   return el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, title), el("p", { className: "hint" }, hint))), list);
 }
 /** The choices that count for every new video. */
-const generalSteps = (keys) => {
+const generalSteps = (keys, sent = () => {}) => {
   const { chosen: _, ...now } = options.flow, flow = structuredClone(now), d = options.ais.find((a) => a.isDefault).id, languages = [...new Set(activeOnes().flatMap((g) => g.channels.flatMap((c) => c.languages)))].filter((l) => options.languages[l]);
   // The default is saved as "no choice", so it follows when the person changes the default AI.
-  const send = async (x) => { options.flow = await api("flow", x.ais ? { ...x, ais: Object.fromEntries(Object.entries(x.ais).map(([k, v]) => [k, v === d ? "" : v])) } : x); };
+  const send = async (x) => { options.flow = await api("flow", x.ais ? { ...x, ais: Object.fromEntries(Object.entries(x.ais).map(([k, v]) => [k, v === d ? "" : v])) } : x); if (x.ais) sent(); };
   return stepsCard({ title: T`Who does what`, hint: T`It comes ready. Tap a step to change it.`, keys, flow, usual: { ...structuredClone(USUAL), ais: Object.fromEntries(ROLES.map(([r]) => [r, d])), notes: {} }, languages: languages.length ? languages : ["en-US"], send, back: send });
 };
 
@@ -619,7 +629,7 @@ function scriptEditor(v, script, { did, file, again, approve, after, watch }) {
     const f = d.form, c = scene && d.script.scenes.find((x) => x.id === scene), canDraw = drawn && (c ? c.origin === "code" && !(c.globe && c.globe.panel !== "drawing") && JSON.parse(d.was).scenes.some((x) => x.id === scene) : d.script.scenes.some((x) => x.origin === "code"));
     const reason = el("textarea", { rows: 2, maxLength: 4000, value: f.reason, placeholder: T`It is rushed and hard to follow`, oninput: () => { f.reason = reason.value; } }), now = f.what === "drawing" ? (scene && v.authors.drawings[scene]) || v.request.providers.scenes : authorOf(scene);
     return el("div", { className: "try" }, canDraw && cards(T`What to do again`, scene ? [{ value: "line", name: T`The line`, hint: T`What is said in this scene` }, { value: "drawing", name: T`The drawing`, hint: T`The picture of this scene` }] : [{ value: "script", name: T`The whole script`, hint: T`Every line` }, { value: "drawing", name: T`Every drawing`, hint: T`The lines stay` }], f.what, (x) => { f.what = x; draw(); box.querySelector(`.try input[value="${x}"]`)?.focus(); }),
-      aiCards(T`Which AI tries now`, f.ai, (id) => { f.ai = id; }, { hint: (a) => (a.provider === now ? T`Made the current version` : aiHint(a)), here: (id) => { f.ai = id; } }),
+      aiCards(T`Which AI tries now`, f.ai, (id) => { f.ai = id; draw(); box.querySelector(`.try input[value="${CSS.escape(id)}"]`)?.focus(); }, { hint: (a) => (a.provider === now ? T`Made the current version` : aiHint(a)), here: (id) => { f.ai = id; } }), modelCards(f.ai, (id) => { f.ai = id; draw(); box.querySelector(`.try .model input[value="${CSS.escape(id)}"]`)?.focus(); }),
       field(T`What didn't you like?`, reason, T`Optional.`), problem, el("div", { className: "foot" }, close, act(T`Make another version`, "primary", async () => { await api(`${route}/try`, { what: f.what, scene, ai: f.ai, reason: f.reason, script: d.script }); v.other = (await api(route)).other; draw(); watch(); })));
   }
 
@@ -891,12 +901,21 @@ const STEPS = { script: T`Script`, translation: T`Translation`, voice: T`Narrati
 const ASKS = { script: T`Check the script`, preview: T`Check the preview`, score: T`Check the final video` };
 const CRITERIA = { hook: T`Hook`, clarity: T`Clarity`, visual: T`Visual`, pacing: T`Pacing`, originality: T`Originality` };
 const FORMAT = { "16:9": T`landscape`, "9:16": T`portrait` };
-const isWorking = (v) => v.active || v.queued;
+const isWorking = (v) => v.active || v.queued || Boolean(v.waiting);
+/** A video whose step waits for a free AI: what happens next and how not to wait. "act" runs the choice of the person. */
+function waitingBox(v, act) {
+  const { retry, spent, deadline, then } = v.waiting, route = `videos/${encodeURIComponent(v.id)}`, wrong = el("p", { className: "error", role: "alert" });
+  const button = (text, path, cssClass = "") => { const b = el("button", { type: "button", className: cssClass, "data-key": `${path} ${v.id}`, ariaLabel: `${text}: ${v.title ?? v.topic ?? v.request.topic}`, onclick: () => busy(b, wrong, () => act(() => api(`${route}/${path}`, {}))) }, text); return b; };
+  return el("div", { className: "holding" }, el("div", { className: "waitline", role: "status" }, iconOf("clock"), el("div", {}, el("strong", {}, T`Waiting for a free AI`),
+    el("p", { className: "hint" }, [spent ? T`Today's free requests are used up.` : T`They are all crowded.`, retry === null ? T`Choose what to do.` : T`Next try around ${retry - Date.now() < 12 * 3_600_000 ? hour(retry) : formatDate(retry)}.`, retry !== null && deadline && then && T`If it doesn't work by ${hour(deadline)}, ${then} does it.`].filter(Boolean).join(" ")))),
+    wrong, el("div", { className: "foot" }, button(T`Try now`, "resume"), then && button(T`Hand it to ${then}`, "pass", "primary")));
+}
 /** Status in words. "stopped" is a video nobody is working on now, as after closing the terminal. */
 function state(v) {
   if (v.status === "ready") return { kind: "good", text: T`Ready` };
   if (v.status === "waiting") return { kind: "waiting", text: ASKS[v.step] ?? T`Waiting for you` };
   if (v.active) return { kind: "", text: T`Working: ${lower(STEPS[v.step])}` };
+  if (v.waiting) return { kind: v.waiting.retry === null ? "waiting" : "", text: T`Waiting for a free AI` };
   if (v.queued) return { kind: "", text: T`In line` };
   if (v.stage === "ready") return { kind: "", text: T`Ready to create` };
   if (v.status === "error") return { kind: "bad", text: T`Stopped at ${lower(STEPS[v.step])}` };
@@ -947,7 +966,7 @@ async function videosScreen() {
 /** The title from the script. Before it, the topic. */
 const nameOf = (v) => v.title ?? v.topic;
 const TABS = [["preparing", T`Preparing`], ["approve", T`To approve`], ["ready", T`Ready to go`], ["creating", T`Creating`]];
-const ICONS = { star: "m12 3.500 2.600 5.300 5.900.900-4.250 4.100 1 5.800L12 16.900l-5.250 2.700 1-5.800L3.500 9.700l5.900-.900z", grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", up: "m6 14 6-6 6 6", down: "m6 10 6 6 6-6", out: "M7 7l10 10M17 7 7 17", plus: "M12 5v14M5 12h14", check: "m6 12.500 4 4 8-9", alert: "M12 7v6M12 16.500h.010M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" };
+const ICONS = { star: "m12 3.500 2.600 5.300 5.900.900-4.250 4.100 1 5.800L12 16.900l-5.250 2.700 1-5.800L3.500 9.700l5.900-.900z", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.500V12l3 2", grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", up: "m6 14 6-6 6 6", down: "m6 10 6 6 6-6", out: "M7 7l10 10M17 7 7 17", plus: "M12 5v14M5 12h14", check: "m6 12.500 4 4 8-9", alert: "M12 7v6M12 16.500h.010M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" };
 const iconOf = (name) => drawIcon(ICONS[name]);
 function drawIcon(path) {
   const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
@@ -959,12 +978,38 @@ const videoCount = (n) => (n === 1 ? T`1 video` : T`${n} videos`);
 const chosen = new Set();
 let queueTab;
 
+/** Economy mode: what goes to the free AIs, and what to do when they are crowded. "changed" runs after each choice. */
+function economyCard(changed) {
+  const card = el("section", { className: "card eco" }), left = el("div", { className: "quota" }); let today = null;
+  const roles = [["translation", T`Translation`, T`Works well`], ["review", T`Review`, T`Works well`], ["scenes", T`Drawing`, T`Much simpler result`], ["script", T`Script`, T`The web search is charged`]];
+  const send = async (x) => { try { options.flow = await api("flow", { economy: x }); } catch (e) { notify(e.message); } draw(); changed(); };
+  /** One request for each thing the free AIs do, with some room for second tries. */
+  const each = () => { const on = options.flow.economy.roles, langs = Math.max(1, ...activeOnes().flatMap((g) => g.channels.map((c) => c.languages.length))); return Math.max(1, (on.includes("review") ? 1 : 0) + (on.includes("translation") ? langs - 1 : 0) + (on.includes("scenes") ? 7 : 0)) * 1.5; };
+  function quota() {
+    left.hidden = !today; if (!today) return;
+    const b = bar(T`Free requests today`), rest = Math.max(0, today.limit - today.used), n = Math.floor(rest / each()); b.set(Math.min(1, today.used / today.limit));
+    left.replaceChildren(el("div", { className: "row" }, el("span", {}, T`Free requests today`), el("strong", {}, T`${number(today.used)} of ${number(today.limit)}`)), b.node,
+      el("p", { className: "hint" }, [n > 1 ? T`Enough for about ${number(n)} more videos.` : n ? T`Enough for about 1 more video.` : T`Almost none left for today.`, T`They come back at ${hour(today.resets)}.`].join(" ")));
+  }
+  function draw() {
+    const f = document.activeElement, focus = card.contains(f) && (f.dataset.key ?? f.value), e = options.flow.economy, off = !e.on && e.problem;
+    card.replaceChildren(...[el("label", { className: "switch" }, el("span", {}, el("b", {}, T`Economy mode`), el("small", {}, T`Uses free AIs and waits when they are crowded. It takes longer and saves your plan.`)), el("input", { type: "checkbox", role: "switch", "data-key": "economy", checked: e.on, disabled: Boolean(off), onchange: (x) => send({ on: x.target.checked }) })),
+      e.problem && el("p", { className: "hint problem" }, known(e.problem), " ", el("a", { href: "#ais" }, T`Open AIs`)),
+      e.on && !e.problem && el("div", { className: "in" }, el("fieldset", {}, el("legend", {}, T`What goes to the free AIs`), el("div", { className: "opts" }, roles.map(([k, name, hint]) => el("label", { className: "opt" },
+        el("input", { type: "checkbox", "data-key": `eco ${k}`, checked: e.roles.includes(k), disabled: k === "script", onchange: (x) => send({ roles: x.target.checked ? [...e.roles, k] : e.roles.filter((r) => r !== k) }) }), el("span", {}, el("b", {}, name), el("small", {}, hint)), el("i", { className: "mark" }, iconOf("check")))))),
+        cards(T`If they are all crowded`, [{ value: "hour", name: T`Wait 1 hour`, hint: e.then ? T`Then ${e.then} does it` : T`Then it asks you` }, { value: "day", name: T`Wait until it works`, hint: T`It may take a day` }, { value: "ask", name: T`Ask me`, hint: T`The video stops there` }], e.wait, (wait) => send({ wait })), left)].filter(Boolean));
+    quota(); if (focus) card.querySelector(`[data-key="${CSS.escape(focus)}"], input[value="${CSS.escape(focus)}"]`)?.focus();
+  }
+  draw(); api("free-today").then((x) => { today = x; quota(); }, () => {});
+  return { card, draw };
+}
+
 async function queueScreen(tab) {
   const v0 = visit;
   let now = await api("queue"), before = "", dragging = false, live = () => {};
   if (v0 !== visit) return;
   const of = (stage) => now.videos.filter((v) => v.stage === stage), old = (a, b) => a.created.localeCompare(b.created);
-  const queueLine = () => of("creating").filter((v) => v.queued).sort((a, b) => a.place - b.place);
+  const queueLine = () => of("creating").filter((v) => v.queued && !v.waiting).sort((a, b) => a.place - b.place);
   if (TABS.some(([k]) => k === tab)) queueTab = tab;
   queueTab ??= ["creating", "approve", "ready"].find((k) => of(k).length) ?? "preparing";
 
@@ -997,6 +1042,7 @@ async function queueScreen(tab) {
   const head = (name, hint, ...buttons) => el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, name), hint), ...buttons);
   const none = (text) => el("p", { className: "hint none" }, text);
   const failed = (v) => el("li", {}, el("div", {}, title(v), el("p", { className: "error" }, known((v.detail ?? "").replace(/ Raise it with: .*/, "")) || T`This video stopped halfway. What was already done is saved.`)), el("a", { className: "button", href: link(v) }, T`See and resume`));
+  const waiting = (v) => el("li", { className: "holds" }, el("div", {}, title(v), el("p", { className: "hint" }, `${v.channel} · ${STEPS[v.step]} · ${percent((v.work?.percent ?? 0) / 100)}`)), waitingBox(v, async (go) => { await go(); await refresh(); }));
   const waitText = () => now.until && T`Your Claude plan reached its limit. The work goes on by itself around ${hour(now.until)}.`;
 
   const panels = {
@@ -1005,6 +1051,7 @@ async function queueScreen(tab) {
       live = () => { for (const v of now.videos) rows.get(v.id)?.(v); };
       return el("section", { className: "card" }, head(T`Preparing`, el("p", { className: "hint" }, waitText() || T`Scripts and narrations move on while the videos are created.`)),
         l.length ? el("ul", { className: "channels" }, l.map((v) => {
+          if (v.waiting) return waiting(v);
           if (!v.active && !v.queued) return failed(v);
           const b = bar(T`Progress`), set = (x) => b.set(x.work ? x.work.percent / 100 : 0); set(v); rows.set(v.id, set);
           return el("li", { className: v.active ? "live" : "" }, el("div", {}, title(v), el("p", { className: "hint" }, v.active ? STEPS[v.step] : T`In line`)), v.active && el("div", { className: "short" }, b.node));
@@ -1027,7 +1074,7 @@ async function queueScreen(tab) {
           : none(T`Videos get here after you approve the script.`));
     },
     creating() {
-      const all = of("creating"), active = all.find((v) => v.active), line = queueLine(), stopped = all.filter((v) => v !== active && !v.queued), list = el("ol", { className: "line" });
+      const all = of("creating"), active = all.find((v) => v.active), line = queueLine(), stopped = all.filter((v) => v !== active && !v.queued && !v.waiting), holding = all.filter((v) => v.waiting), list = el("ol", { className: "line" });
       const summary = el("p", { className: "hint" }), b = bar(T`Progress`), number = el("strong"), text = el("p", { className: "hint" }), times = new Map(), resting = now.paused || now.until;
       live = () => {
         const a = now.videos.find((v) => v.id === active?.id);
@@ -1048,13 +1095,18 @@ async function queueScreen(tab) {
       }));
       const box = el("section", { className: "card" }, head(T`Creating the videos`, summary, (all.length > 0 || resting) && el("button", { type: "button", "data-key": "pause", onclick: () => change("pause", { paused: !resting }) }, resting ? T`Continue the line` : T`Pause the line`)),
         active && el("div", { className: "now live" }, el("div", { className: "row" }, title(active), el("strong", {}, T`Being made now`)), el("div", { className: "progress-row" }, b.node, number), text),
-        line.length > 0 && list, stopped.length > 0 && el("ul", { className: "channels" }, stopped.map(failed)), !all.length && none(T`No video in line. Choose from the ready videos.`));
+        holding.length > 0 && el("ul", { className: "channels" }, holding.map(waiting)), line.length > 0 && list, stopped.length > 0 && el("ul", { className: "channels" }, stopped.map(failed)), !all.length && none(T`No video in line. Choose from the ready videos.`));
       live(); return box;
     },
   };
 
   /** Kept between draws, so what is being typed there stays. */
   const settings = {}, PARTS = { preparing: ["script", "translation", "voice"], approve: ["approve", "review"], ready: ["ready"], creating: ["scenes", "visibility"] };
+  /** The two cards of the first tab change each other: what goes to the free AIs shows up in the steps. */
+  function preparingSettings() {
+    const steps = () => generalSteps(PARTS.preparing, () => eco.draw()), eco = economyCard(() => { for (const k of TABS.map((t) => t[0])) if (k !== "preparing") delete settings[k]; box.lastChild.replaceWith(steps()); }), box = el("div", { className: "both" }, eco.card, steps());
+    return box;
+  }
   function draw() {
     if (dragging) return;
     const inside = settings[queueTab]?.contains(document.activeElement) && document.activeElement;
@@ -1065,12 +1117,12 @@ async function queueScreen(tab) {
       onkeydown: (e) => { const to = { ArrowRight: (i + 1) % TABS.length, ArrowLeft: (i + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key]; if (to !== undefined) { e.preventDefault(); show(TABS[to][0]); } },
     }, el("span", {}, name), el("b", { className: `count${k === "approve" && counts[k] ? " call" : ""}` }, number(counts[k])))));
     screen.replaceChildren(el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Queue`), el("p", { className: "hint" }, T`Prepare several videos at once and choose the order they are created in.`)), el("button", { type: "button", className: "primary", "data-key": "add", onclick: topicsDialog }, T`Add topics`)),
-      tabs, el("div", { role: "tabpanel", id: "panel", "aria-labelledby": `tab-${queueTab}` }, panels[queueTab](), settings[queueTab] ??= generalSteps(PARTS[queueTab])));
+      tabs, el("div", { role: "tabpanel", id: "panel", "aria-labelledby": `tab-${queueTab}` }, panels[queueTab](), settings[queueTab] ??= queueTab === "preparing" ? preparingSettings() : generalSteps(PARTS[queueTab], () => delete settings.preparing)));
     before = signature(); live();
     if (inside) inside.focus({ preventScroll: true });
     if (focus) screen.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
   }
-  const signature = () => JSON.stringify([now.paused, now.until, now.videos.map((v) => [v.id, v.stage, v.step, v.status, v.active, v.queued, v.place])]);
+  const signature = () => JSON.stringify([now.paused, now.until, now.videos.map((v) => [v.id, v.stage, v.step, v.status, v.active, v.queued, v.place, v.waiting])]);
   async function refresh() {
     const answer = await api("queue");
     if (v0 !== visit || dragging) return;
@@ -1175,7 +1227,7 @@ function production(v, alive) {
     ready ? el("div", {}, el("h2", {}, T`How it was made`), took > 0 && el("p", { className: "hint" }, T`${span(took)} of work`))
       : el("div", { className: "headline" }, number, el("div", {}, left, then)),
     !ready && b.node, list,
-    working && el("div", {}, el("p", {}, v.active ? T`You can leave this page. The work continues while the factory is open in the terminal.` : T`It is in line. Choose the order on the Queue screen.`), alive));
+    working && !v.waiting && el("div", {}, el("p", {}, v.active ? T`You can leave this page. The work continues while the factory is open in the terminal.` : T`It is in line. Choose the order on the Queue screen.`), alive));
   return { node, use: el("div", { className: "tiles" }, plan.childNodes.length > 0 && plan, money), set };
 }
 
@@ -1234,7 +1286,8 @@ async function videoScreen(id, tab) {
   };
 
   const home = `#video/${encodeURIComponent(id)}`, parts = [], alive = el("p", { className: "hint" }, known(v.progress)), made = production(v, alive);
-  if (waitingOnes && v.step === "script") parts.push(el("section", { className: "card body" }, el("h2", {}, ASKS.script), el("p", {}, T`Read it, change what you want and approve.`), el("div", {}, el("a", { className: "button", href: `${home}/script` }, T`Read script`))));
+  if (v.waiting) parts.push(el("section", { className: "card body" }, waitingBox(v, async (go) => { await go(); if (v0 !== visit) return; await videoScreen(id, tab); screen.focus(); })));
+  else if (waitingOnes && v.step === "script") parts.push(el("section", { className: "card body" }, el("h2", {}, ASKS.script), el("p", {}, T`Read it, change what you want and approve.`), el("div", {}, el("a", { className: "button", href: `${home}/script` }, T`Read script`))));
   else if (waitingOnes) {
     const automatic = v.posts.filter((x) => x.auto && x.configured && !x.state), pre = v.forecast, name = { preview: T`Approve preview`, score: T`Approve video` }[v.step];
     const after = { preview: v.request.languages.length * formats.length > 1 ? T`Next, the final videos are rendered.` : T`Next, the final video is rendered.`, score: [T`Next, the files for each platform are prepared.`, automatic.length ? T`Then it is published by itself: ${automatic.map((x) => `${options.platforms[x.platform].name}, ${languageName(x.language)}, ${lower(SHORT[x.auto])}`).join("; ")}.` : T`Nothing is published by itself.`].join(" ") }[v.step];
@@ -1282,7 +1335,7 @@ async function videoScreen(id, tab) {
     ...(now === "script" ? scriptTab() : now === "who" ? [whoTab()] : [...(ready ? [...parts, made.node] : [made.node, ...parts]), made.use]));
 
   // While it works, only the progress changes; the whole page is redrawn when the step changes.
-  const signature = (x) => [x.step, x.status, x.active, x.queued].join(), trying = (x) => x.other?.state === "working";
+  const signature = (x) => [x.step, x.status, x.active, x.queued, JSON.stringify(x.waiting)].join(), trying = (x) => x.other?.state === "working";
   const refresh = async () => {
     try {
       const n = await api(route);

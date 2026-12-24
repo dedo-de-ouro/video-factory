@@ -5,7 +5,7 @@ import path from "node:path";
 import { check, snapshot } from "../composition/hyperframes.ts";
 import { compose, projectFolder } from "../composition/compose.ts";
 import { providers, separate } from "../providers/index.ts";
-import { aiById } from "./ais.ts";
+import { aiFor } from "./ais.ts";
 import { save, readJson, videoFolder } from "./config.ts";
 import { now, one, run } from "./database.ts";
 import { assertFree, readRequest, rewind, stateOf } from "./factory.ts";
@@ -115,7 +115,7 @@ export function dropTry(id: string) { readRequest(id); working.delete(id); fs.rm
 /** Makes the other version apart from the video, which only changes if the person keeps it. "script" is what is on the screen now. */
 export function startTry(id: string, x: Record<string, unknown>): Promise<void> {
   const p = readRequest(id); hasScript(id);
-  const what = x.what as Try["what"], scene = isText(x.scene) && x.scene ? x.scene : null, ai = aiById(String(x.ai ?? "")), reason = isText(x.reason) ? x.reason.trim() : "";
+  const what = x.what as Try["what"], scene = isText(x.scene) && x.scene ? x.scene : null, ai = aiFor(String(x.ai ?? "")), reason = isText(x.reason) ? x.reason.trim() : "";
   if (!["script", "line", "drawing"].includes(what)) throw new UsageError("Choose what to try again: script, line or drawing.");
   if (!ai) throw new UsageError("This AI isn't on the list.");
   if (reason.length > 4000) throw new UsageError("The correction can have up to 4000 characters.");

@@ -1,15 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { save, readJson } from "../core/config.ts";
-import { UsageError } from "../core/types.ts";
+import { Busy, UsageError } from "../core/types.ts";
 import type { Media, Text, TextRequest, Voice } from "./types.ts";
 
 const origin = () => process.env.OPENROUTER_API_ORIGIN || "https://openrouter.ai";
 const key = () => process.env.OPENROUTER_API_KEY || (() => { throw new UsageError("OPENROUTER_API_KEY is missing from the .env file"); })();
 const ready = () => (process.env.OPENROUTER_API_KEY ? null : "OPENROUTER_API_KEY is missing from the .env file");
 
-/** The model is crowded. It usually passes in minutes, and nothing was charged. */
-class Crowded extends Error {}
+/** The free requests of the day come back at midnight UTC. */
+const tomorrow = () => new Date().setUTCHours(24, 0, 0, 0);
 /** What went wrong, without the wrapping OpenRouter puts around it. */
 function reason(text: string) {
   try { const { error: e } = JSON.parse(text) as { error?: { message?: string; metadata?: { raw?: unknown } } }; return String(e?.metadata?.raw || e?.message || text); } catch { return text; }
@@ -23,8 +23,9 @@ async function call(route: string, body?: unknown, timeoutMs = 300_000): Promise
   const text = reason(await r.text()).slice(0, 400);
   if (r.status === 401) throw new UsageError("OpenRouter refused the key. Check OPENROUTER_API_KEY in .env");
   if (r.status === 402) throw new UsageError("No OpenRouter credit, or the key's limit was reached.");
-  if (r.status === 429 && /per-day/.test(text)) throw new UsageError("Today's free requests on OpenRouter are used up. They come back tomorrow. Until then, use another AI.");
-  if (r.status === 429) throw new Crowded("This model is crowded right now. Wait a few minutes and try again, or use Best free of the day, which switches models by itself.");
+  if (r.status === 429 && /per-day/.test(text)) throw new Busy("Today's free requests on OpenRouter are used up. They come back tomorrow. Until then, use another AI.", tomorrow());
+  if (r.status === 429) throw new Busy("This model is crowded right now. Wait a few minutes and try again, or use Best free of the day, which switches models by itself.");
+  if (r.status >= 500) throw new Busy(`OpenRouter ${r.status}: ${text}`);
   throw new Error(`OpenRouter ${r.status}: ${text}`);
 }
 const requireModel = (m?: string) => m || (() => { throw new UsageError('Enter the model, for example "openrouter/anthropic/claude-sonnet-5-6".'); })();
@@ -54,19 +55,26 @@ export async function freeModels(fresh = false): Promise<{ at: number | null; mo
   return freeList;
 }
 
+/** The free requests of today, as OpenRouter counts them. Null when it doesn't say. */
+export async function freeToday(): Promise<{ used: number; limit: number; resets: number } | null> {
+  if (ready()) return null;
+  const x = ((await (await call("/key", undefined, 20_000)).json()) as { data?: { free_model_daily_requests?: { used?: number; limit?: number } } }).data?.free_model_daily_requests;
+  return typeof x?.used === "number" && typeof x.limit === "number" ? { used: x.used, limit: x.limit, resets: tomorrow() } : null;
+}
+
 export const text: Text = {
   // OpenRouter charges for web search even when the model is free.
   isPaid: (m, search) => Boolean(search) || !m?.endsWith(":free"),
   ready,
   async generate(r) {
     if (r.model !== "best:free") for (let turn = 1; ; turn++) try { return await write(r); } catch (e) {
-      if (!(e instanceof Crowded) || turn === 3) throw e;
+      if (!(e instanceof Busy) || e.until || turn === 3) throw e;
       await new Promise((ok) => setTimeout(ok, Number(process.env.FACTORY_WAIT_MS) || turn * 6000));
     }
     // The best one may be busy, so two others get a chance.
     const l = (await freeModels()).models.filter((m) => !r.images?.length || m.sees).slice(0, 3); let last: unknown;
     if (!l.length) throw new UsageError("OpenRouter has no free model for this right now.");
-    for (const m of l) try { return await write({ ...r, model: m.id }); } catch (e) { if (e instanceof UsageError) throw e; last = e; }
+    for (const m of l) try { return await write({ ...r, model: m.id }); } catch (e) { if (e instanceof UsageError && (!(e instanceof Busy) || e.until)) throw e; if (!(last instanceof Busy)) last = e; }
     throw last;
   },
 };

@@ -170,6 +170,23 @@ export const problemsFound = (l: { format?: string; message: string; tip: string
 /** A drawing the person chose stays while what it shows is the same, whoever draws the others. */
 export const chosenKey = (id: string, c: Script["scenes"][number]) => keyOf("chosen", c.line, c.visual, c.screen, correctionsFor(id, "scenes", c.id));
 
+type Drawn = Pick<Studio, "channel" | "r" | "t">;
+/** Changes when anything the scene was made from changes. */
+function sceneKey(id: string, p: VideoRequest, { channel, r, t }: Drawn, i: number) {
+  const c = r.scenes[i], { start, end } = t.scenes[i];
+  return keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - start, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character, ...(p.notes?.scenes ? [p.notes.scenes] : []), ...(channel.handwritten ? [true] : []), ...(c.globe ? [c.globe.panel, i ? placeBefore(r, i) : null, c.globe] : [])] : isReal(c.origin) ? [c.place, c.piece] : c.origin === "stock" ? "" : p.providers[c.origin as "image" | "video"], correctionsFor(id, "scenes", c.id));
+}
+/** Keeps the scenes already drawn when another AI takes over the rest. */
+export function keepDrawings(id: string, p: VideoRequest) {
+  const language = p.languages[0], studio: Drawn = { channel: getChannel(p.channel, true, p.style), r: readScript(id, language), t: readJson<Timings>(fileOf(id, "voice", language, "timings.json")) }, authors = authorsOf(id);
+  studio.r.scenes.forEach((c, i) => {
+    const stamp = fileOf(id, "scenes", `${c.id}.key.json`), key = sceneKey(id, p, studio, i);
+    if (c.origin !== "code" || !fs.existsSync(stamp) || !fs.existsSync(fileOf(id, "scenes", `${c.id}.html`)) || readJson<{ key: string }>(stamp).key !== key) return;
+    save(stamp, { key, chosen: chosenKey(id, c) }); authors.drawings[c.id] ??= p.providers.scenes;
+  });
+  saveAuthors(id, authors);
+}
+
 const scenes: Step = {
   name: "scenes", does: "Creates the scenes and checks the composition",
   async advance(id, p, notify, part = () => {}) {
@@ -182,7 +199,7 @@ const scenes: Step = {
     /** True when the scene was made now, and not kept from before. */
     const make = async (c: Script["scenes"][number], i: number): Promise<boolean> => {
       const [ini, end] = [t.scenes[i].start, t.scenes[i].end], stamp = fileOf(id, "scenes", `${c.id}.key.json`);
-      const key = keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - ini, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character, ...(p.notes?.scenes ? [p.notes.scenes] : []), ...(channel.handwritten ? [true] : []), ...(c.globe ? [c.globe.panel, i ? placeBefore(r, i) : null, c.globe] : [])] : isReal(c.origin) ? [c.place, c.piece] : c.origin === "stock" ? "" : p.providers[c.origin as "image" | "video"], correctionsFor(id, "scenes", c.id));
+      const key = sceneKey(id, p, studio, i);
       const last = fs.existsSync(stamp) ? readJson<{ key: string; chosen?: string }>(stamp) : null, same = last !== null && (last.key === key || last.chosen === chosenKey(id, c));
       // The factory draws the map and the numbers by itself.
       if (channel.globe && c.globe && c.globe.panel !== "drawing") return false;

@@ -1,6 +1,6 @@
 // The AIs the person registered. Each one is a provider with a model, a name and, when it is paid, how much it may spend per video.
 import crypto from "node:crypto";
-import { signInProblem } from "../providers/agents.ts";
+import { codexModels, signInProblem } from "../providers/agents.ts";
 import { providers, separate } from "../providers/index.ts";
 import { all, one, run } from "./database.ts";
 import { UsageError } from "./types.ts";
@@ -30,6 +30,29 @@ export function defaultAi(): Row {
 /** A removed AI gives its place to the default one. */
 export const aiById = (id?: string) => active().find((a) => a.id === id) ?? null;
 export const aiOf = (provider: string) => active().find((a) => a.provider === provider) ?? null;
+/** Models to choose from in an AI that uses a plan. One registered with its own model has nothing to choose. */
+export interface Model { id: string; name: string }
+const MODELS: Record<string, Model[]> = { "claude-code": [{ id: "opus", name: "Opus" }, { id: "sonnet", name: "Sonnet" }, { id: "haiku", name: "Haiku" }], codex: [] };
+const modelsOf = (provider: string): Model[] => (Object.hasOwn(MODELS, provider) ? MODELS[provider] : []);
+/** The AI of a choice: the id of a registered one, or that id and a model, such as "claude:haiku". */
+export function aiFor(choice?: string): Row | null {
+  const [id, model] = (choice ?? "").split(/:(.*)/s), a = aiById(id);
+  if (!a || model === undefined) return a;
+  if (!Object.hasOwn(MODELS, a.provider) || !/^[\w.-]+$/.test(model)) return null;
+  return { ...a, name: `${a.name} ${modelsOf(a.provider).find((m) => m.id === model)?.name ?? model}`, provider: `${a.provider}/${model}` };
+}
+/** The way back: the choice that gives this provider. */
+export function choiceOf(provider: string): string | null {
+  const { provider: from, model } = separate(provider), a = aiOf(provider);
+  return a?.id ?? (model && Object.hasOwn(MODELS, from) && aiOf(from) ? `${aiOf(from)!.id}:${model}` : null);
+}
+/** Why the free ones can't be used now, or null. */
+export const freeProblem = () => missing(BEST_FREE) ?? (aiOf(BEST_FREE) ? null : "Best free of the day isn't on the list. Register it on the AIs screen.");
+/** Who takes the place of a crowded free AI: the default one, or another that uses a plan. Never one that charges per use. */
+export function standIn(): Row | null {
+  const plan = (a: Row) => separate(a.provider).provider !== "openrouter" && !missing(a.provider), d = defaultAi();
+  return plan(d) ? d : active().find(plan) ?? null;
+}
 /** What this AI may spend in each video. Null when the video's own limit is the one that counts. */
 export const ownLimit = (provider: string) => aiOf(provider)?.limit_usd || null;
 export const withOwnLimit = () => active().filter((a) => a.limit_usd > 0);
@@ -46,11 +69,17 @@ async function problemOf(provider: string, fresh = false) {
 }
 const view = (a: Row) => {
   const { provider, model } = separate(a.provider), t = providers.text[provider];
-  return { id: a.id, name: a.name, provider: a.provider, limit_usd: a.limit_usd, sees: a.sees === null ? null : Boolean(a.sees), isDefault: a.id === defaultAi().id, paid: provider === "openrouter" && t.isPaid(model), paidSearch: provider === "openrouter", problem: missing(a.provider) ?? checked.get(provider)?.problem ?? null };
+  return { id: a.id, name: a.name, provider: a.provider, limit_usd: a.limit_usd, sees: a.sees === null ? null : Boolean(a.sees), models: modelsOf(a.provider), isDefault: a.id === defaultAi().id, paid: provider === "openrouter" && t.isPaid(model), paidSearch: provider === "openrouter", problem: missing(a.provider) ?? checked.get(provider)?.problem ?? null };
 };
 /** With what is known now. It never waits for a program. */
 export const listAis = () => active().map(view);
-export async function checkAis() { await Promise.all([...new Set(active().map((a) => a.provider))].map((p) => problemOf(p))); return listAis(); }
+let asked = 0;
+/** The models change rarely, so once an hour is enough. */
+async function askModels() {
+  if (missing("codex") || Date.now() - asked < (MODELS.codex.length ? 3_600_000 : 60_000)) return;
+  asked = Date.now(); const l = await codexModels(); if (l.length) MODELS.codex = l;
+}
+export async function checkAis() { await askModels(); await Promise.all([...new Set(active().map((a) => a.provider))].map((p) => problemOf(p))); return listAis(); }
 
 function read(x: Record<string, unknown>, id: string | null): Omit<Ai, "id"> {
   const name = String(x.name ?? "").replace(/\s+/g, " ").trim(), provider = String(x.provider ?? "").trim(), limit = Number(x.limit_usd ?? 0), others = active().filter((a) => a.id !== id);

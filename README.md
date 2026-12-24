@@ -8,7 +8,7 @@ You send a request with a channel, a topic, languages and platforms. The factory
 
 **What it doesn't do yet:** publish on TikTok and Instagram, or fetch results from any platform. For those two you get files ready to upload.
 
-**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. The best free model on OpenRouter answered the connection test, but hasn't made a video yet; everything else on OpenRouter has only been tested against simulated servers. Codex and Pexels haven't been tested yet.
+**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. Codex and the free models on OpenRouter did the ready example of the **Test** tab, and a free one translated a script, but neither has made a whole video yet. Waiting for a crowded free AI and everything paid on OpenRouter have only been tested against simulated servers. Pexels hasn't been tested yet.
 
 ## Install
 
@@ -46,7 +46,7 @@ The last command prepares the free voice and lists what is missing, with the com
 
 If PowerShell says that running scripts is disabled, type `npm.cmd` instead of `npm`.
 
-**Other AIs, optional:** Codex can take the place of Claude Code, though it hasn't been tested yet. For OpenRouter or Pexels, copy `.env.example` to `.env` and fill in the key. Then open **AIs** in the app to see if it is ready or to add another model.
+**Other AIs, optional:** Codex can take the place of Claude Code, though it hasn't made a whole video yet. For OpenRouter or Pexels, copy `.env.example` to `.env` and fill in the key. Then open **AIs** in the app to see if it is ready or to add another model.
 
 ## Open the app
 
@@ -89,7 +89,9 @@ Everything comes ready, so you can skip this.
 
 ![Three AIs that drew the same scene, side by side, with the check, the time and the cost](docs/test-ais.jpg)
 
-**3. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI, write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
+**3. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI or its model (Claude Opus, Sonnet or Haiku, or the ones your ChatGPT account offers in Codex), write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
+
+**Economy mode**, in the first tab of **Queue**, sends the translation, the review and, if you want, the drawings to free AIs. When they are all crowded, the video waits and the others go on. You choose what happens then: after one hour an AI of your plan does the step, or it waits until a free one works, or it asks you. If the free requests of the day are over, it doesn't wait the hour. The factory must stay open to try again.
 
 ![Who does what, with the AI that writes the script and what is asked of it](docs/who-does-what.jpg)
 

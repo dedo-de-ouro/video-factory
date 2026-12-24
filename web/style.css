@@ -389,3 +389,10 @@ dialog .footer { position: sticky; bottom: 0; background: var(--card); } dialog 
 .lines { display: grid; align-content: start; gap: .5rem; padding: .875rem; font-size: .9375rem; line-height: 1.5; overflow-wrap: anywhere; } .lines .name { font-weight: 600; }
 .tested dl { display: grid; align-content: start; gap: .25rem; margin: 0; font-size: .9375rem; } .tested dl div { display: flex; justify-content: space-between; gap: .75rem; } .tested dt { color: var(--muted); } .tested.on dt { color: var(--accent-text); } .tested dd { margin: 0; font-weight: 600; text-align: right; } .tested .ok { color: var(--good); } .tested .no { color: var(--error); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.model { min-width: 0; } .model .opts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); } .model > .hint { margin-top: .625rem; }
+
+/* Economy mode, and a video that waits for a free AI. */
+.both { display: contents; } .eco > .switch { padding: 1rem 1.25rem; } .eco > .switch b { font-size: 1.125rem; font-weight: 600; } .eco > .problem { padding: 0 1.25rem 1.25rem; } .eco .in { display: grid; gap: 1.5rem; padding: .25rem 1.25rem 1.25rem; } .eco .in > * { min-width: 0; }
+.quota { display: grid; gap: .5rem; } .quota[hidden] { display: none; } .quota .row { font-weight: 600; } .quota p { margin: 0; }
+.holding { display: grid; gap: 1rem; min-width: 0; } .waitline { display: flex; gap: .875rem; align-items: center; padding: .875rem 1rem; border-radius: 14px; background: var(--soft); } .waitline > svg { flex: none; width: 1.5rem; height: 1.5rem; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .waitline p { margin: 0; } .holding .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
+.channels > .holds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }

@@ -32,6 +32,15 @@ export async function signInProblem(name: string): Promise<string | null> {
   } catch { return null; }
 }
 
+/** The models this ChatGPT account offers. Empty when Codex doesn't say, and then it uses its own choice. */
+export async function codexModels(): Promise<{ id: string; name: string }[]> {
+  const program = findProgram("codex"); if (!program) return [];
+  try {
+    const r = await execute(program, ["debug", "models"], { env: environment(), timeoutMs: 20_000 }), l = (JSON.parse(r.output) as { models: { slug: string; display_name?: string; visibility?: string }[] }).models;
+    return l.filter((m) => m.visibility === "list" && /^[\w.-]+$/.test(m.slug)).slice(0, 8).map((m) => ({ id: m.slug, name: (m.display_name || m.slug).replace(/-(?=[A-Z][a-z])/g, " ") }));
+  } catch { return []; }
+}
+
 /** One JSON per line. Besides the reply, it says how much of the plan is used. */
 export function readStream(output: string) {
   let reply: { result?: string; is_error?: boolean; total_cost_usd?: number } | undefined, plan: PlanUsage | undefined;

@@ -10,7 +10,7 @@ import { UsageError, type Format, type VideoRequest, type Gate } from "./types.t
 const DEFAULTS: Omit<VideoRequest, "channel" | "topic"> = {
   duration: 90, languages: ["pt-BR"], platforms: ["youtube"], scenes: "code",
   providers: { script: "claude-code", scenes: "claude-code", translation: "claude-code", review: "claude-code", voice: "edge", image: "openrouter/google/gemini-nano-banana-3", video: "openrouter/google/veo-3.1-lite" },
-  approve: ["script", "preview", "publishing"], limit_usd: 0, min_score: 75, music: null, style: "", notes: {}, voices: {}, pace: "normal", pause: "normal", visibility: "",
+  approve: ["script", "preview", "publishing"], limit_usd: 0, min_score: 75, music: null, style: "", notes: {}, voices: {}, pace: "normal", pause: "normal", visibility: "", wait: "",
 };
 const GATES: Gate[] = ["script", "preview", "publishing"];
 const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -44,6 +44,7 @@ export function prepareRequest(input: unknown, allowArchived = false): VideoRequ
   if (!object(p.voices) || Object.entries(p.voices).some(([k, v]) => !Object.hasOwn(languages()[k]?.voices ?? {}, String(v)))) errors.push("voices must have a voice from languages.json for each language.");
   if (!Object.hasOwn(PACES, String(p.pace)) || !Object.hasOwn(PAUSES, String(p.pause))) errors.push("pace accepts slow, normal or fast, and pause accepts short, normal or long.");
   if (!VISIBILITIES.includes(p.visibility as string)) errors.push("visibility must be empty, private, unlisted, public or none.");
+  if (!["", "hour", "day", "ask"].includes(p.wait as string)) errors.push("wait must be empty, hour, day or ask.");
   for (const [role, name] of Object.entries(p.providers)) {
     const kind = role === "voice" || role === "image" || role === "video" ? role : "text";
     if (!(role in DEFAULTS.providers)) errors.push(`providers has no role called ${role}.`);
