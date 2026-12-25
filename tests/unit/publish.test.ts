@@ -12,7 +12,7 @@ Object.assign(process.env, { FACTORY_DATA: data, YOUTUBE_CLIENT_ID: "id-test", Y
 const SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl", MB = 1024 * 1024;
 
 interface Sent { route: string; auth: string; body: Record<string, any> }
-const yt = { sent: [] as Sent[], bytes: 0, total: 0, videos: 0, challenge: "", scope: SCOPE, grants: [] as string[], fail: [] as number[], captions: 200, kept: "", revoked: false };
+const yt = { sent: [] as Sent[], bytes: 0, total: 0, videos: 0, challenge: "", scope: SCOPE, grants: [] as string[], fail: [] as number[], captions: 200, kept: "", revoked: false, open: false, gone: false, updated: null as { id: string; status: Record<string, unknown> } | null };
 const fake = http.createServer(async (req, res) => {
   const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
   const body = Buffer.concat(chunks), url = new URL(req.url!, "http://x"), json = (code: number, j: unknown, h = {}) => { res.writeHead(code, { "Content-Type": "application/json", ...h }); res.end(JSON.stringify(j)); };
@@ -22,6 +22,7 @@ const fake = http.createServer(async (req, res) => {
     if (f.get("code") && crypto.createHash("sha256").update(f.get("code_verifier")!).digest("base64url") !== yt.challenge) return json(400, { error: "invalid_request" });
     return json(200, { access_token: `access-${yt.grants.length}`, expires_in: 3600, scope: yt.scope, ...(f.get("code") ? { refresh_token: "refresh-secret" } : {}) });
   }
+  if (url.pathname === "/youtube/v3/videos") { if (req.method === "PUT") yt.updated = JSON.parse(body.toString()); return json(200, { items: yt.gone ? [] : [{ status: { embeddable: true, uploadStatus: "processed", privacyStatus: yt.open ? "public" : "private" } }] }); }
   if (url.pathname === "/youtube/v3/channels") return json(200, { items: [{ snippet: { title: "My Channel" } }] });
   if (req.method === "POST") {
     const kind = url.pathname.split("/").at(-1)!; yt.sent.push({ route: kind, auth: req.headers.authorization!, body: JSON.parse(body.toString()) });
@@ -37,7 +38,8 @@ const fake = http.createServer(async (req, res) => {
   res.writeHead(308, yt.bytes ? { Range: `bytes=0-${yt.bytes - 1}` } : {}); res.end();
 });
 
-const f = await import("../../core/factory.ts"), { run, all, closeDatabase } = await import("../../core/database.ts"), { videoFolder } = await import("../../core/config.ts"), { listAccounts, accountSettings, startConnection, finishConnection, publishAutomatically } = await import("../../core/publish.ts"), { fitTags } = await import("../../platforms/youtube.ts"), { createApi } = await import("../../api/server.ts");
+const f = await import("../../core/factory.ts"), { run, all, closeDatabase } = await import("../../core/database.ts"), { videoFolder } = await import("../../core/config.ts"), { listAccounts, accountSettings, markPosted, startConnection, finishConnection, publishAutomatically } = await import("../../core/publish.ts"), { fitTags } = await import("../../platforms/youtube.ts"), { createApi } = await import("../../api/server.ts");
+const { freeSlot, setRhythm, setSlot, slotOf } = await import("../../core/calendar.ts");
 const api = createApi(); let base = "";
 before(async () => { await new Promise<void>((ok) => fake.listen(0, "127.0.0.1", ok)); process.env.YOUTUBE_API_ORIGIN = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`; await new Promise<void>((ok) => api.listen(0, "127.0.0.1", ok)); base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`; });
 after(() => { fake.close(); api.close(); closeDatabase(); fs.rmSync(data, { recursive: true, force: true }); });
@@ -109,14 +111,49 @@ test("automatic: only publishes where it was turned on, and only once", async ()
   accountSettings("curiosities", "youtube", "en-US", false, "public"); await publishAutomatically(id, p, () => {}); await publishAutomatically(id, p, () => {});
   assert.equal(yt.videos, 1); assert.equal((await post(id)).visibility, "public");
 });
-test("automatic: goes from approval to YouTube, and a redo doesn't publish again", async () => {
+test("automatic: goes from approval to YouTube, and a redo only sends again what nobody could see", async () => {
   await connect(false, "private"); const id = finished();
   run("UPDATE steps SET state='pending' WHERE video=? AND step='files'", id); // the files step needs the rendered videos
   const d = videoFolder(id); for (const x of ["16x9", "9x16"]) { fs.mkdirSync(path.join(d, "final"), { recursive: true }); fs.writeFileSync(path.join(d, "final", `en-US-${x}.mp4`), "video"); }
   fs.mkdirSync(path.join(d, "voice/en-US"), { recursive: true }); fs.writeFileSync(path.join(d, "voice/en-US/captions.srt"), "1");
   fs.writeFileSync(path.join(d, "script.en-US.json"), JSON.stringify({ title: "T", description: "D", tags: [], sources: [], scenes: [] }));
   await f.advance(id); assert.equal(yt.videos, 1); assert.equal((await post(id)).state, "done");
-  f.redo(id, "files"); await f.advance(id); assert.equal(yt.videos, 1);
+  f.redo(id, "files"); await f.advance(id); assert.equal(yt.videos, 2, "the private one was the old version");
+  run("UPDATE posts SET visibility='public' WHERE video=?", id); f.redo(id, "files"); await f.advance(id); assert.equal(yt.videos, 2);
+});
+test("calendar: one video a day, private on YouTube until its date", async () => {
+  await connect(false, "private"); const add = finished;
+  assert.throws(() => setRhythm("curiosities", { days: [] }), /day of the week/); assert.throws(() => setRhythm("curiosities", { time: "25:00" }), /18:00/); assert.throws(() => setRhythm("nobody", { on: true }));
+  setRhythm("curiosities", { on: true, days: [1, 3], time: "09:30" });
+  try {
+    // Wednesday, 23 December 2026, at 10:00: today's time is gone, so it starts on Monday.
+    const clock = new Date(2026, 11, 23, 10).getTime(), first = freeSlot("curiosities", clock); assert.equal(first, new Date(2026, 11, 28, 9, 30).toISOString());
+    const other = add(); setSlot(other, new Date(2026, 11, 28, 20).toISOString()); assert.equal(freeSlot("curiosities", clock), new Date(2026, 11, 30, 9, 30).toISOString(), "a day that is taken is skipped, whatever the time");
+    f.discard(other, true); assert.equal(freeSlot("curiosities", clock), first); f.discard(other, false);
+
+    const id = add(); await (await f.schedule(id, undefined)).sending; const slot = slotOf(id)!, x = await post(id); assert.ok(Date.parse(slot) > Date.now()); assert.ok([1, 3].includes(new Date(slot).getDay()));
+    assert.deepEqual([x.state, x.visibility, x.at], ["done", "public", slot]); const s = yt.sent.find((v) => v.route === "videos")!.body.status; assert.deepEqual([s.privacyStatus, s.publishAt], ["private", slot]);
+    assert.throws(() => f.redo(id, "files"), /calendar/); assert.throws(() => f.discard(id, true), /calendar/);
+
+    const later = new Date(Date.parse(slot) + 86_400_000).toISOString(); await f.schedule(id, later); assert.deepEqual(yt.updated, { id: "abc", status: { embeddable: true, privacyStatus: "private", publishAt: later } }); assert.equal((await post(id)).at, later);
+    yt.open = true; await assert.rejects(f.schedule(id, slot), /already open/); assert.equal(slotOf(id), later, "a refusal changes nothing"); yt.open = false;
+    await assert.rejects(f.schedule(id, "2020-01-01T00:00:00Z"), /from now on/);
+    const lost = add(); await (await f.schedule(lost, undefined)).sending; const sent = yt.videos; yt.gone = true; await (await f.schedule(lost, later)).sending; yt.gone = false; assert.equal(yt.videos, sent + 1, "deleted there by the person: sent again"); assert.equal((await post(lost)).at, later);
+    const late = add(); setSlot(late, "2020-01-01T00:00:00Z"); run("UPDATE steps SET state='pending' WHERE video=? AND step='files'", late); const dir = videoFolder(late);
+    for (const [n, t] of [["final/en-US-16x9.mp4", "v"], ["final/en-US-9x16.mp4", "v"], ["voice/en-US/captions.srt", "1"], ["script.en-US.json", JSON.stringify({ title: "T", description: "D", tags: [], sources: [], scenes: [] })]]) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); fs.writeFileSync(path.join(dir, n), t); }
+    await f.advance(late); assert.ok(Date.parse(slotOf(late)!) > Date.now(), "a date that went by gives a new one"); assert.equal((await post(late)).at, slotOf(late));
+    await f.schedule(id, null); assert.equal(yt.updated!.status.publishAt, undefined); assert.deepEqual([slotOf(id), (await post(id)).visibility, (await post(id)).at], [null, "private", null]); f.redo(id, "files");
+  } finally { setRhythm("curiosities", { on: false }); }
+});
+test("today: lists what is posted by hand until the person says it was", async () => {
+  const { agenda } = await import("../../core/today.ts"); run("UPDATE videos SET archived=1"); const id = finished(), see = () => agenda().items.find((v) => v.id === id);
+  assert.deepEqual(see()!.posts.map((x) => [x.platform, x.way, x.done]), [["youtube", "hand", false], ["tiktok", "hand", false]]);
+  await connect(false, "public"); assert.equal(see()!.posts[0].way, "auto");
+  const p = f.readRequest(id); assert.throws(() => markPosted(id, p, "instagram", "en-US", true), /wasn't made/);
+  markPosted(id, p, "tiktok", "en-US", true); assert.throws(() => markPosted(id, p, "tiktok", "en-US", true), /already on TikTok/); assert.equal(see()!.posts[1].done, true);
+  await f.publish(id, "youtube", "en-US", { visibility: "public" }); assert.equal(see(), undefined, "nothing left to do");
+  markPosted(id, p, "tiktok", "en-US", false); assert.equal(see()!.posts[1].done, false);
+  f.discard(id, true); assert.equal(see(), undefined); assert.throws(() => f.approve(id), /discarded/); assert.ok(f.listVideos(true).some((v) => v.id === id)); f.discard(id, false); assert.ok(see());
 });
 test("shorts: a portrait video fits it, uses the YouTube account and never publishes by being added", async () => {
   await connect(false, "public"); const id = f.create({ channel: "curiosities", topic: "Portrait test", languages: ["en-US"], platforms: ["tiktok"] }), d = videoFolder(id), save = (n: string, t: string) => { fs.mkdirSync(path.dirname(path.join(d, n)), { recursive: true }); fs.writeFileSync(path.join(d, n), t); };

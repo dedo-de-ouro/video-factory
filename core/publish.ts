@@ -7,13 +7,14 @@ import { publishers } from "../platforms/publishers.ts";
 import type { Token, Visibility } from "../platforms/types.ts";
 import { languages, videoFolder } from "./config.ts";
 import { all, now, one, run } from "./database.ts";
+import { rhythmOf, setSlot, slotOf } from "./calendar.ts";
 import { getChannel } from "./registry.ts";
 import { readScript } from "./steps.ts";
 import { UsageError, type VideoRequest } from "./types.ts";
 
 const VISIBILITY = ["private", "unlisted", "public"];
 interface Account { channel: string; platform: string; language: string; name: string; token: string; kids: number | null; auto: Visibility | null }
-interface Post { platform: string; language: string; state: "sending" | "done" | "error"; visibility: Visibility; ai: number; session: string | null; external_id: string | null; url: string | null; detail: string | null; timestamp: string }
+interface Post { platform: string; language: string; state: "sending" | "done" | "error"; visibility: Visibility; ai: number; session: string | null; external_id: string | null; url: string | null; detail: string | null; at: string | null; timestamp: string }
 const account = (channel: string, platform: string, language: string) => one<Account>("SELECT * FROM accounts WHERE channel=? AND platform=? AND language=?", channel, accountOf(platform), language);
 const post = (video: string, platform: string, language: string) => one<Post>("SELECT * FROM posts WHERE video=? AND platform=? AND language=?", video, platform, language);
 function publisher(platform: string) {
@@ -64,13 +65,15 @@ export function listAccounts(channel: string) {
 // ---------- Posts ----------
 /** Scenes made by AI image or video models may look real, which has to be disclosed. Drawn animation doesn't. */
 const looksReal = (id: string, p: VideoRequest) => { try { return readScript(id, p.languages[0]).scenes.some((s) => s.origin === "image" || s.origin === "video"); } catch { return false; } };
+/** With the calendar on, the videos open to everyone on their dates, unless this one has another choice. */
+const onCalendar = (p: VideoRequest) => rhythmOf(p.channel).on && (!p.visibility || p.visibility === "public");
 export function listPosts(id: string, p: VideoRequest, active: boolean) {
   return p.platforms.filter((d) => Object.hasOwn(publishers, accountOf(d))).flatMap((platform) => p.languages.map((language) => {
     const a = account(p.channel, platform, language), x = post(id, platform, language), lost = x?.state === "sending" && !active;
-    return { platform, language, account: a?.name ?? null, configured: a?.kids != null, auto: a && p.visibility === "none" ? null : (a && p.visibility as Visibility) || a?.auto || null, looksReal: looksReal(id, p), state: lost ? "error" : x?.state ?? null, detail: lost ? "The upload was interrupted. Try again to continue." : x?.detail ?? null, visibility: x?.visibility ?? null, url: x?.url ?? null, started: Boolean(x?.session || x?.external_id), timestamp: x?.timestamp ?? null };
+    return { platform, language, account: a?.name ?? null, configured: a?.kids != null, auto: a && p.visibility === "none" ? null : a && onCalendar(p) ? "public" as const : (a && p.visibility as Visibility) || a?.auto || null, looksReal: looksReal(id, p), state: lost ? "error" : x?.state ?? null, detail: lost ? "The upload was interrupted. Try again to continue." : x?.detail ?? null, visibility: x?.visibility ?? null, url: x?.url ?? null, at: x?.at ?? null, planned: onCalendar(p), started: Boolean(x?.session || x?.external_id), timestamp: x?.timestamp ?? null };
   }));
 }
-export interface PublishOptions { visibility?: string; ai?: boolean; again?: boolean }
+export interface PublishOptions { visibility?: string; ai?: boolean; again?: boolean; at?: string | null }
 /** Checks everything and registers the post before the first byte leaves. Returns what sends it. */
 export function preparePost(id: string, p: VideoRequest, platform: string, language: string, o: PublishOptions) {
   const target = publisher(platform), missing = target.ready();
@@ -84,7 +87,7 @@ export function preparePost(id: string, p: VideoRequest, platform: string, langu
   if (x && (o.again || !(x.session || x.external_id))) { run("DELETE FROM posts WHERE video=? AND platform=? AND language=?", id, platform, language); x = undefined; }
   if (!x) {
     if (!VISIBILITY.includes(o.visibility ?? "")) throw new UsageError("Choose who can watch: private, unlisted or public.");
-    run("INSERT INTO posts (video, platform, language, state, visibility, ai, timestamp) VALUES (?,?,?,?,?,?,?)", id, platform, language, "sending", o.visibility!, (o.ai ?? looksReal(id, p)) ? 1 : 0, now());
+    run("INSERT INTO posts (video, platform, language, state, visibility, ai, at, timestamp) VALUES (?,?,?,?,?,?,?,?)", id, platform, language, "sending", o.visibility!, (o.ai ?? looksReal(id, p)) ? 1 : 0, o.at ?? null, now());
   } else set({ state: "sending", detail: null });
   x = post(id, platform, language)!;
   function set(v: Record<string, string | null>) { run(`UPDATE posts SET ${Object.keys(v).map((k) => `${k}=?`).join(", ")}, timestamp=? WHERE video=? AND platform=? AND language=?`, ...Object.values(v), now(), id, platform, language); }
@@ -94,16 +97,47 @@ export function preparePost(id: string, p: VideoRequest, platform: string, langu
       await target.upload({
         token: JSON.parse(a.token) as Token, saveToken: (t) => { run("UPDATE accounts SET token=? WHERE channel=? AND platform=? AND language=?", JSON.stringify(t), p.channel, accountOf(platform), language); },
         file: path.join(folder, "video.mp4"), captions: path.join(folder, "captions.srt"), title: read("title.txt"), description: read("description.txt"), tags: readScript(id, language).tags, language,
-        visibility: x.visibility, kids: Boolean(a.kids), ai: Boolean(x.ai),
+        visibility: x.visibility, at: x.at && Date.parse(x.at) > Date.now() ? x.at : null, kids: Boolean(a.kids), ai: Boolean(x.ai),
         session: x.session, saveSession: (session) => set({ session }), videoId: x.external_id, saveVideo: (external_id, url, visibility) => set({ external_id, url, visibility }), notify,
       });
       set({ state: "done", session: null, detail: null });
     } catch (e) { set({ state: "error", detail: (e as Error).message }); throw e; }
   };
 }
-/** The files are about to change: what was half sent can't be continued with the new ones. */
+// ---------- Dates and posts by hand ----------
+const HAND = "by hand";
+/** Already on a platform, with a date to open that is still to come. */
+const scheduled = (id: string) => all<Post>("SELECT * FROM posts WHERE video=? AND external_id IS NOT NULL AND at IS NOT NULL", id).filter((x) => Date.parse(x.at!) > Date.now());
+/** A video that opens by itself on its date can't change or go away behind the person's back. */
+export function assertUnscheduled(id: string) { if (scheduled(id).length) throw new UsageError("This video has a date to open by itself. Take it off the calendar first."); }
+/** Saves the date of a video. The platforms that already have it, still private, hear about it first. */
+export async function setDate(id: string, p: VideoRequest, at: string | null) {
+  const waiting = new Set(scheduled(id).map((x) => `${x.platform} ${x.language}`));
+  for (const x of all<Post>("SELECT * FROM posts WHERE video=? AND state='done' AND external_id IS NOT NULL AND external_id<>?", id, HAND)) {
+    if (!waiting.has(`${x.platform} ${x.language}`) && !(at && x.visibility === "private")) continue;
+    const a = account(p.channel, x.platform, x.language);
+    const name = platforms[accountOf(x.platform)].name;
+    if (!a) throw new UsageError(`Connect the ${name} account for this channel and language first.`);
+    const there = await publisher(x.platform).schedule({ token: JSON.parse(a.token) as Token, saveToken: (t) => { run("UPDATE accounts SET token=? WHERE channel=? AND platform=? AND language=?", JSON.stringify(t), p.channel, accountOf(x.platform), x.language); } }, x.external_id!, at).catch((e) => { throw e instanceof UsageError ? e : new UsageError(`${name} didn't answer, so the date stays as it was. Try again in a few minutes.`); });
+    // The person deleted it there: it counts as never sent.
+    if (!there) run("DELETE FROM posts WHERE video=? AND platform=? AND language=?", id, x.platform, x.language);
+    else run("UPDATE posts SET at=?, visibility=?, timestamp=? WHERE video=? AND platform=? AND language=?", at, at ? "public" : "private", now(), id, x.platform, x.language);
+  }
+  setSlot(id, at);
+}
+export const hasToPost = (id: string, p: VideoRequest) => p.platforms.some((d) => p.languages.some((l) => post(id, d, l)?.state !== "done"));
+export const handPosts = (id: string) => all<{ platform: string; language: string }>("SELECT platform, language FROM posts WHERE video=? AND external_id=?", id, HAND);
+/** The person says they posted a version themselves, or takes it back. */
+export function markPosted(id: string, p: VideoRequest, platform: string, language: string, done: unknown) {
+  if (typeof done !== "boolean") throw new UsageError("Set done to true or false.");
+  if (!p.platforms.includes(platform) || !p.languages.includes(language)) throw new UsageError("This video wasn't made for this platform and language.");
+  if (!done) return void run("DELETE FROM posts WHERE video=? AND platform=? AND language=? AND external_id=?", id, platform, language, HAND);
+  if (post(id, platform, language)) throw new UsageError(`This video is already on ${platforms[platform].name}.`);
+  run("INSERT INTO posts (video, platform, language, state, visibility, ai, external_id, timestamp) VALUES (?,?,?,?,?,?,?,?)", id, platform, language, "done", "public", 0, HAND, now());
+}
+/** The files are about to change: what was half sent can't be continued with the new ones, and what nobody could see is sent again. */
 export function settlePosts(id: string) {
-  run("DELETE FROM posts WHERE video=? AND external_id IS NULL", id);
+  run("DELETE FROM posts WHERE video=? AND (external_id IS NULL OR (state='done' AND visibility='private'))", id);
   run("UPDATE posts SET state='done', detail='The captions weren''t sent. Add them on the platform.' WHERE video=? AND state<>'done'", id);
 }
 /** After approval, publishes where the person turned it on. A failure stays on the post and doesn't stop the others. */
@@ -111,7 +145,7 @@ export async function publishAutomatically(id: string, p: VideoRequest, notify: 
   for (const x of listPosts(id, p, true)) {
     if (!x.auto || !x.configured || x.state) continue;
     const where = `${platforms[x.platform].name}, ${x.language}`;
-    try { await preparePost(id, p, x.platform, x.language, { visibility: x.auto })((m) => notify(`${where}: ${m}`)); notify(`${where}: published`); }
+    try { await preparePost(id, p, x.platform, x.language, { visibility: x.auto, at: x.planned ? slotOf(id) : null })((m) => notify(`${where}: ${m}`)); notify(`${where}: published`); }
     catch (e) { notify(`${where}: ${(e as Error).message}`); }
   }
 }

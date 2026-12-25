@@ -14,7 +14,7 @@ import { getChannel } from "./registry.ts";
 import { dataFolder, save, languages, readJson, videoFolder } from "./config.ts";
 import { authorize, extractJson, askChecked, recordCost } from "./ai.ts";
 import { readCharacter } from "./kit.ts";
-import type { Part } from "./progress.ts";
+import { atOnce, type Part } from "./progress.ts";
 import { describeStyle } from "./styles.ts";
 import { all } from "./database.ts";
 import { formatsOf } from "./request.ts";
@@ -258,7 +258,7 @@ const scenes: Step = {
       return !same;
     };
     const count = { done: 0, made: 0, total: r.scenes.length }; part({ ...count });
-    await inBatches(r.scenes, 3, async (c, i) => { const made = await make(c, i), object = c.origin === "satellite" && c.object ? await makeObject(c, i) : false; if (made || object) count.made++; count.done++; part({ ...count }); });
+    await inBatches(r.scenes, atOnce(p), async (c, i) => { const made = await make(c, i), object = c.origin === "satellite" && c.object ? await makeObject(c, i) : false; if (made || object) count.made++; count.done++; part({ ...count }); });
 
     // What an AI drew, and how to ask for it again. The longer names come first, because a problem goes to the first one that matches.
     const drawn = r.scenes.flatMap((c, i) => (c.origin === "code" ? [{ id: c.id, again: (extra: string) => buildScene(i, extra) }] : c.origin === "satellite" && c.object ? [{ id: `${c.id}-object`, again: (extra: string) => buildObject(i, extra) }] : []));
@@ -270,7 +270,7 @@ const scenes: Step = {
     if (withError.length) {
       notify(`fixing ${withError.map((x) => x.id).join(", ")}`);
       const before = new Map(withError.map((x) => [x.id, fs.readFileSync(fileOf(id, "scenes", `${x.id}.html`), "utf8")])), seriousOnes = findings.filter((x) => x.serious).length;
-      await inBatches(withError, 3, ({ again, a }) => again(problemsFound(a)));
+      await inBatches(withError, atOnce(p), ({ again, a }) => again(problemsFound(a)));
       const after = await refresh();
       // Only keeps the fix if it made things better.
       if (after.filter((x) => x.serious).length <= seriousOnes) findings = after;

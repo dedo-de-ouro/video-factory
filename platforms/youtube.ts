@@ -7,7 +7,7 @@ import type { Publisher, Token, Upload, Visibility } from "./types.ts";
 // The only scope that covers uploading, sending captions and reading the channel's name.
 const SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl", CHUNK = 16 * 1024 * 1024;
 /** YOUTUBE_API_ORIGIN points to a simulated server in the tests. */
-const at = (host: string) => process.env.YOUTUBE_API_ORIGIN || `https://${host}`;
+const server = (host: string) => process.env.YOUTUBE_API_ORIGIN || `https://${host}`;
 const ready = () => (process.env.YOUTUBE_CLIENT_ID && process.env.YOUTUBE_CLIENT_SECRET ? null : "YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET are missing from the .env file");
 const client = () => { const m = ready(); if (m) throw new UsageError(m); return { client_id: process.env.YOUTUBE_CLIENT_ID!, client_secret: process.env.YOUTUBE_CLIENT_SECRET! }; };
 const RECONNECT = "YouTube no longer accepts this connection. Connect the account again in Channels.";
@@ -26,7 +26,7 @@ async function failure(r: Response): Promise<Error> {
   return new UsageError(EXPLAIN[e?.errors?.[0]?.reason ?? ""] ?? `YouTube refused it (${r.status}): ${(e?.message ?? t).slice(0, 300)}`);
 }
 async function askToken(body: Record<string, string>) {
-  const r = await fetch(`${at("oauth2.googleapis.com")}/token`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000), body: new URLSearchParams({ ...client(), ...body }) });
+  const r = await fetch(`${server("oauth2.googleapis.com")}/token`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(30_000), body: new URLSearchParams({ ...client(), ...body }) });
   const j = await r.json().catch(() => ({})) as { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; error?: string; error_description?: string };
   if (j.error === "invalid_grant") throw new UsageError(RECONNECT);
   if (!r.ok || !j.access_token) throw new UsageError(`Google refused the connection: ${j.error_description ?? j.error ?? r.status}`);
@@ -44,7 +44,7 @@ async function bearer(u: Pick<Upload, "token" | "saveToken">) {
 
 /** Opens an upload. Nothing exists on YouTube until all the bytes arrive. */
 async function openSession(u: Upload, route: string, size: number, type: string, body: unknown): Promise<string> {
-  const r = await fetch(`${at("www.googleapis.com")}/upload/youtube/v3/${route}&uploadType=resumable`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(60_000), headers: { Authorization: await bearer(u), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": String(size), "X-Upload-Content-Type": type }, body: JSON.stringify(body) });
+  const r = await fetch(`${server("www.googleapis.com")}/upload/youtube/v3/${route}&uploadType=resumable`, { method: "POST", redirect: "error", signal: AbortSignal.timeout(60_000), headers: { Authorization: await bearer(u), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": String(size), "X-Upload-Content-Type": type }, body: JSON.stringify(body) });
   if (!r.ok) throw await failure(r);
   const url = new URL(r.headers.get("location") ?? "about:blank");
   // The access token may only go to Google.
@@ -89,17 +89,27 @@ export const youtube: Publisher = {
   ready,
   authorizeUrl({ redirect, state, verifier }) {
     const q = new URLSearchParams({ client_id: client().client_id, redirect_uri: redirect, response_type: "code", scope: SCOPE, state, code_challenge: crypto.createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", access_type: "offline", prompt: "consent select_account" });
-    return `${at("accounts.google.com")}/o/oauth2/v2/auth?${q}`;
+    return `${server("accounts.google.com")}/o/oauth2/v2/auth?${q}`;
   },
   async connect({ redirect, code, verifier }) {
     const j = await askToken({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: redirect });
     if (!j.scope?.split(" ").includes(SCOPE) || !j.refresh_token) throw new UsageError("YouTube access wasn't allowed. Connect again and tick the YouTube permission.");
     const token: Token = { access: j.access_token!, refresh: j.refresh_token, expires: expiry(j.expires_in) };
-    const r = await fetch(`${at("www.googleapis.com")}/youtube/v3/channels?part=snippet&mine=true`, { redirect: "error", signal: AbortSignal.timeout(30_000), headers: { Authorization: `Bearer ${token.access}` } });
+    const r = await fetch(`${server("www.googleapis.com")}/youtube/v3/channels?part=snippet&mine=true`, { redirect: "error", signal: AbortSignal.timeout(30_000), headers: { Authorization: `Bearer ${token.access}` } });
     if (!r.ok) throw await failure(r);
     const name = ((await r.json()) as { items?: { snippet: { title: string } }[] }).items?.[0]?.snippet.title;
     if (!name) throw new UsageError(EXPLAIN.youtubeSignupRequired);
     return { token, name };
+  },
+  async schedule(u, videoId, at) {
+    const url = `${server("www.googleapis.com")}/youtube/v3/videos?part=status`, ask = async (more: string, o: RequestInit) => { const r = await fetch(url + more, { redirect: "error", signal: AbortSignal.timeout(30_000), ...o, headers: { ...o.headers, Authorization: await bearer(u) } }); if (!r.ok) throw await failure(r); return r.json() as Promise<{ items?: { status: Record<string, unknown> }[] }>; };
+    const status = (await ask(`&id=${encodeURIComponent(videoId)}`, {})).items?.[0]?.status;
+    if (!status) return false;
+    if (status.privacyStatus !== "private") throw new UsageError("This video is already open on YouTube. Only a private one can wait for a date.");
+    // What isn't sent goes back to YouTube's default, so the other choices go along.
+    const kept = Object.fromEntries(["embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids", "containsSyntheticMedia"].filter((k) => status[k] !== undefined).map((k) => [k, status[k]]));
+    await ask("", { method: "PUT", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify({ id: videoId, status: { ...kept, privacyStatus: "private", ...(at ? { publishAt: at } : {}) } }) });
+    return true;
   },
   async upload(u) {
     if (!u.videoId) {
@@ -107,14 +117,14 @@ export const youtube: Publisher = {
       if (!url) {
         url = await openSession(u, "videos?part=snippet,status", (await fs.stat(u.file)).size, "video/mp4", {
           snippet: { title: clean(u.title), description: clean(u.description), tags: fitTags(u.tags), defaultLanguage: u.language, defaultAudioLanguage: u.language },
-          status: { privacyStatus: u.visibility, selfDeclaredMadeForKids: u.kids, containsSyntheticMedia: u.ai },
+          status: { privacyStatus: u.at ? "private" : u.visibility, ...(u.at ? { publishAt: u.at } : {}), selfDeclaredMadeForKids: u.kids, containsSyntheticMedia: u.ai },
         });
         u.saveSession(url);
       }
       let v: { id: string; status?: { privacyStatus?: Visibility } };
       try { v = await sendBytes(u, url, u.file, "video/mp4", (n) => u.notify(`Uploading: ${n}%`)) as typeof v; }
       catch (e) { if (e instanceof Expired) u.saveSession(null); throw e; }
-      u.videoId = v.id; u.saveVideo(v.id, `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`, v.status?.privacyStatus ?? u.visibility);
+      u.videoId = v.id; u.saveVideo(v.id, `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`, u.at ? u.visibility : v.status?.privacyStatus ?? u.visibility);
     }
     u.notify("Sending the captions");
     try {

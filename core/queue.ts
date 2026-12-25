@@ -1,4 +1,4 @@
-// The two lines of work. Scripts and narrations go in one; drawing and rendering, which take long, go in the other. They move at the same time.
+// The three lines of work, which move at the same time: scripts and narrations, drawings, and renders with what comes after. So a video that was approved never waits for the drawing of another.
 import { all, one, run, stock } from "./database.ts";
 import { standIn } from "./ais.ts";
 import { advance, listVideos, passOn, PREPARE, readRequest } from "./factory.ts";
@@ -6,7 +6,8 @@ import { Busy, PlanLimit, UsageError } from "./types.ts";
 
 /** Where a video is on the queue screen. Null once it is finished. */
 export type Stage = "preparing" | "approve" | "ready" | "creating" | null;
-type Lane = "prepare" | "create";
+type Lane = "prepare" | "draw" | "finish";
+const FINISH = ["preview", "generate", "score", "files"], WORK: Record<Lane, string[]> = { prepare: PREPARE, draw: ["scenes"], finish: FINISH };
 interface Row { id: string; queued: number; held: number; place: number | null; wait: string | null }
 const ROW = "SELECT id, queued, held, place, wait FROM videos";
 const rowOf = (id: string) => one<Row>(`${ROW} WHERE id=?`, id) ?? (() => { throw new UsageError(`Video "${id}" doesn't exist.`); })();
@@ -49,12 +50,12 @@ const lineOf = (l: Item[]) => l.filter((v) => v.stage === "creating" && v.queued
 export const queueState = () => ({ paused: setting("queue_paused") === "1", until: Number(setting("queue_until")) > Date.now() ? Number(setting("queue_until")) : null });
 
 export function createQueue(say: (id: string, message: string | null) => void) {
-  const busy: Record<Lane, boolean> = { prepare: false, create: false };
+  const busy: Record<Lane, boolean> = { prepare: false, draw: false, finish: false };
   let closed = false, alarm: NodeJS.Timeout | undefined;
 
   const next = (lane: Lane) => {
-    const l = listQueue().filter((v) => v.queued && !v.waiting && v.status !== "waiting" && v.status !== "ready");
-    return lane === "prepare" ? l.filter((v) => v.stage === "preparing").sort((a, b) => a.created.localeCompare(b.created))[0] : l.filter((v) => v.stage === "creating").sort(byPlace)[0];
+    const l = listQueue().filter((v) => v.queued && !v.waiting && v.status !== "waiting" && WORK[lane].includes(v.step ?? ""));
+    return l.sort(lane === "prepare" ? (a, b) => a.created.localeCompare(b.created) : byPlace)[0];
   };
   /** After the narration, a video goes to the end of the line, or waits for the person to send it. */
   function settle(id: string) {
@@ -70,12 +71,12 @@ export function createQueue(say: (id: string, message: string | null) => void) {
     if (until) { alarm = setTimeout(pump, Math.min(until - Date.now() + 1000, 2 ** 31 - 1)); alarm.unref(); return; }
     const soonest = Math.min(...listQueue().flatMap((v) => (v.queued && v.waiting?.retry ? [v.waiting.retry] : [])));
     if (soonest < Infinity) { alarm = setTimeout(pump, Math.max(0, soonest - Date.now()) + 1000); alarm.unref(); }
-    for (const lane of ["prepare", "create"] as const) {
-      if (busy[lane] || (lane === "create" && paused)) continue;
+    for (const lane of ["prepare", "draw", "finish"] as const) {
+      if (busy[lane] || (lane === "draw" && paused)) continue;
       const v = next(lane);
       if (!v) continue;
       busy[lane] = true;
-      advance(v.id, (m) => say(v.id, m), lane === "prepare")
+      advance(v.id, (m) => say(v.id, m), WORK[lane])
         .then(() => { setWaiting(v.id, null); settle(v.id); }, (e) => {
           console.error(`${v.id}: ${(e as Error).message}`);
           if (e instanceof Busy && readRequest(v.id).wait) return postpone(v.id, e);
@@ -122,7 +123,7 @@ export function createQueue(say: (id: string, message: string | null) => void) {
       const places = line.map((v) => v.place!);
       atomically(() => ids.forEach((id, i) => run("UPDATE videos SET place=? WHERE id=?", places[i], id)));
     },
-    /** The video being made now finishes; the next ones wait. */
+    /** The videos being made now finish; the next ones wait to be drawn. */
     pause(on: unknown) { if (typeof on !== "boolean") throw new UsageError("Set paused to true or false."); setSetting("queue_paused", on ? "1" : "0"); if (!on) setSetting("queue_until", ""); pump(); },
     /** On opening, continues what was in line and what was cut halfway. */
     start() { for (const v of listQueue()) if (v.status === "running" && !v.active) enqueue(v.id); pump(); },

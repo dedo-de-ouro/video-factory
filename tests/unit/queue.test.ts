@@ -124,6 +124,21 @@ test("economy: a crowded free AI makes the video wait, let others pass, and go t
     changeGeneral({ economy: { on: false } }); assert.equal(prepareRequest({ channel: "curiosities", topic: "Mode off" }).providers.translation, "claude-code");
   } finally { changeGeneral({ economy: { on: false, roles: ["translation", "review"], wait: "hour" }, ais: { review: "" } }); free.generate = real.f; claude.generate = real.c; claude.ready = real.r; providers.text.codex.ready = codexReady; }
 });
+test("queue: an approved video is rendered while another one is being drawn", { timeout: 30_000 }, async () => {
+  const { videoFolder, save } = await import("../../core/config.ts"), files = { title: "T", description: "D", tags: [], sources: [], scenes: [{ id: "c0", line: "Epsilon.", visual: "x", origin: "code", screen: { title: "T" } }] };
+  const [slow, ready] = ["Alpha is drawn", "Beta was approved"].map((topic) => create({ ...request, topic })), at = (id: string) => call("queue").then((q) => q.videos.find((v) => v.id === id)!);
+  for (const id of [slow, ready]) { save(path.join(videoFolder(id), "script.en-US.json"), files); save(path.join(videoFolder(id), "voice", "en-US", "timings.json"), { language: "en-US", duration: 1, scenes: [{ id: "c0", start: 0, end: 1 }], captions: [] }); }
+  for (const s of ["script", "translation", "voice"]) run("UPDATE steps SET state='done' WHERE video=? AND step=?", slow, s);
+  run("UPDATE steps SET state='done' WHERE video=? AND step<>'files'", ready); fs.mkdirSync(path.join(videoFolder(ready), "final"), { recursive: true }); fs.writeFileSync(path.join(videoFolder(ready), "final", "en-US-9x16.mp4"), "video"); fs.writeFileSync(path.join(videoFolder(ready), "voice", "en-US", "captions.srt"), "1");
+  let free = () => {}; hold = new Promise((r) => { free = r; }); const before = drawn.length;
+  try {
+    await call(`videos/${slow}/resume`, {}); for (let i = 0; drawn.length === before && i < 200; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal((await at(slow) as Item & { active: boolean }).active, true); await call(`videos/${ready}/resume`, {});
+    for (let i = 0; (await at(ready)).status !== "ready" && i < 200; i++) await new Promise((r) => setTimeout(r, 25));
+    assert.equal((await at(ready)).status, "ready"); assert.equal((await at(slow) as Item & { active: boolean }).active, true, "the drawing is still going on");
+  } finally { free(); hold = null; }
+  for (let i = 0; (await at(slow) as Item & { active: boolean }).active && i < 200; i++) await new Promise((r) => setTimeout(r, 25));
+});
 test("economy: drawings already made stay when another AI takes over", async () => {
   const { save, videoFolder } = await import("../../core/config.ts"), { passOn, readRequest } = await import("../../core/factory.ts"), { authorsOf } = await import("../../core/steps.ts"), { providers } = await import("../../providers/index.ts"), claude = providers.text["claude-code"], ready = claude.ready; claude.ready = () => null;
   try {

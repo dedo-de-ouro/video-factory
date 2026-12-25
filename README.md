@@ -69,8 +69,9 @@ The window it opens is the factory working: closing it closes the factory. An in
 - **Channels**: add groups and the channels inside them.
 - **Styles**: choose how the scenes are drawn, or add your own style.
 - **New video**: make a request.
-- **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts move on while a video is drawn. Each tab also shows who does each step.
-- **Videos**: follow progress, edit the script, approve, ask for changes and download the files.
+- **Today**: the page that opens first. It shows, one at a time, the scripts, previews and videos that wait for your decision, what is being made, and what to post.
+- **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts and final videos move on while another video is drawn. Each tab also shows who does each step.
+- **Videos**: find a video, follow its progress, edit the script, ask for changes and download the files. A video you don't want can be discarded: it leaves the lists, nothing is erased, and you can bring it back.
 - **AIs**: add the AIs that can be chosen in each step.
 
 ![New video, with the topic, channel, languages, platforms and style](docs/new-video.jpg)
@@ -201,6 +202,8 @@ You set this up once. YouTube allows up to 100 uploads a day.
 
 Say whether the videos are made for kids and what happens when one is approved: wait for you, which is the default, or publish by itself as private, unlisted or public. Title, description, tags and captions go along. If the connection drops, trying again continues from where it stopped.
 
+**Calendar:** in **Today**, choose the days and the time of each channel. Each finished video takes the next free day. On YouTube it goes up private and opens to everyone at that time, even with the computer off. For TikTok and Instagram, the video shows up in **Today** on the day, with the file and the text ready. On a phone, **Send to** opens the list of apps with the video. The calendar starts off, and a video that asks for private, unlisted or no publishing keeps that choice.
+
 From the terminal:
 
 ```
@@ -283,7 +286,9 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/videos` | Create and start. The body is the request |
 | `POST /api/scripts` | Bring scripts written outside the factory, without any AI rewriting them. The body is the request without `topic`, with `scripts`, a list of up to 50, and `approved`, true to go straight to the narration. With `/check`, it only says what each one is or what is wrong with it |
 | `POST /api/topics` | Prepare many videos at once. The body is the request, with `topics`, a list of up to 50, in place of `topic`. They stop after the narration, until you send them to the line, unless **When it is ready** says to create by itself |
-| `GET /api/queue` | Both lines of work, with the `stage` and `place` of each video |
+| `GET /api/agenda` | The finished videos that still have something to post, and the calendar of each channel |
+| `POST /api/agenda/:channel` | Change the calendar of a channel: `on`, `days` (0 is Sunday) and `time` |
+| `GET /api/queue` | The lines of work, with the `stage` and `place` of each video |
 | `POST /api/queue/send`, `remove`, `order`, `pause` | Send ready videos to the line, take them out, set the whole order (all with `ids`), or pause it (`paused`) |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
 | `POST /api/videos/:id/approve`, `resume`, `redo`, `limit`, `score`, `result` | Approve, resume, redo, set the limit, score, save results. In `approve`, send the `step` the person saw |
@@ -291,6 +296,9 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/videos/:id/script` | Save the edited script. Goes back only as far as needed |
 | `POST /api/videos/:id/try` | Ask another AI for a `script`, a `line` or a `drawing`. `/drop-try` discards it |
 | `POST /api/videos/:id/publish` | Publish. Send `platform`, `language` and `visibility` |
+| `POST /api/videos/:id/schedule` | Put a finished video on the next free day, or on the date in `at`. Null takes it off the calendar |
+| `POST /api/videos/:id/posted` | Say you posted a version by hand (`platform`, `language`, `done`) |
+| `POST /api/videos/:id/discard` | Take a video out of the lists, or bring it back (`on`) |
 | `GET /api/accounts/:channel` | Accounts connected to a channel. `POST` changes the settings; with `/connect` or `/disconnect`, connect or disconnect |
 | `GET /api/videos/:id/files/...` | Preview and final files |
 | `GET /api/lessons`, `POST /api/learn`, `POST /api/lessons/:id` | Lessons and learning |

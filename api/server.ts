@@ -7,8 +7,10 @@ import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
 import { giveScore, result } from "../learning/score.ts";
 import { archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
 import { ROOT, languages, videoFolder } from "../core/config.ts";
-import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, addPlatform } from "../core/factory.ts";
-import { accountSettings, disconnect, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
+import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, addPlatform, discard, listVideos, schedule } from "../core/factory.ts";
+import { setRhythm } from "../core/calendar.ts";
+import { agenda } from "../core/today.ts";
+import { accountSettings, disconnect, markPosted, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
 import { addAi, checkAis, listAis, removeAi, testAi, updateAi, aiById } from "../core/ais.ts";
 import { configure, dropTry, getTry, isHeld, saveScript, startTry } from "../core/edit.ts";
 import { changeGeneral, flowOf, general, generalView } from "../core/flow.ts";
@@ -46,7 +48,7 @@ const placeOf = (id: string) => { const v = listQueue().find((x) => x.id === id)
 
 export function createApi() {
   const address = privateAddress();
-  // One video at a time in each line: drawing already uses several processor cores.
+  // One video at a time in each line: drawing and rendering already use several processor cores.
   const progress = new Map<string, string>(), queue = createQueue((id, m) => (m === null ? progress.delete(id) : progress.set(id, m))), { enqueue } = queue;
 
   // What went wrong on the way back from a platform, shown once on the channel's page.
@@ -130,7 +132,9 @@ export function createApi() {
         case "POST /api/accounts/:id": accountSettings(id, text("platform"), text("language"), body.kids, body.auto ?? null); return respond(200, { id });
         case "POST /api/forecast": return respond(200, { usd: await estimateVideo(text("video"), Number(body.duration), Number(body.formats)) });
         case "POST /api/time": return respond(200, { ...estimate(prepareRequest({ ...body, topic: "time" })), plan: planNow() });
-        case "GET /api/videos": return respond(200, listQueue());
+        case "GET /api/videos": return respond(200, query.has("discarded") ? listVideos(true) : listQueue());
+        case "GET /api/agenda": return respond(200, agenda());
+        case "POST /api/agenda/:id": setRhythm(id, body); return respond(200, agenda());
         case "POST /api/videos": { await assertReady(prepareRequest(body)); const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
         case "POST /api/topics": {
           const { topics, ...rest } = body;
@@ -162,6 +166,9 @@ export function createApi() {
           publish(id, text("platform"), text("language"), { visibility: text("visibility"), ai: typeof body.ai === "boolean" ? body.ai : undefined, again: body.again === true }, (m) => progress.set(id, m)).catch((e) => console.error(`${id}: ${(e as Error).message}`)).finally(() => progress.delete(id));
           return respond(202, { id });
         }
+        case "POST /api/videos/:id/discard": if (typeof body.on !== "boolean") throw new UsageError("Set on to true or false."); discard(id, body.on); return respond(200, { id });
+        case "POST /api/videos/:id/schedule": (await schedule(id, body.at, (m) => progress.set(id, m))).sending.catch((e) => console.error(e)).finally(() => progress.delete(id)); return respond(200, agenda());
+        case "POST /api/videos/:id/posted": markPosted(id, readRequest(id), text("platform"), text("language"), body.done); return respond(200, agenda());
         case "POST /api/videos/:id/limit": limit(id, Number(body.usd)); return respond(200, { id });
         case "POST /api/videos/:id/score": giveScore(id, Number(body.score), text("comment")); return respond(201, { id });
         case "POST /api/videos/:id/result": return respond(201, result(id, text("platform"), text("language"), text("period"), (body.metrics ?? {}) as object));
