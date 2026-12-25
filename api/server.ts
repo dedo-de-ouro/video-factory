@@ -13,6 +13,7 @@ import { addAi, checkAis, listAis, removeAi, testAi, updateAi, aiById } from "..
 import { configure, dropTry, getTry, isHeld, saveScript, startTry } from "../core/edit.ts";
 import { changeGeneral, flowOf, general, generalView } from "../core/flow.ts";
 import { authorsOf } from "../core/steps.ts";
+import { bringScripts, checkScripts } from "../core/bring.ts";
 import { createQueue, listQueue, queueState } from "../core/queue.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
 import { prepareRequest } from "../core/request.ts";
@@ -76,7 +77,7 @@ export function createApi() {
       if (req.method === "POST") {
         if (!req.headers["content-type"]?.startsWith("application/json")) return respond(415, { error: "Send application/json" });
         const chunks: Buffer[] = []; let n = 0;
-        for await (const p of req) { n += (p as Buffer).length; if (n > 200_000) return respond(413, { error: "The request is too large" }); chunks.push(p as Buffer); }
+        for await (const p of req) { n += (p as Buffer).length; if (n > (parts[1] === "scripts" ? 2_000_000 : 200_000)) return respond(413, { error: "The request is too large" }); chunks.push(p as Buffer); }
         try { body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as Body; } catch { return respond(400, { error: "Invalid JSON" }); }
         if (typeof body !== "object" || !body || Array.isArray(body)) return respond(400, { error: "Send a JSON object" });
       }
@@ -140,6 +141,8 @@ export function createApi() {
           const ids = requests.map((r) => create(r)); const held = general().ready === "wait"; for (const i of ids) enqueue(i, held);
           return respond(201, { ids });
         }
+        case "POST /api/scripts": { const ids = await bringScripts(body), held = general().ready === "wait"; for (const i of ids) enqueue(i, held); return respond(201, { ids }); }
+        case "POST /api/scripts/:id": if (id !== "check") return respond(404, { error: "Address not found" }); return respond(200, await checkScripts(body));
         case "GET /api/queue": return respond(200, { ...queueState(), videos: listQueue() });
         case "POST /api/queue/:id": {
           if (id === "send") queue.send(body.ids); else if (id === "remove") queue.remove(body.ids); else if (id === "order") queue.order(body.ids); else if (id === "pause") queue.pause(body.paused); else return respond(404, { error: "Address not found" });

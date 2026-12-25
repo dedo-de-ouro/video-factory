@@ -738,7 +738,36 @@
     "Wait until it works": "一直等到成功",
     "It may take a day": "可能需要一天",
     "Ask me": "询问我",
-    "The video stops there": "视频停在那里"
+    "The video stops there": "视频停在那里",
+    "Bring ready scripts": "导入现成脚本",
+    "Also translate to": "同时翻译成",
+    "Choose up to 50 files at a time.": "一次最多选择 50 个文件。",
+    "Choose files": "选择文件",
+    "Choose other files": "选择其他文件",
+    "Drop the files here": "将文件拖放到这里",
+    "Up to 50 at a time, in .json.": "一次最多 50 个，.json 格式。",
+    "1 source": "1 个来源",
+    "{0} sources": "{0} 个来源",
+    "Already in the factory": "已在工厂中",
+    "Read": "阅读",
+    "Bring 1 script": "导入 1 个脚本",
+    "Bring {0} scripts": "导入 {0} 个脚本",
+    "Bring scripts": "导入脚本",
+    "They go straight to the narration.": "直接进入配音。",
+    "Each one waits for you in To approve.": "每个都会在“待批准”中等你。",
+    "Reading the files…": "正在读取文件…",
+    "{0} of {1} scripts marked": "已选 {0} 个脚本，共 {1} 个",
+    "Unmark all": "全部取消",
+    "1 file stayed out": "1 个文件未导入",
+    "{0} files stayed out": "{0} 个文件未导入",
+    "{0} isn't a script.": "{0} 不是脚本。",
+    "The text comes in as it is. No AI rewrites it.": "文本原样导入，AI 不会改写。",
+    "I've read and approved these scripts": "我已阅读并批准这些脚本",
+    "Languages and platforms": "语言和平台",
+    "Language of the scripts": "脚本的语言",
+    "After the narration, they stop in Ready. No video is drawn until you send it.": "配音后会停在“已完成”。在你发送之前不会绘制任何视频。",
+    "1 script came in.": "已导入 1 个脚本。",
+    "{0} scripts came in.": "已导入 {0} 个脚本。"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 文件中缺少 OPENROUTER_API_KEY",
@@ -858,6 +887,9 @@
     "This test is already running.": "此测试已在进行中。",
     "Best free of the day isn't on the list. Register it on the AIs screen.": "列表中没有“今日最佳免费”。请在 AI 页面登记。",
     "This video isn't waiting for a free AI any more.": "这个视频已不再等待免费 AI。",
-    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "没有其他 AI 能做这一步。请在 AI 页面登记 Claude 或 Codex。"
+    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "没有其他 AI 能做这一步。请在 AI 页面登记 Claude 或 Codex。",
+    "This isn't a script.": "这不是脚本。",
+    "Script {0}: {1}": "脚本 {0}：{1}",
+    "Send from 1 to 50 scripts.": "请发送 1 到 50 个脚本。"
   }
 }

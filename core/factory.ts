@@ -124,6 +124,8 @@ export function approve(id: string, seen = "") {
   mark(id, e.step, "done", e.detail);
   return e.step;
 }
+/** The script came ready from outside: nobody has to write it, only to approve it. */
+export const receiveScript = (id: string, detail: string, approved: boolean) => mark(id, "script", approved ? "done" : "waiting", detail);
 /** Goes back to a step, with or without a correction. The correction is also used for learning. */
 export function redo(id: string, step: string, text = "", scene: string | null = null) {
   readRequest(id); assertFree(id); findStep(step);

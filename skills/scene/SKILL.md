@@ -40,6 +40,12 @@ Factory.scene((tl, api) => {
 
 ## Image
 - Draw with inline SVG: solid shapes, 2 or 3 depth planes, contact shadow. A character has a head, torso, and jointed arms and legs, and blinks and reacts.
+- The picture says what the line says. When a word carries the fact, the thing it names is seen at that moment, and what is claimed about it is what changes: if the blood is blue, something fills with blue. A viewer without sound understands it.
+- In the first scene of the video, what the hook talks about is already large and recognized at 0 s, and something happens to it within the first second. Then the picture changes again on the strongest word. Never open with an empty background, a title or a slow arrival.
+- In the other scenes too, the main thing or its outline is there within 0.8 s, even in a style that draws little by little. Between two drawings, the frame is never bare for more than half a second.
+- Take another framing than the previous scene had: after a view of the whole place, come close to one object, a hand or a face; after a close view, open up, or put two things side by side. Also move the main thing to another side.
+- Everything belongs to the place and the time of the story: clothes, tools, houses, containers. A recurring character from today only visits: beside the scene, looking, pointing or trying, never in the place of the people of the story.
+- The last picture is complete at least 1.5 s before the end, and then only small movements go on.
 - One main action at a time. Something new every 2 or 3 seconds, and nothing fully still: breathing, clouds, shimmer.
 - Think of someone who sees it once, at full speed. Show the cause, then the reaction, never both at once. The action may be fast; what it means stays still long enough to be understood.
 - Prepare a big move with a small one the other way. Heavy things start and stop slowly; light ones snap and settle. Parts of a body don't all move together: the eyes lead, the body follows, hair and clothes arrive last.
@@ -50,8 +56,8 @@ Factory.scene((tl, api) => {
 - The background covers the whole frame at every moment. Anything that pans, zooms or drifts must extend at least 200 px beyond all four edges, and the root keeps a solid color of the scene behind it, never empty.
 - Text with a contrast of at least 4.5:1, at 44 px or larger.
 - In landscape, texts stay between 200 and 1720 px horizontally and between 110 and 970 px vertically.
-- In portrait, texts stay between 120 and 780 px horizontally and between 290 and 1010 px vertically. The caption covers a box from 120 to 780 px across and from 1010 to 1270 px down; below that, the platforms' buttons and description cover part of the image.
-- In portrait, what the line is about (a face, a hand, the object being explained) stays whole above 1000 px. Nothing important goes behind the caption, not even for a moment.
-- In portrait, the drawing uses the whole height, not only the part with text. Draw big: the main subject is at least 800 px wide or 700 px tall, and its less important parts (legs, arms, roots, wheels, ground) continue below the caption, down to 1600 px or more. The third at the bottom is never a flat empty color: it has large foreground shapes that belong to the place and move gently.
+- In portrait, texts stay between 140 and 780 px horizontally and between 330 and 1010 px vertically, also while they move. The caption covers a box from 120 to 780 px across and from 1010 to 1270 px down; below that, the platforms' buttons and description cover part of the image.
+- In portrait, what the line is about (a face, a hand, the object being explained) stays whole above 1000 px. When a feeling carries the line, the face is at least 300 px tall: bring the person closer instead of showing a small figure far away. Nothing important goes behind the caption, not even for a moment.
+- In portrait, the drawing uses the whole height, not only the part with text. Draw big: the main subject is at least 800 px wide or 700 px tall, and its less important parts (legs, arms, roots, wheels, ground) continue below the caption, down to 1860 px. The third at the bottom, from 1280 px down, is never a flat empty color, whatever the style: it has large shapes that belong to the place, cover most of the width and move gently. Check it before replying: with the caption and the texts covered, the picture still fills the frame.
 - In portrait, don't reuse the small sizes of landscape: give each thing its own size and place with `api.L`. To compare two things, stack them above 1000 px, or show one large after the other.
 - No full-screen flashes.

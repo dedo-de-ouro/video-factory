@@ -4,7 +4,7 @@ export const SCRIPT_FORMAT = `{"title": "up to 90 characters", "description": ".
 
 /** Extra fields of the scenes made with real images. */
 export const REAL_FORMAT = `A "satellite" scene also has "place", and a "museum" scene also has "piece":
-{"id": "place", "origin": "satellite", "screen": {"country": "Iraq", "countryNote": "as it is today", "place": "Sumer", "note": "south of today's Iraq", "river1": "Euphrates", "city1": "Ur"}, "place": {"countries": ["IRQ"], "region": [[44.6, 32.2], [47.3, 31.4], [45.7, 30.6]], "rivers": [{"key": "river1", "lat": 31.5, "lon": 45.4}], "cities": [{"key": "city1", "lat": 30.96, "lon": 46.1}]}, ...}
+{"id": "place", "origin": "satellite", "screen": {"country": "Iraq", "countryNote": "as it is today", "place": "Sumer", "note": "south of today's Iraq", "river1": "Euphrates", "city1": "Ur"}, "place": {"countries": ["IRQ"], "region": [[44.6, 32.2], [47.3, 31.4], [45.7, 30.6]], "rivers": [{"key": "river1", "lat": 31.5, "lon": 45.4}], "cities": [{"key": "city1", "lat": 30.96, "lon": 46.1}]}, "object": "a clay tablet with ten marks and an ear of barley, held by one hand", ...}
 {"id": "cup", "origin": "museum", "screen": {"name": "Stone cup", "date": "3100 to 2900 BC"}, "piece": "1982.1", ...}`;
 
 /** Extra field of the scenes of a style with the globe. */
@@ -41,6 +41,7 @@ function checkReal(c: Scene, i: number): string[] {
     if (!Array.isArray(v) || v.length > max || v.some((s: Spot) => !point(s?.lon, s?.lat) || typeof s.key !== "string" || !screen[s.key])) e.push(`${n}: place.${name} must be a list of up to ${max} items with key, lat and lon, and each key must be a text in screen`);
   };
   need(["country", "place"]);
+  if (c.object !== undefined && (typeof c.object !== "string" || !c.object.trim() || c.object.length > 400)) e.push(`${n}: object must be text of up to 400 characters`);
   if (!Array.isArray(p?.countries) || !p.countries.length || p.countries.length > 12 || p.countries.some((x) => typeof x !== "string" || !/^[A-Z]{3}$/.test(x))) e.push(`${n}: place.countries must have 1 to 12 codes of three letters, such as IRQ`);
   if (!Array.isArray(p?.region) || p.region.length < 3 || p.region.length > 40 || p.region.some((x) => !Array.isArray(x) || !point(x[0], x[1]))) e.push(`${n}: place.region must have 3 to 40 points as [longitude, latitude]`);
   spots(p?.rivers, "rivers", 2); spots(p?.cities, "cities", 3);
@@ -48,7 +49,7 @@ function checkReal(c: Scene, i: number): string[] {
 }
 const spot = ({ key, lat, lon }: Spot) => ({ key, lat, lon });
 /** Only the known fields of the real images. */
-const real = (c: Scene) => (c.origin === "satellite" ? { place: { countries: c.place!.countries, region: c.place!.region.map(([a, b]): [number, number] => [a, b]), rivers: c.place!.rivers.map(spot), cities: c.place!.cities.map(spot) } } : c.origin === "museum" ? { piece: c.piece } : c.origin === "code" && c.globe ? { globe: { countries: c.globe.countries, lon: c.globe.lon, lat: c.globe.lat, pin: c.globe.pin, panel: c.globe.panel } } : {});
+const real = (c: Scene) => (c.origin === "satellite" ? { place: { countries: c.place!.countries, region: c.place!.region.map(([a, b]): [number, number] => [a, b]), rivers: c.place!.rivers.map(spot), cities: c.place!.cities.map(spot) }, ...(c.object ? { object: c.object.trim() } : {}) } : c.origin === "museum" ? { piece: c.piece } : c.origin === "code" && c.globe ? { globe: { countries: c.globe.countries, lon: c.globe.lon, lat: c.globe.lat, pin: c.globe.pin, panel: c.globe.panel } } : {});
 
 export function checkScript(v: unknown, origins: Origin[], base?: Script): Script {
   const errors: string[] = [], r = v as Script;

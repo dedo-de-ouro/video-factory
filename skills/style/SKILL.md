@@ -7,7 +7,7 @@ You prepare a drawing style that an AI will follow to write animated scenes in S
 
 - `name`: 1 to 4 words, in the language of the person's text. Don't use the name of an artist, studio, film or brand.
 - `visual`: the look in one or two sentences: shapes, line, light, texture. It is also used to describe images to an image model.
-- `guide`: how to draw it, in 6 to 12 short paragraphs, each starting with its subject: material and line, color and light, characters, scenery, type, motion, and what would make it look wrong. Be concrete enough for two people to draw the same style.
+- `guide`: how to draw it, in 6 to 12 short paragraphs, each starting with its subject: material and line, color and light, characters, scenery, type, motion, portrait, framing, and what would make it look wrong. The portrait paragraph says what this style puts in the lower third of a tall frame, so that it is never empty. The framing one says how the shot changes from scene to scene. Never ask for large empty areas. Be concrete enough for two people to draw the same style.
 - `colors`: exactly 5 colors when the style depends on its own palette, the first being the main one, with a dark and a light one for legible text. An empty list when it works with any channel's colors.
 
 When there is a base text:

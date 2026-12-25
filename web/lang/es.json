@@ -738,7 +738,36 @@
     "Wait until it works": "Esperar hasta que funcione",
     "It may take a day": "Puede tardar un día",
     "Ask me": "Preguntarme",
-    "The video stops there": "El video se detiene ahí"
+    "The video stops there": "El video se detiene ahí",
+    "Bring ready scripts": "Traer guiones listos",
+    "Also translate to": "Traducir también a",
+    "Choose up to 50 files at a time.": "Elige hasta 50 archivos a la vez.",
+    "Choose files": "Elegir archivos",
+    "Choose other files": "Elegir otros archivos",
+    "Drop the files here": "Suelta los archivos aquí",
+    "Up to 50 at a time, in .json.": "Hasta 50 a la vez, en .json.",
+    "1 source": "1 fuente",
+    "{0} sources": "{0} fuentes",
+    "Already in the factory": "Ya está en la fábrica",
+    "Read": "Leer",
+    "Bring 1 script": "Traer 1 guion",
+    "Bring {0} scripts": "Traer {0} guiones",
+    "Bring scripts": "Traer guiones",
+    "They go straight to the narration.": "Van directo a la narración.",
+    "Each one waits for you in To approve.": "Cada uno te espera en Por aprobar.",
+    "Reading the files…": "Leyendo los archivos…",
+    "{0} of {1} scripts marked": "{0} de {1} guiones marcados",
+    "Unmark all": "Desmarcar todos",
+    "1 file stayed out": "1 archivo quedó fuera",
+    "{0} files stayed out": "{0} archivos quedaron fuera",
+    "{0} isn't a script.": "{0} no es un guion.",
+    "The text comes in as it is. No AI rewrites it.": "El texto entra tal como está. Ninguna IA lo reescribe.",
+    "I've read and approved these scripts": "Ya leí y aprobé estos guiones",
+    "Languages and platforms": "Idiomas y plataformas",
+    "Language of the scripts": "Idioma de los guiones",
+    "After the narration, they stop in Ready. No video is drawn until you send it.": "Tras la narración, se detienen en Listo. No se dibuja ningún video hasta que lo envíes.",
+    "1 script came in.": "Entró 1 guion.",
+    "{0} scripts came in.": "Entraron {0} guiones."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Falta OPENROUTER_API_KEY en el archivo .env",
@@ -858,6 +887,9 @@
     "This test is already running.": "Esta prueba ya está en marcha.",
     "Best free of the day isn't on the list. Register it on the AIs screen.": "Mejor gratis del día no está en la lista. Regístrala en la pantalla IA.",
     "This video isn't waiting for a free AI any more.": "Este video ya no está esperando una IA gratis.",
-    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "No hay otra IA para hacer esta etapa. Registra Claude o Codex en la pantalla IA."
+    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "No hay otra IA para hacer esta etapa. Registra Claude o Codex en la pantalla IA.",
+    "This isn't a script.": "Esto no es un guion.",
+    "Script {0}: {1}": "Guion {0}: {1}",
+    "Send from 1 to 50 scripts.": "Envía de 1 a 50 guiones."
   }
 }

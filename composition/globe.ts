@@ -59,11 +59,12 @@ export async function globeLayer(r: Script, t: Timings, format: Format, platform
 }
 
 /** The frame of a drawing: the AI fills it and the factory opens and closes it. */
-export function panelScene(inner: { style: string; body: string; script: string }, id: string, opens: number, format: Format) {
-  const [left, top, k] = format === "9:16" ? [80, 330, 1] : [130, 130, 0.82];
+export function panelScene(inner: { style: string; body: string; script: string }, id: string, opens: number, format: Format, plain = false) {
+  // A plain one leaves room for the caption and has no border: the style draws its own.
+  const [left, top, k] = format === "9:16" ? (plain ? [80, 230, 0.96] : [80, 330, 1]) : plain ? [130, 130, 1.05] : [130, 130, 0.82];
   return {
-    style: `.factory-place{position:absolute;left:${left}px;top:${top}px;width:${PANEL.w}px;height:${PANEL.h}px;transform:scale(${k});transform-origin:0 0}.factory-card{position:absolute;inset:0;opacity:0}.factory-edge{position:absolute;inset:-12px;border-radius:52px;background:linear-gradient(135deg,#8CBEFF,#22375f 45%,#FFC83C);box-shadow:0 26px 70px #000a}.factory-edge::after{content:"";position:absolute;inset:3px;border-radius:49px;background:#0b1833}.factory-picture{position:absolute;inset:0;border-radius:40px;overflow:hidden;background:#0b1833}.factory-picture{${inner.style}}`,
-    body: `<div class="factory-place"><div class="factory-card"><div class="factory-edge"></div><div class="factory-picture">${inner.body}</div></div></div>`,
+    style: `.factory-place{position:absolute;left:${left}px;top:${top}px;width:${PANEL.w}px;height:${PANEL.h}px;transform:scale(${k});transform-origin:0 0}.factory-card{position:absolute;inset:0;opacity:0}.factory-edge{position:absolute;inset:-12px;border-radius:52px;background:linear-gradient(135deg,#8CBEFF,#22375f 45%,#FFC83C);box-shadow:0 26px 70px #000a}.factory-edge::after{content:"";position:absolute;inset:3px;border-radius:49px;background:#0b1833}.factory-picture{position:absolute;inset:0;border-radius:40px;overflow:hidden;background:#0b1833${plain ? ";box-shadow:0 26px 90px #000" : ""}}.factory-picture{${inner.style}}`,
+    body: `<div class="factory-place"><div class="factory-card">${plain ? "" : '<div class="factory-edge"></div>'}<div class="factory-picture">${inner.body}</div></div></div>`,
     script: `${inner.script}\nFactory.panel(${opens});`,
   };
 }

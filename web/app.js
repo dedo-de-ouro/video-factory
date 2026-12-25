@@ -700,7 +700,7 @@ function openDialog(title, fields, saveForm, archive, redraw = channelsScreen) {
     el("div", { className: "footer" }, archive ? el("div", {}, el("button", { type: "button", className: "quiet", onclick: () => { dialog.close(); archive(); } }, T`Archive`)) : el("div"), el("div", { className: "options" }, el("button", { type: "button", onclick: closeDialog }, T`Cancel`), button))));
   dialog.oncancel = (e) => { e.preventDefault(); closeDialog(); };
   dialog.showModal();
-  dialog.querySelector("input[type=text], textarea").focus();
+  dialog.querySelector("input[type=text], textarea")?.focus();
 }
 
 /** Fills in the form from an idea. Nothing is saved until the person reviews it. */
@@ -966,7 +966,7 @@ async function videosScreen() {
 /** The title from the script. Before it, the topic. */
 const nameOf = (v) => v.title ?? v.topic;
 const TABS = [["preparing", T`Preparing`], ["approve", T`To approve`], ["ready", T`Ready to go`], ["creating", T`Creating`]];
-const ICONS = { star: "m12 3.500 2.600 5.300 5.900.900-4.250 4.100 1 5.800L12 16.900l-5.250 2.700 1-5.800L3.500 9.700l5.900-.900z", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.500V12l3 2", grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", up: "m6 14 6-6 6 6", down: "m6 10 6 6 6-6", out: "M7 7l10 10M17 7 7 17", plus: "M12 5v14M5 12h14", check: "m6 12.500 4 4 8-9", alert: "M12 7v6M12 16.500h.010M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" };
+const ICONS = { bring: "M12 16V4M7 9l5-5 5 5M5 20h14", star: "m12 3.500 2.600 5.300 5.900.900-4.250 4.100 1 5.800L12 16.900l-5.250 2.700 1-5.800L3.500 9.700l5.900-.900z", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7.500V12l3 2", grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01", up: "m6 14 6-6 6 6", down: "m6 10 6 6 6-6", out: "M7 7l10 10M17 7 7 17", plus: "M12 5v14M5 12h14", check: "m6 12.500 4 4 8-9", alert: "M12 7v6M12 16.500h.010M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" };
 const iconOf = (name) => drawIcon(ICONS[name]);
 function drawIcon(path) {
   const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
@@ -1107,6 +1107,7 @@ async function queueScreen(tab) {
     const steps = () => generalSteps(PARTS.preparing, () => eco.draw()), eco = economyCard(() => { for (const k of TABS.map((t) => t[0])) if (k !== "preparing") delete settings[k]; box.lastChild.replaceWith(steps()); }), box = el("div", { className: "both" }, eco.card, steps());
     return box;
   }
+  const redrawQueue = () => draw();
   function draw() {
     if (dragging) return;
     const inside = settings[queueTab]?.contains(document.activeElement) && document.activeElement;
@@ -1116,7 +1117,7 @@ async function queueScreen(tab) {
       type: "button", role: "tab", id: `tab-${k}`, "data-key": `tab ${k}`, ariaSelected: String(k === queueTab), "aria-controls": "panel", tabIndex: k === queueTab ? 0 : -1, ariaLabel: `${name}, ${videoCount(counts[k])}`, onclick: () => show(k),
       onkeydown: (e) => { const to = { ArrowRight: (i + 1) % TABS.length, ArrowLeft: (i + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key]; if (to !== undefined) { e.preventDefault(); show(TABS[to][0]); } },
     }, el("span", {}, name), el("b", { className: `count${k === "approve" && counts[k] ? " call" : ""}` }, number(counts[k])))));
-    screen.replaceChildren(el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Queue`), el("p", { className: "hint" }, T`Prepare several videos at once and choose the order they are created in.`)), el("button", { type: "button", className: "primary", "data-key": "add", onclick: topicsDialog }, T`Add topics`)),
+    screen.replaceChildren(el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Queue`), el("p", { className: "hint" }, T`Prepare several videos at once and choose the order they are created in.`)), el("div", { className: "top-actions" }, el("button", { type: "button", "data-key": "bring", onclick: scriptsDialog }, T`Bring ready scripts`), el("button", { type: "button", className: "primary", "data-key": "add", onclick: topicsDialog }, T`Add topics`))),
       tabs, el("div", { role: "tabpanel", id: "panel", "aria-labelledby": `tab-${queueTab}` }, panels[queueTab](), settings[queueTab] ??= queueTab === "preparing" ? preparingSettings() : generalSteps(PARTS[queueTab], () => delete settings.preparing)));
     before = signature(); live();
     if (inside) inside.focus({ preventScroll: true });
@@ -1188,6 +1189,84 @@ async function queueScreen(tab) {
     const submit = dialog.querySelector("button[type=submit]");
     const tell = () => { const n = lines().length; count.textContent = n === 1 ? T`1 topic` : T`${n} topics`; submit.textContent = n === 1 ? T`Prepare 1 script` : T`Prepare ${n} scripts`; };
     topics.addEventListener("input", tell); tell(); topics.focus();
+  }
+  /** Scripts written outside the factory. They are checked when the files arrive, and again when the style changes. */
+  function scriptsDialog() {
+    const groups = activeOnes().filter((g) => g.channels.length), channels = groups.flatMap((g) => g.channels);
+    if (!channels.length) { location.hash = "channels"; return; }
+    const r = saved(), channel = el("select", {}, groups.map((g) => el("optgroup", { label: g.name }, g.channels.map((c) => el("option", { value: c.id, selected: c.id === r.channel }, c.name))))), style = el("select", {}), current = () => channels.find((c) => c.id === channel.value);
+    const spoken = el("select", {}, languageItems().map((i) => el("option", { value: i.value }, i.name))), slot = el("div"), nets = el("div"), list = el("div", { className: "bringing" }), approved = el("input", { type: "checkbox", role: "switch", checked: true }), approvedHint = el("small");
+    // files: { name, script, found, on, open }. "found" is what the factory said about it.
+    let files = [], all = false, others, networks, asked = 0, reading = false;
+    const good = () => files.filter((f) => f.found && !f.found.error), chosenOnes = () => good().filter((f) => f.on);
+    const useLanguage = () => { others = checkboxes(T`Also translate to`, languageItems().filter((i) => i.value !== spoken.value).map((i) => [i.value, i.name]), current().languages); slot.replaceChildren(others); };
+    const useChannel = () => {
+      const c = current(), usual = styleOf(c.style);
+      style.replaceChildren(el("option", { value: "" }, `${T`Same as the channel`}: ${usual?.name ?? T`The look written in it`}`), ...options.styles.filter((s) => !s.archived && s.id !== c.style).map((s) => el("option", { value: s.id, selected: c.id === r.channel && s.id === r.style }, styleName(s))));
+      spoken.value = c.languages[0]; useLanguage(); networks = checkboxes(T`Where you'll publish`, platformItems().map((i) => [i.value, i.name]), c.platforms); nets.replaceChildren(networks);
+    };
+    const choices = () => ({ channel: channel.value, languages: [spoken.value, ...others.read()], platforms: networks.read(), ...(style.value ? { style: style.value } : {}) });
+    /** Scripts made for a board have only its short texts, so the style must be one with a board. */
+    const suitStyle = () => {
+      const board = files.some((f) => f.script?.scenes.every((c) => c?.origin !== "code" || /\*.+\*/.test(c.screen?.t1 ?? ""))), fits = (id) => Boolean(styleOf(id)?.handwritten);
+      if (board && !fits(style.value || current().style)) style.value = options.styles.find((s) => s.handwritten && !s.archived)?.id ?? style.value;
+    };
+    const check = async () => {
+      const mine = ++asked, l = files.filter((f) => f.script), problem = dialog.querySelector("form .error"); problem.textContent = "";
+      if (!l.length) return draw();
+      reading = true; draw();
+      try {
+        const answers = await api("scripts/check", { ...choices(), scripts: l.map((f) => f.script) });
+        if (mine !== asked) return;
+        l.forEach((f, i) => { f.found = answers[i]; f.on ??= !answers[i].here; });
+      } catch (e) { if (mine === asked) problem.textContent = e.message; } finally { if (mine === asked) { reading = false; draw(); } }
+    };
+    const take = async (chosenFiles) => {
+      const l = [...chosenFiles], problem = dialog.querySelector("form .error"); problem.textContent = "";
+      if (!l.length) return;
+      if (l.length > 50) { problem.textContent = T`Choose up to 50 files at a time.`; return; }
+      l.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+      files = await Promise.all(l.map(async (f) => { let script = null; try { const x = JSON.parse(await f.text()); if (Array.isArray(x?.scenes)) script = x; } catch { /* it isn't a script */ } return { name: f.name, script, open: false }; }));
+      touched = true; suitStyle(); await check(); dialog.querySelector("h2").focus();
+    };
+    const input = el("input", { type: "file", accept: ".json,application/json", multiple: true, hidden: true, onchange: () => { take(input.files); } }), pickButton = el("button", { type: "button", className: "primary", onclick: () => input.click() }, T`Choose files`);
+    const drop = el("div", { className: "drop" }, iconOf("bring"), el("p", { className: "drag" }, el("strong", {}, T`Drop the files here`)), pickButton, input, el("p", { className: "hint" }, T`Up to 50 at a time, in .json.`));
+    const row = (f) => {
+      const { title: name, seconds, scenes, sources, here } = f.found;
+      return el("li", {}, el("div", { className: "r" }, el("label", {}, el("input", { type: "checkbox", checked: f.on, "data-key": `on ${f.name}`, onchange: (e) => { f.on = e.target.checked; draw(); } }), el("span", {}, el("b", {}, name), el("span", { className: "hint" }, [`${number(seconds)} s`, scenes === 1 ? T`1 scene` : T`${scenes} scenes`, sources === 1 ? T`1 source` : T`${sources} sources`, here && T`Already in the factory`].filter(Boolean).join(" · ")))),
+        el("button", { type: "button", className: "quiet", "data-key": `read ${f.name}`, ariaExpanded: String(f.open), ariaLabel: `${f.open ? T`Close` : T`Read`}: ${name}`, onclick: () => { f.open = !f.open; draw(); } }, f.open ? T`Close` : T`Read`)),
+      f.open && el("ol", { className: "scenes" }, f.script.scenes.map((c) => el("li", {}, c.line))));
+    };
+    function draw() {
+      const l = good(), out = files.filter((f) => !f.script || f.found?.error), n = chosenOnes().length, here = dialog.contains(document.activeElement) && document.activeElement.dataset?.key, y = dialog.scrollTop, short = !all && l.length > 6;
+      drop.hidden = files.length > 0; asIs.hidden = files.length > 0; where.hidden = !files.length; submit.hidden = !files.length; submit.disabled = !n || reading;
+      submit.textContent = n === 1 ? T`Bring 1 script` : n ? T`Bring ${n} scripts` : T`Bring scripts`;
+      approvedHint.textContent = approved.checked ? T`They go straight to the narration.` : T`Each one waits for you in To approve.`;
+      list.replaceChildren(...[
+        files.length > 0 && el("div", { className: "row" }, el("h3", { role: "status" }, reading && !l.length ? T`Reading the files…` : T`${n} of ${l.length} scripts marked`), l.length > 1 && el("button", { type: "button", className: "quiet", "data-key": "mark", onclick: () => { const on = n < l.length; l.forEach((f) => { f.on = on; }); draw(); } }, n < l.length ? T`Mark all` : T`Unmark all`)),
+        l.length > 0 && el("ul", { className: "brought" }, (short ? l.slice(0, 5) : l).map(row)),
+        short && el("div", {}, el("button", { type: "button", onclick: () => { all = true; draw(); list.querySelectorAll(".brought input")[5].focus(); } }, T`Show ${l.length - 5} more`)),
+        out.length > 0 && el("div", { className: "left-out" }, el("b", {}, out.length === 1 ? T`1 file stayed out` : T`${out.length} files stayed out`), el("ul", {}, out.map((f) => el("li", {}, f.script ? `${f.name}: ${known(f.found.error)}` : T`${f.name} isn't a script.`)))),
+        files.length > 0 && !l.length && !reading && el("div", {}, el("button", { type: "button", onclick: () => { files = []; input.value = ""; touched = false; draw(); pickButton.focus(); } }, T`Choose other files`)),
+      ].filter(Boolean));
+      dialog.scrollTop = y; if (here) list.querySelector(`[data-key="${CSS.escape(here)}"]`)?.focus({ preventScroll: true });
+    }
+    const asIs = el("p", { className: "hint" }, T`The text comes in as it is. No AI rewrites it.`);
+    const where = el("div", { className: "bringing" }, el("div", { className: "two" }, field(T`Channel`, channel), field(T`Style`, style)),
+      el("label", { className: "switch" }, el("span", {}, el("b", {}, T`I've read and approved these scripts`), approvedHint), approved),
+      el("details", {}, el("summary", {}, T`Languages and platforms`), el("div", { className: "bringing" }, field(T`Language of the scripts`, spoken), el("div", { className: "two" }, slot, nets))),
+      el("p", { className: "hint" }, options.flow.ready === "wait" ? T`After the narration, they stop in Ready. No video is drawn until you send it.` : T`After the narration, each one goes to the end of the line.`));
+    channel.addEventListener("change", () => { useChannel(); suitStyle(); check(); }); style.addEventListener("change", check); spoken.addEventListener("change", useLanguage); approved.addEventListener("change", draw); useChannel();
+    openDialog(T`Bring ready scripts`, [drop, asIs, list, where], async () => {
+      const l = chosenOnes();
+      if (!networks.read().length) refuse(networks.boxes[0], T`Choose at least one platform.`);
+      await api("scripts", { ...choices(), approved: approved.checked, scripts: l.map((f) => f.script) });
+      queueTab = approved.checked ? "preparing" : "approve"; now = await api("queue");
+      return l.length === 1 ? T`1 script came in.` : T`${l.length} scripts came in.`;
+    }, null, redrawQueue);
+    const submit = dialog.querySelector("button[type=submit]"); dialog.querySelector("h2").tabIndex = -1;
+    for (const kind of ["dragover", "dragleave", "drop"]) drop.addEventListener(kind, (e) => { e.preventDefault(); drop.classList.toggle("over", kind === "dragover"); if (kind === "drop") take(e.dataTransfer.files); });
+    draw(); pickButton.focus();
   }
   if (location.hash === "#queue") { history.replaceState(null, "", `#queue/${queueTab}`); address = location.href; }
   draw(); updateCount(now.videos); watch();

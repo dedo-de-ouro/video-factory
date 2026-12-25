@@ -5,8 +5,8 @@ import { platforms } from "../platforms/index.ts";
 import { check, generateVideo } from "../composition/hyperframes.ts";
 import { parseScene } from "../composition/scene.ts";
 import { momentsOf, placeBefore } from "../composition/globe.ts";
-import { mediaFile, compose, projectFolder } from "../composition/compose.ts";
-import { buildMap, unknownCountries } from "../composition/satellite.ts";
+import { linesOf, mediaFile, compose, objectFile, projectFolder } from "../composition/compose.ts";
+import { buildMap, objectTime, unknownCountries } from "../composition/satellite.ts";
 import { downloadPiece, findPiece, type Piece } from "../providers/museum.ts";
 import { providers, separate } from "../providers/index.ts";
 import { noteFor } from "./flow.ts";
@@ -27,11 +27,11 @@ const fileOf = (id: string, ...p: string[]) => path.join(videoFolder(id), ...p);
 export const readScript = (id: string, language: string) => readJson<Script>(fileOf(id, `script.${language}.json`));
 const correctionsFor = (id: string, step: string, scene?: string) => all<{ text: string }>("SELECT text FROM corrections WHERE video=? AND step=? AND text<>'' AND (scene IS NULL OR scene=?) ORDER BY id", id, step, scene ?? null).map((c) => c.text);
 const asRequests = (l: string[]) => (l.length ? `\n\nCorrections requested by the person, from oldest to newest. Follow all of them:\n${l.map((x) => `- ${x}`).join("\n")}` : "");
-const EVERY: Origin[] = ["code", "satellite", "museum", "image", "video", "stock"];
+export const EVERY: Origin[] = ["code", "satellite", "museum", "image", "video", "stock"];
 const isReal = (o: Origin) => o === "satellite" || o === "museum";
-const originsOf = (p: VideoRequest): Origin[] => (p.scenes === "auto" ? EVERY.filter((o) => o === "code" || o === "satellite" || o === "museum" || !Object.values(providers[o])[0].ready() && (o === "stock" || p.limit_usd > 0)) : p.scenes === "satellite" ? ["satellite", "code", "museum"] : [p.scenes]);
+export const originsOf = (p: VideoRequest): Origin[] => (p.scenes === "auto" ? EVERY.filter((o) => o === "code" || o === "satellite" || o === "museum" || !Object.values(providers[o])[0].ready() && (o === "stock" || p.limit_usd > 0)) : p.scenes === "satellite" ? ["satellite", "code", "museum"] : [p.scenes]);
 /** Asks the map and the museum if what the script chose exists, while the AI can still choose again. Without internet, the scenes step finds out. */
-async function checkSources(r: Script, p: VideoRequest): Promise<Script> {
+export async function checkSources(r: Script, p: VideoRequest): Promise<Script> {
   const errors = await Promise.all(r.scenes.map(async (c) => {
     try {
       const codes = c.place?.countries ?? c.globe?.countries, unknown = codes ? await unknownCountries(codes) : [];
@@ -69,7 +69,7 @@ export const saveAuthors = (id: string, a: Authors) => save(fileOf(id, "authors.
 
 /** What a style asks from the script, besides the usual checks. */
 export function checkForStyle(r: Script, channel: ReadyChannel) { if (channel.globe) checkGlobe(r); return channel.handwritten ? checkWritten(r) : r; }
-const channelText = (p: VideoRequest, channel: ReadyChannel) => `Channel: ${channel.name}, from the group ${channel.group}. Tone: ${channel.tone}. Visual style: ${channel.visual}.${channel.character ? `\nRecurring character, to be used whenever a person is needed: ${channel.character}` : ""}\nChannel rules:\n${channel.rules.map((x) => `- ${x}`).join("\n")}\n\nTopic: ${p.topic}\nDuration: ${p.duration} seconds, about ${Math.round(p.duration * 2.4)} spoken words in total.\nWrite the script in this language: ${languages()[p.languages[0]].name}.`;
+const channelText = (p: VideoRequest, channel: ReadyChannel) => `Channel: ${channel.name}, from the group ${channel.group}. Tone: ${channel.tone}. Visual style: ${channel.visual}.${channel.character ? `\nRecurring character, for when a person of today is needed. The people of the story are themselves, with the clothes of their place and time, and visual says who each person is: ${channel.character}` : ""}\nChannel rules:\n${channel.rules.map((x) => `- ${x}`).join("\n")}\n\nTopic: ${p.topic}\nDuration: ${p.duration} seconds, about ${Math.round(p.duration * 2.4)} spoken words in total.\nWrite the script in this language: ${languages()[p.languages[0]].name}.`;
 const styleText = (channel: ReadyChannel) => `${channel.handwritten ? `\n${WRITTEN}` : ""}${channel.globe ? `\n${GLOBE}\n${GLOBE_FORMAT}` : ""}`;
 /** Writes the script. "again" is a script to be rewritten with the same facts, which needs no web search. */
 export async function writeScript(id: string, p: VideoRequest, corrections: string[], current: string, again = false): Promise<Script> {
@@ -153,18 +153,29 @@ export async function openStudio(id: string, p: VideoRequest, notify: (m: string
       notify("drawing the character");
       save(file, await askChecked({ video: id, request: p, step: "scenes", role: "scenes", skill: "character", message: `Character sheet: ${channel.character}\n${describeStyle(channel)}\n\nReply with a single <svg viewBox="0 0 400 800">, with up to 12,000 characters and nothing else. Use only g, path, circle, ellipse, rect, line, polyline and polygon, with colors in attributes. No ids, gradients, comments or text.` }, readCharacter));
     }
-    cast = `\nRecurring character. When a person appears in this scene, copy this drawing and pose or animate its groups. Keep the same face, hair, clothes, proportions and colors:\n${fs.readFileSync(file, "utf8")}`;
+    cast = `\nRecurring character. When the requested visual asks for this character, or for a person of today without saying who, copy this drawing and pose or animate its groups. Keep the same face, hair, clothes, proportions and colors. The people of the story are never this character: a king, a worker, a crowd of the past or anyone with a name has another face, other hair and the clothes of their own place and time, in the same style.\n${fs.readFileSync(file, "utf8")}`;
   }
   return { channel, r, t, cast };
 }
+/** Every other drawing has its words at the top. */
+const wordsOf = (r: Script, i: number) => (r.scenes.slice(0, i).filter((c) => c.origin === "code").length % 2 ? "above" : "below");
+const onlyHtml = (reply: string, id: string) => { const html = (reply.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? reply).replace(/<!-- words: \w+ -->/g, "").trim(); parseScene(html, id); return html; };
 /** Asks for the drawing of one scene and returns its HTML. */
 export function drawScene(id: string, p: VideoRequest, { channel, r, t, cast }: Studio, i: number, current: string, extra = ""): Promise<string> {
   const c = r.scenes[i], { start, end } = t.scenes[i];
   const lines = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6), f = lines.map((l) => `${(l.start - start).toFixed(2)}s "${l.text}"`).join("\n");
   return askChecked({
     video: id, request: p, step: "scenes", role: "scenes", skill: "scene",
-    message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle(channel)}${cast}${noteFor(p, "scenes")}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s${channel.globe ? `\nThe panel opens at ${momentsOf(c.globe!, placeBefore(r, i), end - start, lines.map((l) => ({ start: l.start - start }))).opens!.toFixed(2)} s. Start the movement there; before that nobody sees it.` : ""}\nLines:\n${f}\n${channel.globe ? "" : `On-screen texts: ${JSON.stringify(c.screen)}`}${current ? `\n\nCurrent scene, to be corrected:\n${current}` : ""}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
-  }, (txt) => { const html = (txt.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? txt).trim(); parseScene(html, c.id); return html; });
+    message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle(channel, wordsOf(r, i))}${cast}${noteFor(p, "scenes")}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s${channel.globe ? `\nThe panel opens at ${momentsOf(c.globe!, placeBefore(r, i), end - start, lines.map((l) => ({ start: l.start - start }))).opens!.toFixed(2)} s. Start the movement there; before that nobody sees it.` : ""}\nLines:\n${f}\n${channel.globe ? "" : `On-screen texts: ${JSON.stringify(c.screen)}`}${current ? `\n\nCurrent scene, to be corrected:\n${current}` : ""}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
+  }, (txt) => `${channel.handwritten ? `<!-- words: ${wordsOf(r, i)} -->\n` : ""}${onlyHtml(txt, c.id)}`);
+}
+/** What the opening is about, over the globe while the camera comes down. */
+function drawObject(id: string, p: VideoRequest, { channel, r, t }: Studio, i: number, current: string, extra = ""): Promise<string> {
+  const c = r.scenes[i], name = `${c.id}-object`, lines = linesOf(t, i), until = objectTime(lines, t.scenes[i].end - t.scenes[i].start);
+  return askChecked({
+    video: id, request: p, step: "scenes", role: "scenes", skill: "scene",
+    message: `ID: ${name}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle({ ...channel, handwritten: false, globe: true })}${noteFor(p, "scenes")}\n\nThis is the first picture of the video. It opens over the Earth seen from space, before the camera comes down, and must make someone who is swiping stop.\nRequested visual: ${c.object}\nDuration: ${until.toFixed(2)} s\nLines:\n${lines.filter((l) => l.start < until - 1e-3).map((l) => `${l.start.toFixed(2)}s "${l.text}"`).join("\n")}\n\nThe object is large, complete and recognized at a glance at 0.4 s, even if the style usually draws little by little: at 0 s most of it is already there. Then one thing happens to it, on the strongest word of the line, and it is finished 0.5 s before the end.${current ? `\n\nCurrent scene, to be corrected:\n${current}` : ""}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
+  }, (txt) => onlyHtml(txt, name));
 }
 export const problemsFound = (l: { format?: string; message: string; tip: string }[]) => `\n\nThe automatic check found these problems. Fix the real ones and keep the rest:\n${[...new Set(l.map((x) => `- ${x.format ? `(${x.format}) ` : ""}${x.message} ${x.tip}`))].slice(0, 12).join("\n")}`;
 /** A drawing the person chose stays while what it shows is the same, whoever draws the others. */
@@ -196,6 +207,16 @@ const scenes: Step = {
       const c = r.scenes[i], file = fileOf(id, "scenes", `${c.id}.html`);
       save(file, await drawScene(id, p, studio, i, fs.existsSync(file) && (extra || correctionsFor(id, "scenes", c.id).length) ? fs.readFileSync(file, "utf8") : "", extra));
     };
+    const buildObject = async (i: number, extra = "") => {
+      const c = r.scenes[i], file = objectFile(id, c.id);
+      save(file, await drawObject(id, p, studio, i, fs.existsSync(file) && (extra || correctionsFor(id, "scenes", c.id).length) ? fs.readFileSync(file, "utf8") : "", extra));
+    };
+    /** The object has its own stamp, so that a new one doesn't download the map again. */
+    const makeObject = async (c: Script["scenes"][number], i: number) => {
+      const stamp = fileOf(id, "scenes", `${c.id}-object.key.json`), key = keyOf("object", c.object, c.line, t.scenes[i].end - t.scenes[i].start, p.providers.scenes, channel.visual, channel.guide, channel.colors, p.notes?.scenes ?? "", correctionsFor(id, "scenes", c.id));
+      if (fs.existsSync(stamp) && fs.existsSync(objectFile(id, c.id)) && readJson<{ key: string }>(stamp).key === key) return false;
+      notify(`drawing the opening of ${c.id}`); await buildObject(i); save(stamp, { key }); return true;
+    };
     /** True when the scene was made now, and not kept from before. */
     const make = async (c: Script["scenes"][number], i: number): Promise<boolean> => {
       const [ini, end] = [t.scenes[i].start, t.scenes[i].end], stamp = fileOf(id, "scenes", `${c.id}.key.json`);
@@ -224,7 +245,7 @@ const scenes: Step = {
         if (!same && f === formatsOf(p)[0]) for (const g of formatsOf(p)) fs.rmSync(mediaFile(id, c.id, g, c.origin), { force: true });
         if (c.origin !== "stock") { authorize(id, p, await target.estimate({ model, format: f, seconds }), `Scene ${c.id} by ${name}`, name); }
         notify(`generating ${c.id} in ${f} by ${name}`);
-        const cost = await target.generate({ description: c.origin === "stock" ? c.visual : `${c.visual}\nStyle: ${channel.visual}.${channel.character ? ` Recurring character, when a person appears: ${channel.character}.` : ""} No text or logos.${asRequests(correctionsFor(id, "scenes", c.id))}`, format: f, model, seconds, output });
+        const cost = await target.generate({ description: c.origin === "stock" ? c.visual : `${c.visual}\nStyle: ${channel.visual}.${channel.character ? ` Recurring character, when a person of today appears without a name: ${channel.character}.` : ""} No text or logos.${asRequests(correctionsFor(id, "scenes", c.id))}`, format: f, model, seconds, output });
         recordCost(id, "scenes", name, cost.usd);
         save(stamp, { key });
       }
@@ -232,17 +253,19 @@ const scenes: Step = {
       return !same;
     };
     const count = { done: 0, made: 0, total: r.scenes.length }; part({ ...count });
-    await inBatches(r.scenes, 3, async (c, i) => { if (await make(c, i)) count.made++; count.done++; part({ ...count }); });
+    await inBatches(r.scenes, 3, async (c, i) => { const made = await make(c, i), object = c.origin === "satellite" && c.object ? await makeObject(c, i) : false; if (made || object) count.made++; count.done++; part({ ...count }); });
 
-    const ids = r.scenes.map((c) => c.id), formats = formatsOf(p);
+    // What an AI drew, and how to ask for it again. The longer names come first, because a problem goes to the first one that matches.
+    const drawn = r.scenes.flatMap((c, i) => (c.origin === "code" ? [{ id: c.id, again: (extra: string) => buildScene(i, extra) }] : c.origin === "satellite" && c.object ? [{ id: `${c.id}-object`, again: (extra: string) => buildObject(i, extra) }] : []));
+    const ids = [...drawn.filter((d) => d.id.endsWith("-object")).map((d) => d.id), ...r.scenes.map((c) => c.id)], formats = formatsOf(p);
     const refresh = async () => (await inBatches(formats, 1, async (f) => (await check(await compose(id, p, language, f), f, ids)).map((a) => ({ ...a, format: f })))).flat();
     notify("checking the composition");
     let findings = await refresh();
-    const withError = r.scenes.map((c, i) => ({ c, i, a: findings.filter((x) => x.serious && x.scene === c.id) })).filter((x) => x.c.origin === "code" && x.a.length);
+    const withError = drawn.map((d) => ({ ...d, a: findings.filter((x) => x.serious && x.scene === d.id) })).filter((x) => x.a.length);
     if (withError.length) {
-      notify(`fixing ${withError.map((x) => x.c.id).join(", ")}`);
-      const before = new Map(withError.map((x) => [x.c.id, fs.readFileSync(fileOf(id, "scenes", `${x.c.id}.html`), "utf8")])), seriousOnes = findings.filter((x) => x.serious).length;
-      await inBatches(withError, 3, ({ i, a }) => buildScene(i, problemsFound(a)));
+      notify(`fixing ${withError.map((x) => x.id).join(", ")}`);
+      const before = new Map(withError.map((x) => [x.id, fs.readFileSync(fileOf(id, "scenes", `${x.id}.html`), "utf8")])), seriousOnes = findings.filter((x) => x.serious).length;
+      await inBatches(withError, 3, ({ again, a }) => again(problemsFound(a)));
       const after = await refresh();
       // Only keeps the fix if it made things better.
       if (after.filter((x) => x.serious).length <= seriousOnes) findings = after;

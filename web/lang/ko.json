@@ -738,7 +738,36 @@
     "Wait until it works": "될 때까지 기다리기",
     "It may take a day": "하루가 걸릴 수 있음",
     "Ask me": "나에게 묻기",
-    "The video stops there": "동영상이 거기서 멈춤"
+    "The video stops there": "동영상이 거기서 멈춤",
+    "Bring ready scripts": "완성된 대본 가져오기",
+    "Also translate to": "다른 언어로도 번역",
+    "Choose up to 50 files at a time.": "한 번에 파일을 50개까지 선택하세요.",
+    "Choose files": "파일 선택",
+    "Choose other files": "다른 파일 선택",
+    "Drop the files here": "여기에 파일을 놓으세요",
+    "Up to 50 at a time, in .json.": "한 번에 50개까지, .json 형식.",
+    "1 source": "출처 1개",
+    "{0} sources": "출처 {0}개",
+    "Already in the factory": "이미 팩토리에 있음",
+    "Read": "읽기",
+    "Bring 1 script": "대본 1개 가져오기",
+    "Bring {0} scripts": "대본 {0}개 가져오기",
+    "Bring scripts": "대본 가져오기",
+    "They go straight to the narration.": "바로 내레이션으로 넘어갑니다.",
+    "Each one waits for you in To approve.": "각각 승인 대기에서 기다립니다.",
+    "Reading the files…": "파일을 읽는 중…",
+    "{0} of {1} scripts marked": "대본 {1}개 중 {0}개 선택",
+    "Unmark all": "모두 선택 해제",
+    "1 file stayed out": "파일 1개가 제외되었습니다",
+    "{0} files stayed out": "파일 {0}개가 제외되었습니다",
+    "{0} isn't a script.": "{0}: 대본이 아닙니다.",
+    "The text comes in as it is. No AI rewrites it.": "글은 그대로 들어옵니다. AI가 다시 쓰지 않습니다.",
+    "I've read and approved these scripts": "이 대본을 읽고 승인했습니다",
+    "Languages and platforms": "언어와 플랫폼",
+    "Language of the scripts": "대본의 언어",
+    "After the narration, they stop in Ready. No video is drawn until you send it.": "내레이션 후에는 완료에서 멈춥니다. 보내기 전에는 영상을 그리지 않습니다.",
+    "1 script came in.": "대본 1개를 가져왔습니다.",
+    "{0} scripts came in.": "대본 {0}개를 가져왔습니다."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 파일에 OPENROUTER_API_KEY가 없습니다",
@@ -858,6 +887,9 @@
     "This test is already running.": "이 테스트는 이미 진행 중입니다.",
     "Best free of the day isn't on the list. Register it on the AIs screen.": "오늘의 최고 무료 모델이 목록에 없습니다. AI 화면에서 등록하세요.",
     "This video isn't waiting for a free AI any more.": "이 동영상은 더 이상 무료 AI를 기다리지 않습니다.",
-    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "이 단계를 맡을 다른 AI가 없습니다. AI 화면에서 Claude나 Codex를 등록하세요."
+    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "이 단계를 맡을 다른 AI가 없습니다. AI 화면에서 Claude나 Codex를 등록하세요.",
+    "This isn't a script.": "대본이 아닙니다.",
+    "Script {0}: {1}": "대본 {0}: {1}",
+    "Send from 1 to 50 scripts.": "대본을 1~50개 보내세요."
   }
 }

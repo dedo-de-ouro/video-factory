@@ -145,8 +145,13 @@ async function buildGlobe(lat: number, lon: number, output: string) {
   } finally { fs.rmSync(raw, { force: true }); }
 }
 
-/** The scene itself. The texts come from the script, so each language shows its own names. */
-export function satelliteScene(file: string, scene: string, screen: Record<string, string>, assets: string) {
+/** How long the object of the opening stays: until the sentence that starts talking about the place. */
+export function objectTime(lines: { start: number; text: string }[], seconds: number) {
+  const sentences = lines.filter((l, i) => i && /[.!?。！？…]["”»’)]*$/.test(lines[i - 1].text) && l.start >= 2.5 && l.start <= seconds * 0.45);
+  return Number((sentences.at(-1)?.start ?? Math.min(4, seconds * 0.35)).toFixed(3));
+}
+/** The scene itself. While an object is shown, the camera takes its time. The texts come from the script, so each language shows its own names. */
+export function satelliteScene(file: string, scene: string, screen: Record<string, string>, assets: string, wait = 0) {
   const m = readJson<MapData>(file), tall = m.H > m.W, picture = (n: string) => { fs.copyFileSync(mapPicture(file, n), path.join(assets, `${scene}-${n}`)); return `<img class="${n === "globe.png" ? "globe" : "map"}" src="assets/${scene}-${n}" alt="">`; };
   const size = (key: string, max: number, room: number) => Math.round(Math.min(max, room / (0.72 * Math.max(1, (screen[key] ?? "").length)))), svg = (name: string, inner: string) => `<svg class="${name}" viewBox="0 0 ${m.W} ${m.H}"><g>${inner}</g></svg>`, paths = (list: string[], c: string) => list.map((d) => `<path class="${c}" d="${d}"/>`).join("");
   const stars = Array.from({ length: 110 }, (_, i) => `<i style="left:${(i * 7919) % m.W}px;top:${(i * 104_729) % m.H}px;width:${1 + (i * 31) % 4}px;height:${1 + (i * 31) % 4}px;opacity:${(0.3 + (i % 6) / 10).toFixed(1)}"></i>`).join("");
@@ -178,9 +183,9 @@ const draw = () => {
 };
 draw();
 // The camera leaves the country when a sentence starts, near the middle of the scene.
-const near = api.lines.map((l) => l.start).filter((v) => v > T * .48 && v < T * .68), leave = near.length ? near[0] : T * .58, arrive = Math.min(3.4, T * .3), go = (o, d, at, ease = "power2.inOut") => tl.to(st, { ...o, duration: d, ease, onUpdate: draw }, at), drift = 1.07;
+const wait = ${wait}, arrive = Math.max(Math.min(3.4, T * .3), wait), near = api.lines.map((l) => l.start).filter((v) => v > Math.max(T * .48, wait && wait + 2.4) && v < T * .7), leave = near.length ? near[0] : Math.max(T * .58, wait && Math.min(T * .7, wait + 2.4)), go = (o, d, at, ease = "power2.inOut") => tl.to(st, { ...o, duration: d, ease, onUpdate: draw }, at), drift = 1.07;
 const fall = Math.min(2, T * .2), landed = leave + fall, name0 = arrive + (leave - arrive) * ${rivers.length ? ".55" : ".1"};
-go({ l: Math.log(C.s * drift), x: C.x, y: C.y }, arrive - .3, .3); go({ country: 1 }, .6, arrive * .35, "none"); go({ l: Math.log(C.s) }, leave - arrive, arrive, "none");
+go({ l: Math.log(C.s * drift), x: C.x, y: C.y }, arrive - .3, .3); go({ country: 1 }, .6, wait || arrive * .35, "none"); go({ l: Math.log(C.s) }, leave - arrive, arrive, "none");
 ${rivers.length ? 'go({ rivers: 1, names: 1 }, .5, arrive + .1, "none"); go({ names: 0 }, .25, name0 - .25, "none");' : ""}
 tl.fromTo(name, { opacity: 0 }, { opacity: 1, duration: .35 }, name0); tl.to(name, { opacity: 0, duration: .3 }, leave);
 go({ l: Math.log(R.s * drift), x: R.x, y: R.y }, fall, leave); go({ area: 1 }, .7, leave + fall * .3, "none"); go({ l: Math.log(R.s) }, Math.max(.1, T - landed), landed, "none");

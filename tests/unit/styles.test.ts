@@ -32,6 +32,18 @@ test("styles: someone who already had channels gets the styles and keeps the res
   run("DELETE FROM styles WHERE id='isometric'"); archiveStyle("bold-ink", true); run("PRAGMA user_version=2");
   assert.equal(listStyles().length, 22); assert.equal(listStyles().find((s) => s.id === "bold-ink")!.archived, true); archiveStyle("bold-ink", false);
 });
+test("styles: an included guide is updated only when nobody edited it", async () => {
+  const { execSync } = await import("node:child_process"), set = (id: string, guide: string) => run("UPDATE styles SET data=json_set(data,'$.guide',?) WHERE id=?", guide, id), guide = (id: string) => listStyles().find((s) => s.id === id)!.guide;
+  let first = ""; try { first = (JSON.parse(execSync("git show c81bfb8:templates/styles/whiteboard.json", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })) as { guide: string }).guide; } catch { return; } // A copy without the history can't check it.
+  const now = guide("whiteboard"); set("whiteboard", first); set("isometric", "My own guide."); run("PRAGMA user_version=5");
+  assert.equal(guide("whiteboard"), now); assert.notEqual(first, now); assert.equal(guide("isometric"), "My own guide.");
+});
+test("styles: every included guide fills a tall frame and changes the framing", () => {
+  for (const s of listStyles().filter((x) => x.id !== "isometric" && fs.existsSync(path.join("templates/styles", `${x.id}.json`)))) {
+    assert.match(s.guide, /^Framing: /m, s.id);
+    if (!s.handwritten && !s.globe) assert.match(s.guide, /^Portrait: /m, s.id); assert.ok(s.guide.length < 8000, s.id);
+  }
+});
 test("styles: the video's choice beats the channel's, which beats the written look", () => {
   const id = createStyle({ ...good, colors: ["#111111", "#222222"] }), channel = createChannel({ group: "science", name: "Stars", languages: ["pt-BR"], platforms: ["youtube"], visual: "written look", style: id, character: "Lia,\nyellow raincoat" });
   assert.equal(getChannel(channel).visual, "pencil lines"); assert.deepEqual(getChannel(channel).colors, ["#111111", "#222222"]); assert.equal(getChannel(channel).character, "Lia,\nyellow raincoat");
@@ -55,6 +67,37 @@ test("styles: a handwritten one writes its words in the drawing, with no caption
   const board = await page("school-chalkboard"), other = await page("whiteboard"), captions = (h: string) => [...h.matchAll(/id="caption-\d+"/g)].length;
   assert.equal(captions(board.html), 1); assert.match(board.html, /caption-0/); assert.match(board.html, /@font-face/); assert.ok(board.font);
   assert.equal(captions(other.html), 2); assert.doesNotMatch(other.html, /@font-face/); assert.ok(!other.font);
+});
+test("styles: the words of the handwritten scenes take turns, and an old drawing keeps its place", async () => {
+  const channel = getChannel("curiosities", true, "school-chalkboard"); assert.match(describeStyle(channel, "above"), /words go at the top/); assert.match(describeStyle(channel), /words go in the middle/);
+  const { compose } = await import("../../composition/compose.ts"), { save, videoFolder } = await import("../../core/config.ts"), at = (...x: string[]) => path.join(videoFolder("turns"), ...x), html = "<div></div><script>Factory.scene(() => {});</script>";
+  save(at("script.en-US.json"), { title: "T", description: "", tags: [], sources: [], scenes: ["old", "one", "two"].map((id) => ({ id, line: id, visual: "", origin: "code", screen: { t1: "*A*" } })) });
+  save(at("voice/en-US/timings.json"), { language: "en-US", duration: 6, scenes: ["old", "one", "two"].map((id, i) => ({ id, start: i * 2, end: i * 2 + 2 })), captions: [] }); save(at("voice/en-US/full.wav"), "x");
+  save(at("scenes/old.html"), html); save(at("scenes/one.html"), `<!-- words: above -->\n${html}`); save(at("scenes/two.html"), `<!-- words: below -->\n${html}`);
+  const folder = await compose("turns", prepareRequest({ channel: "curiosities", topic: "Turns", languages: ["en-US"], platforms: ["shorts"], style: "school-chalkboard" }), "en-US", "9:16");
+  const data = JSON.parse(/window\.DATA=(.*?);<\/script>/.exec(fs.readFileSync(path.join(folder, "index.html"), "utf8"))![1]) as { scenes: Record<string, { words?: string }> };
+  assert.deepEqual(Object.values(data.scenes).map((x) => x.words), [undefined, "above", "below"]);
+});
+test("satellite: the object of the opening knows what is said over it", async () => {
+  const { compose } = await import("../../composition/compose.ts"), { save, videoFolder } = await import("../../core/config.ts"), at = (...x: string[]) => path.join(videoFolder("opening"), ...x), map = { W: 1080, H: 1920, cw: 10, ch: 10, cities: [], rivers: [], onGlobe: [], borders: [], area: "", layers: [], region: { s: 1, x: 0, y: 0 }, country: { s: 1, x: 0, y: 0, cx: 0, cy: 0 }, meters8: 1, start: 1, fade: 1, globe: 1 };
+  save(at("script.en-US.json"), { title: "T", description: "", tags: [], sources: [], scenes: [{ id: "place", line: "a", visual: "", origin: "satellite", screen: { country: "Iraq", place: "Sumer" }, object: "a tablet" }] });
+  save(at("voice/en-US/timings.json"), { language: "en-US", duration: 12, scenes: [{ id: "place", start: 0, end: 12 }], captions: [{ start: 0.1, end: 3, text: "It counted barley." }, { start: 4, end: 6, text: "It was here." }] }); save(at("voice/en-US/full.wav"), "x");
+  save(at("scenes/place-9x16.json"), map); for (const f of ["globe.png"]) save(at(`scenes/place-9x16-${f}`), "x");
+  const page = async () => { const folder = await compose("opening", prepareRequest({ channel: "curiosities", topic: "Opening", languages: ["en-US"], platforms: ["shorts"], style: "school-chalkboard" }), "en-US", "9:16"), html = fs.readFileSync(path.join(folder, "index.html"), "utf8"); return { html, folder, data: JSON.parse(/window\.DATA=(.*?);<\/script>/.exec(html)![1]) as { scenes: Record<string, { base: number; lines: { start: number; text: string }[] }> } }; };
+  assert.ok(!("place-object" in (await page()).data.scenes)); // Without the drawing, the opening is the map alone.
+  save(at("scenes/place-object.html"), "<div></div><script>Factory.scene(() => {});</script>");
+  const { html, folder, data } = await page(); assert.equal(data.scenes["place-object"].base, 4); assert.deepEqual(data.scenes["place-object"].lines, [{ start: 0.1, end: 3, text: "It counted barley." }]);
+  assert.match(html, /id="scene-place-object"[^>]*data-duration="4"[^>]*z-index:5/); assert.match(fs.readFileSync(path.join(folder, "compositions/place.html"), "utf8"), /const wait = 4,/);
+});
+test("satellite: the object of the opening stays until the sentence about the place", async () => {
+  const { objectTime } = await import("../../composition/satellite.ts"), { checkScript } = await import("../../core/script.ts");
+  const lines = [{ start: 0, text: "It wasn't born to tell stories." }, { start: 3.4, text: "It was born to count barley." }, { start: 5.8, text: "It was here," }, { start: 7.7, text: "between two rivers." }, { start: 9.5, text: "Uruk grew." }];
+  assert.equal(objectTime(lines, 14.4), 5.8); assert.equal(objectTime(lines.slice(0, 1), 10), 3.5); assert.equal(objectTime([], 20), 4);
+  const script = (object?: unknown) => ({ title: "T", description: "d", tags: [], sources: [], scenes: [{ id: "place", line: "a", visual: "v", origin: "satellite", screen: { country: "Iraq", place: "Sumer" }, place: { countries: ["IRQ"], region: [[44, 32], [47, 31], [45, 30]], rivers: [], cities: [] }, ...(object === undefined ? {} : { object }) }] });
+  assert.equal(checkScript(script(" a tablet "), ["satellite"]).scenes[0].object, "a tablet"); assert.ok(!("object" in checkScript(script(), ["satellite"]).scenes[0]));
+  assert.throws(() => checkScript(script(""), ["satellite"]), /object/); assert.throws(() => checkScript(script(3), ["satellite"]), /object/);
+  // A translation keeps the object of the original.
+  assert.equal(checkScript(script(), ["satellite"], checkScript(script("a tablet"), ["satellite"])).scenes[0].object, "a tablet");
 });
 test("styles: only opens style texts on GitHub", () => {
   assert.equal(baseAddress("a warm look"), null); assert.equal(baseAddress("file:///c:/x.md"), null);

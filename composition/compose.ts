@@ -6,7 +6,7 @@ import { execute, ffmpeg } from "../core/process.ts";
 import { getChannel } from "../core/registry.ts";
 import type { Format, VideoRequest, Script, Timings } from "../core/types.ts";
 import { globeLayer, momentsOf, PANEL, panelScene, placeBefore } from "./globe.ts";
-import { satelliteScene } from "./satellite.ts";
+import { objectTime, satelliteScene } from "./satellite.ts";
 import { parseScene } from "./scene.ts";
 
 /** The handwritten lettering, with the letters of most European languages. */
@@ -22,6 +22,13 @@ const POLICY = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; co
 export const projectFolder = (id: string, language: string, f: Format) => path.join(videoFolder(id), "composition", `${language}-${f.replace(":", "x")}`);
 export const mediaFile = (id: string, scene: string, f: Format, origin: string) => path.join(videoFolder(id), "scenes", `${scene}-${f.replace(":", "x")}.${{ image: "png", satellite: "json", museum: "jpg" }[origin] ?? "mp4"}`);
 
+/** The drawing the opening shows over the globe. */
+export const objectFile = (id: string, scene: string) => path.join(videoFolder(id), "scenes", `${scene}-object.html`);
+/** Which place the words had when the scene was drawn. */
+const wordsOf = (html: string) => /^<!-- words: (above|below) -->/.exec(html)?.[1];
+/** The lines of one scene, in the time of the scene. */
+export const linesOf = (t: Timings, i: number) => { const { start, end } = t.scenes[i]; return t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => ({ start: l.start - start, end: l.end - start, text: l.text })); };
+
 /** Builds a HyperFrames project for one language and one format. */
 export async function compose(id: string, p: VideoRequest, language: string, format: Format): Promise<string> {
   const base = videoFolder(id), platform = projectFolder(id, language, format), [W, H] = format === "9:16" ? [1080, 1920] : [1920, 1080];
@@ -36,7 +43,18 @@ export async function compose(id: string, p: VideoRequest, language: string, for
   if (hand) for (const f of HAND) fs.copyFileSync(path.join(ROOT, "node_modules/@fontsource/patrick-hand/files", f), path.join(platform, "assets", f));
   const faces = hand ? HAND.map((f, i) => `@font-face{font-family:"Patrick Hand";font-weight:400;src:url(assets/${f}) format("woff2")${i ? ";unicode-range:U+0100-02BA,U+1E00-1EFF" : ""}}`).join("") : "";
 
-  const scenes: Record<string, unknown> = {}, hosts: string[] = [];
+  const scenes: Record<string, object> = {}, hosts: string[] = [];
+  // The style is nested in the scene's stage, so it doesn't leak into the others. What isn't on the first track goes over it, and under the captions.
+  const add = (name: string, { style, body, script }: { style: string; body: string; script: string }, start: number, seconds: number, track: number) => {
+    save(path.join(platform, "compositions", `${name}.html`), `<template>
+<style>#stage-${name}{position:absolute;inset:0;overflow:hidden;font-family:"Inter"} #stage-${name}{${style}}</style>
+<div id="scene-${name}-root" data-composition-id="scene-${name}" data-width="${W}" data-height="${H}" data-duration="${seconds}" style="position:absolute;inset:0"><div id="stage-${name}">${body}</div></div>
+<script>(() => { const Factory = window.FactoryStage("${name}");
+${script}
+})();</script>
+</template>`);
+    hosts.push(`<div id="scene-${name}" class="clip" data-composition-id="scene-${name}" data-composition-src="compositions/${name}.html" data-start="${n(start)}" data-duration="${seconds}" data-track-index="${track}" data-track-kind="graphics" data-width="${W}" data-height="${H}"${track ? ' style="z-index:5"' : ""}></div>`);
+  };
   for (const [i, c] of r.scenes.entries()) {
     const { start, end } = t.scenes[i], real = n(end - start), b = t0.scenes[i], duration = n(b.end - b.start), k = duration / real;
     const lines = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => ({ start: n((l.start - start) * k), end: n((l.end - start) * k), text: l.text }));
@@ -45,23 +63,25 @@ export async function compose(id: string, p: VideoRequest, language: string, for
     // The globe already shows this scene.
     if (globe && c.globe && !panel) continue;
     let inner: { style: string; body: string; script: string };
-    if (c.origin === "code") inner = parseScene(fs.readFileSync(path.join(base, "scenes", `${c.id}.html`), "utf8"), c.id);
-    else if (c.origin === "satellite") inner = satelliteScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"));
+    if (c.origin === "code") {
+      const html = fs.readFileSync(path.join(base, "scenes", `${c.id}.html`), "utf8"); inner = parseScene(html, c.id);
+      if (hand) Object.assign(scenes[c.id]!, { words: wordsOf(html) });
+    } else if (c.origin === "satellite") {
+      const file = objectFile(id, c.id), shown = Boolean(c.object) && fs.existsSync(file), until = shown ? objectTime(linesOf(t, i), real) : 0;
+      inner = satelliteScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"), n(until * k));
+      if (shown) {
+        const name = `${c.id}-object`, own = objectTime(linesOf(t0, i), duration), scale = own / until, said = linesOf(t, i).filter((l) => l.start < until - 1e-3);
+        scenes[name] = { base: own, real: until, texts: {}, lines: said.map((l) => ({ start: n(l.start * scale), end: n(Math.min(l.end, until) * scale), text: l.text })), W: PANEL.w, H: PANEL.h, leaves: true };
+        add(name, panelScene(parseScene(fs.readFileSync(file, "utf8"), name), name, 0, format, true), start, until, 2);
+      }
+    }
     else if (c.origin === "museum") inner = museumScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"), format);
     else inner = await mediaScene(id, c.id, c.origin, format, real, platform, W, H);
     if (panel) inner = panelScene(inner, c.id, momentsOf(c.globe!, placeBefore(r, i), real, lines.map((l) => ({ start: l.start / k }))).opens! * k, format);
     const media = c.origin === "image" || c.origin === "video" || c.origin === "stock", texts = media ? Object.keys(c.screen).map((x) => `<div class="strip"><span data-text="${x}"></span></div>`).join("") : "";
     const style = media ? `${inner.style} .strips{position:absolute;${format === "9:16" ? "left:120px;right:300px;bottom:910px" : "left:200px;right:200px;bottom:120px"};display:grid;gap:14px} .strip span{display:inline-block;padding:12px 26px;border-radius:16px;background:#10131CE6;color:#fff;font:900 56px/1.15 "Inter"}` : inner.style;
     const script = media ? `Factory.scene((tl, api) => { tl.fromTo(api.q(".zoom"), { scale: 1 }, { scale: 1.08, duration: api.duration, ease: "none" }, 0); tl.fromTo(api.q(".strip"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .4, stagger: .25 }, .3); });` : inner.script;
-    // The style is nested in the scene's stage, so it doesn't leak into the others.
-    save(path.join(platform, "compositions", `${c.id}.html`), `<template>
-<style>#stage-${c.id}{position:absolute;inset:0;overflow:hidden;font-family:"Inter"} #stage-${c.id}{${style}}</style>
-<div id="scene-${c.id}-root" data-composition-id="scene-${c.id}" data-width="${W}" data-height="${H}" data-duration="${real}" style="position:absolute;inset:0"><div id="stage-${c.id}">${inner.body}${texts && `<div class="strips">${texts}</div>`}</div></div>
-<script>(() => { const Factory = window.FactoryStage("${c.id}");
-${script}
-})();</script>
-</template>`);
-    hosts.push(`<div id="scene-${c.id}" class="clip" data-composition-id="scene-${c.id}" data-composition-src="compositions/${c.id}.html" data-start="${n(start)}" data-duration="${real}" data-track-index="0" data-track-kind="graphics" data-width="${W}" data-height="${H}"></div>`);
+    add(c.id, { style, body: `${inner.body}${texts && `<div class="strips">${texts}</div>`}`, script }, start, real, 0);
   }
   if (globe) {
     save(path.join(platform, "compositions/factory-globe.html"), await globeLayer(r, t, format, platform, language));

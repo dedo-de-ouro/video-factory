@@ -1,4 +1,5 @@
 // Groups and channels. The data belongs to the user and stays in the local database; the templates/ folder is only the starting point.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { platforms } from "../platforms/index.ts";
@@ -15,10 +16,14 @@ function atomically<T>(fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
   try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
+/** The guides of the included styles as they were published before. One that is still the same was never edited, so it can be updated. */
+const PUBLISHED = "25612bb1 d744871d 7e316af5 96ca5b52 bd443638 e40e2b60 872cde0e 57b4afa3 4fb5abed c6e6de63 8652ca0a 7184949f 5e241379 5e0ace48 dd7f3878 7c5359d4 e6b2939a e2712e30 f493fbc2 4fd431e5 8e3b2e1f 6d29c102";
+const untouched = (guide: string) => PUBLISHED.includes(crypto.createHash("sha256").update(guide).digest("hex").slice(0, 8));
+
 /** Copies the templates the first time. After that, whatever the person changes or archives doesn't come back by itself. */
 export function prepare() {
   const version = () => one<{ user_version: number }>("PRAGMA user_version")!.user_version;
-  if (version() >= 5) return;
+  if (version() >= 6) return;
   atomically(() => {
     const before = version(), folder = path.join(ROOT, "templates"), files = (f: string) => fs.readdirSync(f).filter((x) => x.endsWith(".json"));
     if (before < 1) for (const a of files(folder)) insert(readJson<Input>(path.join(folder, a)));
@@ -26,8 +31,10 @@ export function prepare() {
     for (const a of files(path.join(folder, "styles"))) {
       const { example, ...style } = readJson<Input>(path.join(folder, "styles", a)); // The example's scene stays in the template.
       run("INSERT OR IGNORE INTO styles (id, data) VALUES (?,?)", a.slice(0, -5), JSON.stringify({ colors: [], credit: "", ...style }));
+      const has = JSON.parse(one<{ data: string }>("SELECT data FROM styles WHERE id=?", a.slice(0, -5))!.data) as Style;
+      if (has.guide !== style.guide && untouched(has.guide)) run("UPDATE styles SET data=? WHERE id=?", JSON.stringify({ ...has, guide: style.guide }), a.slice(0, -5));
     }
-    stock().exec("PRAGMA user_version=5");
+    stock().exec("PRAGMA user_version=6");
   });
 }
 

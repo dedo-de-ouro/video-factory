@@ -738,7 +738,36 @@
     "Wait until it works": "Aspetta finché funziona",
     "It may take a day": "Può richiedere un giorno",
     "Ask me": "Chiedimelo",
-    "The video stops there": "Il video si ferma lì"
+    "The video stops there": "Il video si ferma lì",
+    "Bring ready scripts": "Porta script pronti",
+    "Also translate to": "Traduci anche in",
+    "Choose up to 50 files at a time.": "Scegli fino a 50 file alla volta.",
+    "Choose files": "Scegli i file",
+    "Choose other files": "Scegli altri file",
+    "Drop the files here": "Trascina qui i file",
+    "Up to 50 at a time, in .json.": "Fino a 50 alla volta, in .json.",
+    "1 source": "1 fonte",
+    "{0} sources": "{0} fonti",
+    "Already in the factory": "Già nella fabbrica",
+    "Read": "Leggi",
+    "Bring 1 script": "Porta 1 script",
+    "Bring {0} scripts": "Porta {0} script",
+    "Bring scripts": "Porta gli script",
+    "They go straight to the narration.": "Vanno dritti alla narrazione.",
+    "Each one waits for you in To approve.": "Ognuno ti aspetta in Da approvare.",
+    "Reading the files…": "Lettura dei file…",
+    "{0} of {1} scripts marked": "{0} script selezionati su {1}",
+    "Unmark all": "Deseleziona tutti",
+    "1 file stayed out": "1 file è rimasto fuori",
+    "{0} files stayed out": "{0} file sono rimasti fuori",
+    "{0} isn't a script.": "{0} non è uno script.",
+    "The text comes in as it is. No AI rewrites it.": "Il testo entra così com'è. Nessuna IA lo riscrive.",
+    "I've read and approved these scripts": "Ho letto e approvato questi script",
+    "Languages and platforms": "Lingue e piattaforme",
+    "Language of the scripts": "Lingua degli script",
+    "After the narration, they stop in Ready. No video is drawn until you send it.": "Dopo la narrazione si fermano in Pronto. Nessun video viene disegnato finché non lo invii.",
+    "1 script came in.": "1 script importato.",
+    "{0} scripts came in.": "{0} script importati."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Manca OPENROUTER_API_KEY nel file .env",
@@ -858,6 +887,9 @@
     "This test is already running.": "Questo test è già in corso.",
     "Best free of the day isn't on the list. Register it on the AIs screen.": "Migliore gratis del giorno non è nell'elenco. Registrala nella schermata IA.",
     "This video isn't waiting for a free AI any more.": "Questo video non sta più aspettando un'IA gratuita.",
-    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "Non c'è un'altra IA per questo passaggio. Registra Claude o Codex nella schermata IA."
+    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "Non c'è un'altra IA per questo passaggio. Registra Claude o Codex nella schermata IA.",
+    "This isn't a script.": "Questo non è uno script.",
+    "Script {0}: {1}": "Script {0}: {1}",
+    "Send from 1 to 50 scripts.": "Invia da 1 a 50 script."
   }
 }

@@ -738,7 +738,36 @@
     "Wait until it works": "できるまで待つ",
     "It may take a day": "1日かかることがあります",
     "Ask me": "確認する",
-    "The video stops there": "動画はそこで止まります"
+    "The video stops there": "動画はそこで止まります",
+    "Bring ready scripts": "完成した台本を取り込む",
+    "Also translate to": "次の言語にも翻訳",
+    "Choose up to 50 files at a time.": "一度に選べるファイルは50個までです。",
+    "Choose files": "ファイルを選ぶ",
+    "Choose other files": "別のファイルを選ぶ",
+    "Drop the files here": "ここにファイルをドロップ",
+    "Up to 50 at a time, in .json.": "一度に50個まで、.json形式。",
+    "1 source": "出典1件",
+    "{0} sources": "出典{0}件",
+    "Already in the factory": "すでにファクトリーにあります",
+    "Read": "読む",
+    "Bring 1 script": "台本を1本取り込む",
+    "Bring {0} scripts": "台本を{0}本取り込む",
+    "Bring scripts": "台本を取り込む",
+    "They go straight to the narration.": "そのままナレーションに進みます。",
+    "Each one waits for you in To approve.": "それぞれ「承認待ち」であなたを待ちます。",
+    "Reading the files…": "ファイルを読み込み中…",
+    "{0} of {1} scripts marked": "台本{1}本中{0}本を選択",
+    "Unmark all": "すべて解除",
+    "1 file stayed out": "取り込めないファイルが1個あります",
+    "{0} files stayed out": "取り込めないファイルが{0}個あります",
+    "{0} isn't a script.": "{0} は台本ではありません。",
+    "The text comes in as it is. No AI rewrites it.": "文章はそのまま取り込まれます。AIは書き換えません。",
+    "I've read and approved these scripts": "これらの台本を読み、承認しました",
+    "Languages and platforms": "言語とプラットフォーム",
+    "Language of the scripts": "台本の言語",
+    "After the narration, they stop in Ready. No video is drawn until you send it.": "ナレーションのあとは「完了」で止まります。送るまで動画は描かれません。",
+    "1 script came in.": "台本を1本取り込みました。",
+    "{0} scripts came in.": "台本を{0}本取り込みました。"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".envファイルにOPENROUTER_API_KEYがありません",
@@ -858,6 +887,9 @@
     "This test is already running.": "このテストはすでに実行中です。",
     "Best free of the day isn't on the list. Register it on the AIs screen.": "「今日の無料の最良モデル」が一覧にありません。AI画面で登録してください。",
     "This video isn't waiting for a free AI any more.": "この動画はもう無料AIを待っていません。",
-    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "この工程を行える別のAIがありません。AI画面でClaudeかCodexを登録してください。"
+    "There is no other AI to do this step. Register Claude or Codex on the AIs screen.": "この工程を行える別のAIがありません。AI画面でClaudeかCodexを登録してください。",
+    "This isn't a script.": "これは台本ではありません。",
+    "Script {0}: {1}": "台本{0}: {1}",
+    "Send from 1 to 50 scripts.": "台本は1〜50本で送ってください。"
   }
 }

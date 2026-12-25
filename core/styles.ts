@@ -95,22 +95,31 @@ export const exampleFile = (id: string) => { if (!/^[a-z0-9-]+$/.test(id)) retur
 const exampleVersion = (id: string) => { const f = exampleFile(id); return f && Math.round(fs.statSync(f).mtimeMs); };
 
 /** What tells the AI how to draw, in a video or in an example. */
+/** Where the words go in a handwritten scene. The factory alternates, so that the scenes don't all look the same. */
+export type Words = "below" | "above";
+const ROOM: Record<Words, string> = {
+  below: `- Portrait: the words go in the middle. Keep the box from 60 to 960 px across and from 900 to 1420 px down empty. The main drawing goes above it, between 80 and 1000 px across and 110 and 870 px down, at least 850 px wide and 600 px high. Two drawings are stacked there, each at least 650 px wide. From 1440 px down to 1870 px there is a second, large part of the same scene across the whole width, such as the ground, a pile, tools, water or a row of the object. It is there from the first second to the last. The platforms cover part of it, so no face goes there and nothing the viewer needs.
+- Landscape: keep the box from 1040 to 1740 px across empty. The drawings go on the left, between 160 and 1000 px across and 130 and 950 px down.`,
+  above: `- Portrait: the words go at the top. Keep the box from 50 to 1030 px across and from 120 to 590 px down empty. The drawing goes below it and is huge: between 60 and 1020 px across and from 620 down to 1870 px, at least 900 px wide and 1000 px high. Faces, and what the line is about, stay above 1450 px. Bodies, bases, walls and the ground continue down to the frame, because the platforms cover part of what is below.
+- Landscape: keep the box from 180 to 880 px across empty. The drawings go on the right, between 920 and 1760 px across and 130 and 950 px down.`,
+};
 /** A handwritten style has no captions: the words belong to the drawing, so they need their own room. */
-const HANDWRITTEN = `
-Lettering, which replaces the usual rules for fonts, texts and captions:
+const handwriting = (words: Words) => `
+Lettering, which replaces the usual rules for fonts, texts and captions, and what the guide says about where the words go:
 - The factory writes the words, always large and in the same place. You never draw a text, and never use data-text or api.text.
-- Call api.write("t1", start, end, { color, key, line }) once for each on-screen text, with the colors of the words, of the key words and of the line under them. It writes the text from \`start\`, when the voice says it, and wipes it at \`end\`. Leave \`end\` as undefined for the last one.
+- Call api.write("t1", start, end, { color, key, line }) once for each on-screen text, with the colors of the words, of the key words and of the line under them. It writes the text from \`start\`, when the voice says it, and wipes it at \`end\`. Leave \`end\` as undefined for the last one. The first text starts in the first 0.5 s.
 - There is no caption box in this scene.
-- Portrait: keep the box from 80 to 900 px across and from 750 to 1260 px down empty. The drawings go above it, between 90 and 940 px across and 110 and 730 px down. One drawing alone is at least 800 px wide and 480 px high. Two are stacked, with an arrow down, each at least 600 px wide. Below 1270 px there is only the background, or one light detail.
-- Landscape: keep the box from 1040 to 1740 px across empty. The drawings go on the left, between 160 and 1000 px across and 130 and 950 px down.
-- Before a new drawing comes in, wipe the previous one, unless the line links them.`;
-/** Over the globe, the AI only draws what goes inside a frame. */
+${ROOM[words]}
+- Before a new drawing comes in, wipe the previous one, unless the line links them.
+- The board is never bare. The outline of the main thing is there within 0.8 s, and a new drawing shows its outline within 0.5 s of the wipe. What the wipe doesn't concern stays. The whole last picture is ready at least 2 s before the end, and only small movements go on.
+- Take another framing than the previous scene had: after a view of the whole place, come close to one object; after an object, a large face with a feeling or two things side by side. The biggest drawing of the scene belongs to its strongest word.`;
+/** Over a globe, the AI only draws what goes inside a frame. */
 const ON_GLOBE = `
 This drawing goes inside a framed panel, which replaces the usual rules for texts, captions, safe areas and the sizes of portrait and landscape:
 - The scene is always ${PANEL.w} px wide and ${PANEL.h} px high, in every format: api.W and api.H. Use fixed positions inside it, and one <svg viewBox="0 0 ${PANEL.w} ${PANEL.h}"> for the picture.
 - The factory draws the frame, the map behind it, the words and the numbers, and opens and closes the panel. Draw no border, title, caption, letter, number, label, map or globe, and never use data-text or api.text.
 - Fill the whole panel, corner to corner. The main thing is large, whole, near the middle and at least 40 px from the edges.`;
-export const describeStyle = (s: { visual: string; guide: string; colors: string[]; handwritten?: boolean; globe?: boolean }) => `Visual style: ${s.visual}.\nColors: ${s.colors.join(", ")}${s.guide ? `\nDrawing guide, to be followed within the technical rules:\n${s.guide}` : ""}${s.handwritten ? HANDWRITTEN : ""}${s.globe ? ON_GLOBE : ""}`;
+export const describeStyle = (s: { visual: string; guide: string; colors: string[]; handwritten?: boolean; globe?: boolean }, words: Words = "below") => `Visual style: ${s.visual}.\nColors: ${s.colors.join(", ")}${s.guide ? `\nDrawing guide, to be followed within the technical rules:\n${s.guide}` : ""}${s.handwritten ? handwriting(words) : ""}${s.globe ? ON_GLOBE : ""}`;
 
 interface Sample { line: string; visual: string; screen: Record<string, string>; globe?: GlobeStop }
 const SAMPLE: Sample = { line: "A small boat crosses three kilometers of sea and finds an island.", visual: "one person in a small boat on the sea at sunset, reaching out toward an island with a lighthouse. By second 3 everything is in place", screen: { title: "Land!", distance: "3 km" } };

@@ -30,8 +30,9 @@
     return best?.lines ?? [];
   }
   function write(tl, root, s, start, end, { color = "#F3F1E7", key = "#F6D77A", line = "#F2A7A0" } = {}) {
-    // Portrait: clear of the buttons and descriptions of the platforms. Landscape: the right side.
-    const GAP = 1.04, box = D.H > D.W ? { x: 490, y: 770, w: 800, h: 470 } : { x: 1390, y: 220, w: 660, h: 640 }, lines = linesOf(s, box, GAP);
+    // Portrait: clear of the buttons and descriptions of the platforms. Drawings from before the two layouts keep the place they were made for.
+    const PLACES = D.H > D.W ? { above: { x: 540, y: 160, w: 920, h: 420 }, below: { x: 500, y: 905, w: 840, h: 460 }, before: { x: 490, y: 770, w: 800, h: 470 } } : { above: { x: 530, y: 220, w: 660, h: 640 }, before: { x: 1390, y: 220, w: 660, h: 640 } };
+    const GAP = 1.04, box = PLACES[D.scenes[root.id.slice(6)].words] ?? PLACES.before, lines = linesOf(s, box, GAP);
     if (!lines.length) return;
     const total = lines.reduce((t, l) => t + l.size * GAP, 0), k = Math.min(1, box.h / total), all = [];
     let y = box.y + (box.h - total * k) / 2;

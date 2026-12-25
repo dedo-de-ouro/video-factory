@@ -281,6 +281,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/suggest-style` | Suggest a style from an `idea`: a sentence, a text or a GitHub link. Saves nothing |
 | `POST /api/styles` | Add a style. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/favorite`, put it first in the lists or not; with `/:id/example`, draw its example. `GET` on the same address returns the picture |
 | `POST /api/videos` | Create and start. The body is the request |
+| `POST /api/scripts` | Bring scripts written outside the factory, without any AI rewriting them. The body is the request without `topic`, with `scripts`, a list of up to 50, and `approved`, true to go straight to the narration. With `/check`, it only says what each one is or what is wrong with it |
 | `POST /api/topics` | Prepare many videos at once. The body is the request, with `topics`, a list of up to 50, in place of `topic`. They stop after the narration, until you send them to the line, unless **When it is ready** says to create by itself |
 | `GET /api/queue` | Both lines of work, with the `stage` and `place` of each video |
 | `POST /api/queue/send`, `remove`, `order`, `pause` | Send ready videos to the line, take them out, set the whole order (all with `ids`), or pause it (`paused`) |
