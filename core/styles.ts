@@ -1,8 +1,8 @@
 // Drawing styles. A style says how the scenes look and move; a channel may have a usual one, and each video may use another.
 import fs from "node:fs";
 import path from "node:path";
-import { check, snapshot } from "../composition/hyperframes.ts";
-import { compose } from "../composition/compose.ts";
+import { check, generateVideo, snapshot } from "../composition/hyperframes.ts";
+import { compose, projectFolder } from "../composition/compose.ts";
 import { momentsOf, PANEL } from "../composition/globe.ts";
 import { parseScene } from "../composition/scene.ts";
 import { askPlan, extractJson, instructions } from "./ai.ts";
@@ -11,7 +11,7 @@ import { all, one, run } from "./database.ts";
 import { execute, ffmpeg } from "./process.ts";
 import { freeId, prepare, reader } from "./registry.ts";
 import { prepareRequest } from "./request.ts";
-import { UsageError, type GlobeStop, type Style } from "./types.ts";
+import { UsageError, type Format, type GlobeStop, type Style } from "./types.ts";
 
 type Input = Record<string, unknown>;
 interface Row { id: string; data: string; archived: number }
@@ -127,27 +127,28 @@ const SAMPLE: Sample = { line: "A small boat crosses three kilometers of sea and
 const sampleOf = (id: string) => { const f = path.join(ROOT, "templates/styles", `${id}.json`); return (fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, "utf8")) as { example?: Sample }).example : null) ?? SAMPLE; };
 
 /** Draws one scene apart from any video, on the same path as a video, and takes a picture of it. Returns the serious problems that were left. "alone" lets the caller take turns in the browser. */
-export async function drawSample(o: { project: string; id: string; style: Pick<Style, "visual" | "guide" | "colors" | "handwritten" | "globe">; sample: Sample; seconds: number; output: string; ask: (message: string, read: (text: string) => string) => Promise<string>; alone?: <T>(fn: () => Promise<T>) => Promise<T> }) {
-  const { project, id, style: s, seconds, alone = (fn) => fn() } = o, { line, visual, screen, globe = s.globe ? { countries: ["PRT"], lon: -9.1, lat: 38.7, pin: true, panel: "drawing" as const } : undefined } = o.sample;
+export async function drawSample(o: { project: string; id: string; style: Pick<Style, "visual" | "guide" | "colors" | "handwritten" | "globe">; sample: Sample; seconds: number; format?: Format; output: string; /** Where to leave the moving scene too. */ video?: string; ask: (message: string, read: (text: string) => string) => Promise<string>; alone?: <T>(fn: () => Promise<T>) => Promise<T> }) {
+  const { project, id, style: s, seconds, format = "16:9", alone = (fn) => fn() } = o, { line, visual, screen, globe = s.globe ? { countries: ["PRT"], lon: -9.1, lat: 38.7, pin: true, panel: "drawing" as const } : undefined } = o.sample;
   const folder = videoFolder(project), at = (...x: string[]) => path.join(folder, ...x);
   const ask = (extra = "") => o.ask(`ID: example\n${describeStyle({ ...s, colors: s.colors.length ? s.colors : PALETTE })}\nScene 1 of 1.\n\nRequested visual: ${visual}, in a rich composition that shows the style at its best.\nDuration: ${seconds.toFixed(2)} s\nLines:\n0.00s "${line}"${s.globe ? `\nThe panel opens at ${momentsOf(globe!, undefined, seconds, [{ start: 0 }]).opens!.toFixed(2)} s.` : `\nOn-screen texts: ${JSON.stringify(screen)}`}${extra}`, (t) => { const html = (t.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? t).trim(); parseScene(html, "example"); return html; });
   fs.rmSync(folder, { recursive: true, force: true });
   save(at("script.en-US.json"), { title: "Example", description: "", tags: [], sources: [], scenes: [{ id: "example", line, visual: "", origin: "code", screen, ...(s.globe ? { globe } : {}) }] });
   save(at("voice/en-US/timings.json"), { language: "en-US", duration: seconds, scenes: [{ id: "example", start: 0, end: seconds }], captions: [{ start: 0, end: seconds, text: line }] });
   await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", String(seconds), at("voice/en-US/full.wav")]);
-  const p = { ...prepareRequest({ channel: one<{ id: string }>("SELECT id FROM channels LIMIT 1")?.id ?? "", topic: "Example", languages: ["en-US"], platforms: ["youtube"], style: id }, true) };
+  const p = { ...prepareRequest({ channel: one<{ id: string }>("SELECT id FROM channels LIMIT 1")?.id ?? "", topic: "Example", languages: ["en-US"], platforms: [format === "9:16" ? "tiktok" : "youtube"], style: id }, true) };
   const first = await ask(); save(at("scenes/example.html"), first);
-  const serious = () => alone(async () => (await check(await compose(project, p, "en-US", "16:9"), "16:9", ["example"])).filter((x) => x.serious));
+  const serious = () => alone(async () => (await check(await compose(project, p, "en-US", format), format, ["example"])).filter((x) => x.serious));
   let found = await serious();
   if (found.length) {
     const before = found;
     save(at("scenes/example.html"), await ask(`\n\nCurrent scene, to be corrected:\n${first}\n\nThe automatic check found these problems. Fix the real ones and keep the rest:\n${[...new Set(found.map((x) => `- ${x.message} ${x.tip}`))].slice(0, 12).join("\n")}`));
     found = await serious();
-    if (found.length > before.length) { save(at("scenes/example.html"), first); await compose(project, p, "en-US", "16:9"); found = before; }
+    if (found.length > before.length) { save(at("scenes/example.html"), first); await compose(project, p, "en-US", format); found = before; }
   }
-  const png = await alone(() => snapshot(at("composition/en-US-16x9"), seconds - 0.5, at("shot")));
-  await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-i", png, "-vf", "scale=960:-2", "-q:v", "4", at("example.jpg")]);
+  const made = projectFolder(project, "en-US", format), png = await alone(() => snapshot(made, seconds - 0.5, at("shot")));
+  await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-i", png, "-vf", format === "9:16" ? "scale=540:-2" : "scale=960:-2", "-q:v", "4", at("example.jpg")]);
   fs.mkdirSync(path.dirname(o.output), { recursive: true }); fs.renameSync(at("example.jpg"), o.output);
+  if (o.video) await alone(() => generateVideo(made, o.video!, true));
   fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   return found;
 }

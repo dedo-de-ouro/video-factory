@@ -49,9 +49,9 @@ const RESULT = "{ __typename ... on PostActionSuccess { post { id } } ... on Mut
 export async function bufferAccounts(): Promise<Outside[]> {
   const { account } = await ask<{ account: { organizations: { id: string; limits: { scheduledPosts: number } }[] } }>("query { account { organizations { id limits { scheduledPosts } } } }"), out: Outside[] = [];
   for (const o of account.organizations) {
-    const { channels } = await ask<{ channels: { id: string; name: string; displayName: string | null; service: string; type: string; isDisconnected: boolean; isLocked: boolean; isQueuePaused: boolean }[] }>("query($o: OrganizationId!) { channels(input: { organizationId: $o }) { id name displayName service type isDisconnected isLocked isQueuePaused } }", { o: o.id });
+    const { channels } = await ask<{ channels: { id: string; name: string; displayName: string | null; avatar: string | null; service: string; type: string; isDisconnected: boolean; isLocked: boolean; isQueuePaused: boolean }[] }>("query($o: OrganizationId!) { channels(input: { organizationId: $o }) { id name displayName avatar service type isDisconnected isLocked isQueuePaused } }", { o: o.id });
     for (const c of channels) if (c.service === "tiktok" || c.service === "instagram") out.push({
-      id: c.id, platform: c.service, name: c.displayName || c.name, organization: o.id, limit: o.limits.scheduledPosts,
+      id: c.id, platform: c.service, name: c.displayName || c.name, organization: o.id, limit: o.limits.scheduledPosts, photo: c.avatar || null,
       problem: c.isLocked || c.isDisconnected ? "Connect this account again in Buffer." : c.isQueuePaused ? "The posts of this account are paused in Buffer." : c.service === "instagram" && c.type === "profile" ? "Change this Instagram to a professional account and connect it again in Buffer." : null,
     });
   }

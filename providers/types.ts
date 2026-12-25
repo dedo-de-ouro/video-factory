@@ -4,7 +4,8 @@ import type { Format } from "../core/types.ts";
 export interface Cost { usd: number }
 /** How full the limits of an AI plan are, from 0 to 1, and when each one renews, in seconds since 1970. */
 export interface PlanUsage { five: { used: number; resets: number } | null; week: { used: number; resets: number } | null }
-export interface TextRequest { system: string; message: string; model?: string; search?: boolean; images?: string[] }
+export interface TextRequest { system: string; message: string; model?: string; search?: boolean; images?: string[]; /** What the text is for. It decides which free model is the best one. */ job?: Job; /** How free models did in the person's own tests: true when the reply was good. */ tried?: Record<string, boolean> }
+export type Job = "script" | "translation" | "scenes" | "review";
 /** `search` tells whether the request looks things up on the internet, which may be charged even with a free model. */
 export interface Text { isPaid(model?: string, search?: boolean): boolean; ready(): string | null; generate(p: TextRequest): Promise<Cost & { text: string; plan?: PlanUsage }> }
 

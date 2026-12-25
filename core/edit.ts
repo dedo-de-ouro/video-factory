@@ -137,6 +137,8 @@ export function getTry(id: string): Try | null {
   const t = readJson<Try>(f);
   return t.state === "working" && working.get(id) !== t.key ? { ...t, state: "error", detail: "The factory closed before this was done. Ask for it again." } : t;
 }
+/** The videos having another version made now, and what of each. */
+export const triesNow = () => [...working.keys()].flatMap((id): [string, Try["what"]][] => { const t = getTry(id); return t?.state === "working" ? [[id, t.what]] : []; });
 export function dropTry(id: string) { readRequest(id); working.delete(id); fs.rmSync(at(id, "try", "try.json"), { force: true }); }
 
 /** Makes the other version apart from the video, which only changes if the person keeps it. "script" is what is on the screen now. */

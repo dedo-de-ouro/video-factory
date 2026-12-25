@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
 import { giveScore, result } from "../learning/score.ts";
-import { archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
+import { removeEmpty, archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
 import { ROOT, languages, videoFolder } from "../core/config.ts";
 import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, addPlatform, discard, listVideos, schedule, stateOf } from "../core/factory.ts";
 import { changePlan, createPilot, planOf, swap } from "../core/plan.ts";
@@ -19,10 +19,13 @@ import { scenePictures } from "../core/pictures.ts";
 import { authorsOf, sceneStates } from "../core/steps.ts";
 import { bringScripts, checkScripts } from "../core/bring.ts";
 import { createQueue, listQueue, queueState } from "../core/queue.ts";
+import { doing } from "../core/doing.ts";
+import { networks, outsideList, photoOf } from "../core/networks.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
 import { prepareRequest } from "../core/request.ts";
 import { assertReady, checkSetup } from "../core/setup.ts";
-import { benchPicture, benchView, startBench } from "../core/bench.ts";
+import { benchView, startBench } from "../core/bench.ts";
+import { bestNow, labCatalog, labFile, labView, startLab } from "../core/lab.ts";
 import { archiveStyle, createStyle, exampleFile, favoriteStyle, listStyles, makeExample, suggestStyle, updateStyle } from "../core/styles.ts";
 import { estimate, planNow } from "../core/progress.ts";
 import { suggest } from "../core/suggest.ts";
@@ -33,7 +36,7 @@ import { freeModels, freeToday } from "../providers/openrouter.ts";
 
 const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "theme.js": ["theme.js", "text/javascript"], "style.css": ["style.css", "text/css"], "themes.css": ["themes.css", "text/css"] };
 type Body = Record<string, unknown>;
-const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg", ".wav": "audio/wav" };
+const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png", ".wav": "audio/wav" };
 export const options = () => ({ ais: listAis(), flow: generalView(), groups: listGroups(), styles: listStyles(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
 
 /** Languages of the screens: each file in web/lang is one, and shows up in the menu by itself. */
@@ -89,8 +92,8 @@ export function createApi() {
       const text = (k: string) => (body[k] === undefined || body[k] === null ? "" : String(body[k]));
       switch (route) {
         case "GET /api/options": return respond(200, options());
-        case "GET /api/free-models": return respond(200, await freeModels());
-        case "POST /api/free-models": return respond(200, await freeModels(true));
+        case "GET /api/free-models": return respond(200, { ...await freeModels(), best: await bestNow() });
+        case "POST /api/free-models": { const l = await freeModels(true); return respond(200, { ...l, best: await bestNow() }); }
         case "GET /api/free-today": return respond(200, await freeToday().catch(() => null));
         case "GET /api/ais": return respond(200, await checkAis());
         case "POST /api/ais": return respond(201, { id: await addAi(body) });
@@ -99,10 +102,10 @@ export function createApi() {
         case "POST /api/ais/:id/remove": removeAi(id, body.removed); return respond(200, { id });
         case "GET /api/tests": return respond(200, benchView());
         case "POST /api/tests": startBench(body).catch((e) => console.error((e as Error).message)); return respond(202, benchView());
-        case "GET /api/tests/:id/picture": {
-          const file = benchPicture(id, query.get("v") ?? ""); if (!file) return respond(404, { error: "Address not found" });
-          res.writeHead(200, { "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache" }); return void res.end(fs.readFileSync(file));
-        }
+        case "GET /api/lab": return respond(200, { ...labView(), catalog: await labCatalog() });
+        case "GET /api/lab/:id": return id === "results" ? respond(200, labView()) : respond(404, { error: "Address not found" });
+        case "POST /api/lab": { const { done } = await startLab(body); done.catch((e) => console.error((e as Error).message)); return respond(202, labView()); }
+        case "GET /api/lab/:id/file": { const file = labFile(id); return file ? void sendPart(req, res, file, TYPES[path.extname(file)]) : respond(404, { error: "Address not found" }); }
         case "POST /api/flow": changeGeneral(body); return respond(200, generalView());
         case "GET /api/interface": return respond(200, interfaceLanguages());
         case "GET /api/setup": return respond(200, await checkSetup());
@@ -114,6 +117,7 @@ export function createApi() {
         case "POST /api/groups/:id/archive": case "POST /api/channels/:id/archive":
           if (typeof body.archived !== "boolean") throw new UsageError("Set archived to true or false.");
           archive(parts[1] as "groups" | "channels", id, body.archived); return respond(200, { id });
+        case "POST /api/groups/:id/delete": case "POST /api/channels/:id/delete": removeEmpty(parts[1] as "groups" | "channels", id); return respond(200, { id });
         case "POST /api/styles": return respond(201, { id: createStyle(body) });
         case "POST /api/suggest-style": return respond(200, await suggestStyle(text("idea")));
         case "POST /api/styles/:id": updateStyle(id, body); return respond(200, { id });
@@ -127,6 +131,12 @@ export function createApi() {
         case "GET /api/kits/:id": return respond(200, getKit(id, query.get("language") ?? ""));
         case "POST /api/kits/:id": await makeKit(id, text("language")); return respond(200, getKit(id, text("language")));
         case "POST /api/kits/:id/step": markStep(id, text("language"), text("platform"), text("step"), body.done === true); return respond(200, { id });
+        case "GET /api/networks": return respond(200, networks());
+        case "GET /api/networks/:id": if (id !== "outside") return respond(404, { error: "Address not found" }); readKey(); return respond(200, await outsideList());
+        case "GET /api/photos/:id": {
+          const p = photoOf(id); if (!p) return respond(404, { error: "Address not found" });
+          res.writeHead(200, { "Content-Type": p.type, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400" }); return void res.end(p.bytes);
+        }
         case "GET /api/accounts/:id": { const problem = problems.get(id) ?? null; problems.delete(id); return respond(200, { ...listAccounts(id), problem }); }
         case "POST /api/accounts/:id/connect":
           if (remote) throw new UsageError("Connect this account on the computer where the factory runs. After that, you can publish from any device.");
@@ -154,6 +164,7 @@ export function createApi() {
         }
         case "POST /api/scripts": { const ids = await bringScripts(body), held = general().ready === "wait"; for (const i of ids) enqueue(i, held); return respond(201, { ids }); }
         case "POST /api/scripts/:id": if (id !== "check") return respond(404, { error: "Address not found" }); return respond(200, await checkScripts(body));
+        case "GET /api/doing": return respond(200, doing());
         case "GET /api/queue": return respond(200, { ...queueState(), videos: listQueue() });
         case "POST /api/queue/:id": {
           if (id === "send") queue.send(body.ids); else if (id === "remove") queue.remove(body.ids); else if (id === "order") queue.order(body.ids); else if (id === "pause") queue.pause(body.paused); else return respond(404, { error: "Address not found" });
@@ -201,6 +212,10 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, id: strin
   readRequest(id);
   const base = videoFolder(id), target = path.resolve(base, ...parts), kind = TYPES[path.extname(target)];
   if (!target.startsWith(base + path.sep) || !kind || !fs.existsSync(target) || !fs.statSync(target).isFile()) return false;
+  return sendPart(req, res, target, kind);
+}
+/** Sends a file, or only the part the player asked for. */
+function sendPart(req: http.IncomingMessage, res: http.ServerResponse, target: string, kind: string): boolean {
   const total = fs.statSync(target).size, m = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/), ini = m ? Number(m[1]) : 0, end = m?.[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
   if (ini > end) { res.writeHead(416, { "Content-Range": `bytes */${total}` }).end(); return true; }
   res.writeHead(m ? 206 : 200, { "Content-Type": kind, "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes", "Content-Length": end - ini + 1, ...(m ? { "Content-Range": `bytes ${ini}-${end}/${total}` } : {}) });

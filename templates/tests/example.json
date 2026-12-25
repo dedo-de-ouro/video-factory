@@ -1,17 +1,4 @@
 {
-  "scenes": {
-    "line": "As it freezes, water takes up nine percent more space. That is why ice floats.",
-    "visual": "a block of ice floating on water, most of it below the surface, while it grows a little as it freezes. By second 4 everything is in place",
-    "screen": { "volume": "+9%" }
-  },
-  "script": {
-    "topic": "Why does ice float?",
-    "duration": 15,
-    "sources": [
-      { "claim": "Water takes up about 9% more space when it freezes, because its molecules settle farther apart", "url": "https://www.usgs.gov/special-topics/water-science-school/science/water-density" },
-      { "claim": "An object floats when it is less dense than the liquid around it", "url": "https://www.usgs.gov/special-topics/water-science-school/science/water-density" }
-    ]
-  },
   "translation": {
     "names": ["Titanic"],
     "pt-BR": { "to": "en-US", "script": { "title": "O gelo que afundou o Titanic", "description": "Por que um bloco de gelo do tamanho de um prédio boia no mar.", "tags": ["ciência"], "sources": [], "scenes": [

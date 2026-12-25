@@ -101,6 +101,12 @@ export const youtube: Publisher = {
     if (!name) throw new UsageError(EXPLAIN.youtubeSignupRequired);
     return { token, name };
   },
+  async photo(u) {
+    const r = await fetch(`${server("www.googleapis.com")}/youtube/v3/channels?part=snippet&mine=true`, { redirect: "error", signal: AbortSignal.timeout(30_000), headers: { Authorization: await bearer(u) } });
+    if (!r.ok) throw await failure(r);
+    const l = ((await r.json()) as { items?: { snippet: { thumbnails?: Record<string, { url?: string }> } }[] }).items?.[0]?.snippet.thumbnails;
+    return l?.medium?.url ?? l?.default?.url ?? null;
+  },
   async schedule(u, videoId, at) {
     const url = `${server("www.googleapis.com")}/youtube/v3/videos?part=status`, ask = async (more: string, o: RequestInit) => { const r = await fetch(url + more, { redirect: "error", signal: AbortSignal.timeout(30_000), ...o, headers: { ...o.headers, Authorization: await bearer(u) } }); if (!r.ok) throw await failure(r); return r.json() as Promise<{ items?: { status: Record<string, unknown> }[] }>; };
     const status = (await ask(`&id=${encodeURIComponent(videoId)}`, {})).items?.[0]?.status;

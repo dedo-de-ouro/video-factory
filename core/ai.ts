@@ -6,6 +6,7 @@ import { ROOT } from "./config.ts";
 import { ownLimit, withOwnLimit } from "./ais.ts";
 import { run, now, one, all } from "./database.ts";
 import { recordPlan } from "./progress.ts";
+import { triedModels } from "./tried.ts";
 import { UsageError, type VideoRequest } from "./types.ts";
 
 export const skills = () => fs.readdirSync(path.join(ROOT, "skills")).filter((s) => fs.existsSync(path.join(ROOT, "skills", s, "SKILL.md")));
@@ -41,7 +42,7 @@ export interface AIRequest { video: string; request: VideoRequest; step: string;
 export async function ask(o: AIRequest): Promise<string> {
   const name = o.request.providers[o.role], { provider, model } = separate(name), target = providers.text[provider];
   if (target.isPaid(model, o.search)) authorize(o.video, o.request, null, target.isPaid(model) ? `Text by ${name}` : `Web search by ${name}`, name);
-  const r = await target.generate({ system: instructions(o.skill, o.request.channel), message: o.message, model, search: o.search, images: o.images });
+  const r = await target.generate({ system: instructions(o.skill, o.request.channel), message: o.message, model, search: o.search, images: o.images, job: o.role, tried: triedModels() });
   recordCost(o.video, o.step, name, r.usd); recordPlan(o.video, r.plan);
   return r.text;
 }

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { platforms } from "../platforms/index.ts";
 import { stock, run, all, one } from "./database.ts";
-import { ROOT, languages, readJson } from "./config.ts";
+import { ROOT, dataFolder, languages, readJson } from "./config.ts";
 import { UsageError, type Channel, type ReadyChannel, type Group, type Gate, type Style } from "./types.ts";
 
 type Input = Record<string, unknown>;
@@ -125,6 +125,16 @@ export function updateChannel(id: string, { group, ...e }: Input) {
 export function archive(kind: "groups" | "channels", id: string, yes: boolean) {
   prepare(); (kind === "groups" ? groupExists : channelExists)(id);
   run(`UPDATE ${kind} SET archived=? WHERE id=?`, yes ? 1 : 0, id);
+}
+
+/** Deletes for good what was never used. Anything with something inside can only be archived. */
+export function removeEmpty(kind: "groups" | "channels", id: string) {
+  prepare(); (kind === "groups" ? groupExists : channelExists)(id);
+  atomically(() => {
+    if (kind === "groups") { if (one("SELECT 1 FROM channels WHERE group_id=? LIMIT 1", id)) throw new UsageError("This group still has channels, so it can't be deleted."); return run("DELETE FROM groups WHERE id=?", id); }
+    if (one("SELECT 1 FROM videos WHERE json_extract(request,'$.channel')=? LIMIT 1", id) || one("SELECT 1 FROM accounts WHERE channel=? LIMIT 1", id) || one("SELECT 1 FROM lessons WHERE channel=? LIMIT 1", id) || fs.existsSync(path.join(dataFolder(), "channels", id))) throw new UsageError("This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.");
+    run("DELETE FROM settings WHERE key IN (?,?)", `rhythm ${id}`, `plan sent ${id}`); run("DELETE FROM channels WHERE id=?", id);
+  });
 }
 
 export function listGroups(): (Group & { channels: Channel[] })[] {

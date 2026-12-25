@@ -66,6 +66,8 @@ export function readArt(reply: string) {
 }
 
 const working = new Map<string, Promise<void>>();
+/** The channels having their kit made now. */
+export const kitsNow = () => [...new Set([...working.keys()].map((file) => path.basename(path.dirname(file))))];
 const where = (channel: string, language: string) => {
   const c = getChannel(channel, true);
   if (!Object.hasOwn(languages(), language)) throw new UsageError(`Language "${language}" doesn't exist.`);

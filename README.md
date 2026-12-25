@@ -8,7 +8,7 @@ You send a request with a channel, a topic, languages and platforms. The factory
 
 **What it doesn't do yet:** fetch results from any platform. TikTok and Instagram need a free Buffer account to be posted to; without it, you get files ready to upload.
 
-**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. Codex and the free models on OpenRouter did the ready example of the **Test** tab, and a free one translated a script, but neither has made a whole video yet. Waiting for a crowded free AI and everything paid on OpenRouter have only been tested against simulated servers. Pexels hasn't been tested yet.
+**What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. Codex and the free models on OpenRouter drew the same scene about why ice floats, and a free one translated a script, but neither has made a whole video yet. In the **Test** tab, writing your own request and the paid pictures and videos have only been tested against simulated servers. Waiting for a crowded free AI and everything paid on OpenRouter have only been tested against simulated servers. Pexels hasn't been tested yet.
 
 ## Install
 
@@ -66,14 +66,16 @@ The window it opens is the factory working: closing it closes the factory. An in
 
 **Your first video:** in **New video**, write the topic, keep one language and shorten the length, then choose **Create video**. The factory stops for you to read the script and again for you to watch the preview. The finished files are on the video's page. Expect to wait: in our test, a 15-second video took about 15 minutes, most of it drawing the scenes.
 
-- **Channels**: add groups and the channels inside them.
+- **Channels**: your accounts in each social network, with their pictures, and a button to connect another. In **Groups and styles**, add groups and the channels inside them.
 - **Styles**: choose how the scenes are drawn, or add your own style.
 - **New video**: make a request.
 - **Today**: the page that opens first. It shows, one at a time, the scripts, previews and videos that wait for your decision, what is being made, and what to post.
 - **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts and final videos move on while another video is drawn. Each tab also shows who does each step.
 - **Videos**: find a video, follow its progress, edit the script, ask for changes and download the files. A video you don't want can be discarded: it leaves the lists, nothing is erased, and you can bring it back.
-- **AIs**: add the AIs that can be chosen in each step.
+- **AIs**: see which ones can do each job, what is free, in your plan or paid, add others and compare them.
 - **Posts**: the plan of each channel. What goes out on each day, how many videos to keep ready and the accounts.
+
+At the foot of the menu, a notice always shows what the factory is doing now and how far it is. Tap it to see everything in progress and what comes next. On a phone, it is at the top.
 
 ![Today, with a preview to approve, a video being made and what to post](docs/today.jpg)
 
@@ -87,11 +89,18 @@ While a video is made, its page shows how far it is, about how long is left and 
 
 Everything comes ready, so you can skip this.
 
-**1. Add your AIs.** In **AIs**, choose **Register AI**, then Claude, Codex or an OpenRouter model, free or paid. The factory asks it for one word before saving, so only an AI that works gets in. A paid one has the most it may spend per video. **Best free of the day** picks the best free model each time it is used.
+**1. Add your AIs.** In **AIs**, **By job** shows only the ones that can do each job, separated into free, in your plan and paid. To add one, open **Registered** and choose **Register AI**, then Claude, Codex or an OpenRouter model, free or paid. The factory asks it for one word before saving, so only an AI that works gets in. A paid one has the most it may spend per video. **Best free of the day** picks the best free model each time it is used.
 
-**2. Compare them, if you want.** In **AIs**, open **Test**, choose drawing, script, translation or review, and mark the AIs. They all get the same ready example, about why ice floats. You see what each one made side by side, with an automatic check, the time and the cost. One tap puts the one you liked in that step. No video is created. The test counts toward your plan's limit, and paid models are charged.
+![AIs by job, with the one that does each part and whether it is free, in the plan or paid](docs/ais.jpg)
 
-![Four AIs to choose from, and three that drew the same scene, side by side, with the check, the time and the cost](docs/test-ais.jpg)
+**2. Compare them, if you want.** In **AIs**, open **Test**, choose what to test and mark the AIs. They all get the same request, and you see the answers side by side, with the time and the cost.
+
+- **Text** and **Picture and video**: you write the request. The free AIs and the ones in your plan draw and animate with code. Ready pictures and videos are paid, and the expected price shows before you start.
+- **Translation** and **Review**: a ready example, with an automatic check.
+
+One tap puts the one you liked in that step. No video is created. The test counts toward your plan's limit, and paid models are charged.
+
+![Three AIs that drew the same scene, side by side, with the check, the time and the cost](docs/test-ais.jpg)
 
 **3. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI or its model (Claude Opus, Sonnet or Haiku, or the ones your ChatGPT account offers in Codex), write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
 
@@ -109,9 +118,9 @@ Everything comes ready, so you can skip this.
 
 **An AI stopped halfway?** Hand only what is missing to another one. The scenes that are ready stay.
 
-**Theme**, in the menu, changes the colors and switches between light and dark.
+**Theme**, the icon at the top right, changes the colors and switches between light and dark. On a phone, it is in **Settings**.
 
-**Language of the screens:** next to **Theme**, choose English, German, Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese or Simplified Chinese. It is saved in the browser and doesn't change the language of your videos. Some rare technical errors, the terminal and this guide stay in English.
+**Language of the screens:** at the top right, next to the theme, choose English, German, Spanish, French, Italian, Japanese, Korean, Brazilian Portuguese or Simplified Chinese. It is saved in the browser and doesn't change the language of your videos. Some rare technical errors, the terminal and this guide stay in English.
 
 To add a language, copy a file in `web/lang/`, name it with the language code, such as `nl.json`, and translate the text on the right of each line, keeping `{0}` and `{1}`. Change `name` too: that is what the menu shows. Reload the page and it is there. `npm test` tells you if a text is missing.
 
@@ -139,11 +148,11 @@ Everyone in your Tailscale network can use the factory, so don't invite people y
 
 A **group** is a category, such as Cooking. It holds the tone, visual style, colors, rules and where your approval is mandatory. A **channel** lives inside a group and holds its usual languages and platforms. It follows the group, but can have its own style and extra rules.
 
-The six groups included are examples from `templates/`, copied only on first use. Change them, archive them or create others. Your groups and channels are stored in `data/`, outside Git.
+The six groups included are examples from `templates/`, copied only on first use. Change them, archive them or create others. An archived one that was never used can be deleted. Your groups and channels are stored in `data/`, outside Git.
 
-Not sure where to start? In **New group** or **Add channel**, write your idea and choose **Fill in with AI**. It suggests the name, tone, visual style, colors and rules with Claude Code or Codex. Nothing is saved until you review it.
+Not sure where to start? In **Channels**, open **Groups and styles**. In **New group** or **Add channel**, write your idea and choose **Fill in with AI**. It suggests the name, tone, visual style, colors and rules with Claude Code or Codex. Nothing is saved until you review it.
 
-This registers the channel in the factory. To open it on YouTube, TikTok and Instagram, choose **Launch kit** on the channel. You get names, handles, profile texts within each platform's limit, a picture, a cover, a checklist and ideas for the first videos. You open the accounts yourself, because no platform lets a program do it.
+This registers the channel in the factory. To open it on YouTube, TikTok and Instagram, choose **Launch kit** on the channel, in **Groups and styles**. You get names, handles, profile texts within each platform's limit, a picture, a cover, a checklist and ideas for the first videos. You open the accounts yourself, because no platform lets a program do it.
 
 ## Styles
 
@@ -176,7 +185,7 @@ A **style** says how the scenes look and move. Twenty are included as examples t
 
 Maps are drawn by the AI from what it knows: shapes are simplified, so check borders and positions before you publish.
 
-Choose a channel's usual style in **Channels**, and a different one for a single video in **New video**. In **Styles**, tap the star of the ones you like: they come first wherever you choose a style.
+Choose a channel's usual style in **Channels**, under **Groups and styles**, and a different one for a single video in **New video**. In **Styles**, tap the star of the ones you like: they come first wherever you choose a style.
 
 To add one, open **Styles**. Choose **New style** to start from an idea, or **Import style** to start from the text of a style you found or from a GitHub link to one: a `.md` or `.txt` file, or a folder with a `STYLE.md`. The AI adapts it to what the scenes can do, and you review it before saving. You can also duplicate a style and change the copy. **Draw example** makes one real scene, so you see the result before using it in a video. It uses your Claude Code or Codex plan and takes several minutes.
 
@@ -192,6 +201,8 @@ To add a group from the terminal, copy a file from `templates/`, change the name
 node factory.ts register my-group.json
 node factory.ts channels
 ```
+
+![Channels, with the accounts connected in YouTube, TikTok and Instagram](docs/channels.jpg)
 
 ## A channel with many videos
 
@@ -226,7 +237,7 @@ You set this up once. YouTube allows up to 100 uploads a day.
 2. Set up the OAuth consent screen with the **External** audience. If **Publish app** is disabled, fill in the links in **Branding**: this repository as the home page, [PRIVACY.md](PRIVACY.md) as the privacy policy and [LICENSE](LICENSE) as the terms of service. Then choose **Publish app**, so the status is **In production**. In **Testing**, the connection expires every 7 days.
 3. Create an OAuth client of the type **Desktop app**.
 4. Copy its ID and secret to `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` in `.env`, and open the app again.
-5. In **Channels**, choose **Publishing** on a channel and connect the account of each language. Google may warn that the app isn't verified: it is your own project.
+5. In **Channels**, choose **Connect account** and connect the account of each language. Google may warn that the app isn't verified: it is your own project.
 
 **YouTube Shorts** uses the same account and takes portrait videos of up to 3 minutes. If a finished video was made only for TikTok or Instagram, choose **YouTube Shorts** on its page to use the same file.
 
@@ -307,10 +318,11 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `GET /api/options` | Styles, groups with channels, languages, platforms and providers |
 | `GET /api/ais`, `POST /api/ais` | The registered AIs, and add one after testing it. With `/:id`, change it; with `/:id/test`, test it; with `/:id/remove`, take it off the list or put it back |
 | `GET /api/tests`, `POST /api/tests` | The last result of each AI in the ready example, and run it again with `job` and `ais` |
+| `GET /api/lab`, `POST /api/lab` | The AIs that can answer your own request, with prices, and the last answers. `POST` runs it. `GET /:id/file` returns a picture or video that was made |
 | `POST /api/flow` | Change who does what in the next videos |
 | `GET /api/kits/:channel?language=` | Launch kit. `POST` creates it, and `/step` marks a step |
 | `POST /api/suggest` | Suggest a group from an `idea`, or a channel when you also send `group`. Saves nothing |
-| `POST /api/groups`, `POST /api/channels` | Add a group or channel. With `/:id`, change it; with `/:id/archive`, archive or restore it |
+| `POST /api/groups`, `POST /api/channels` | Add a group or channel. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/delete`, delete one that is empty |
 | `POST /api/suggest-style` | Suggest a style from an `idea`: a sentence, a text or a GitHub link. Saves nothing |
 | `POST /api/styles` | Add a style. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/favorite`, put it first in the lists or not; with `/:id/example`, draw its example. `GET` on the same address returns the picture |
 | `POST /api/videos` | Create and start. The body is the request |
@@ -322,6 +334,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/plan/:channel/swap` | Two videos, `a` and `b`, change places |
 | `POST /api/plan/:channel/test` | Test the Buffer key and list the accounts there |
 | `POST /api/accounts/:channel/link` | Use a Buffer `account` for a `platform` and `language` |
+| `GET /api/doing` | What the factory is doing now and what comes next |
 | `GET /api/queue` | The lines of work, with the `stage` and `place` of each video |
 | `POST /api/queue/send`, `remove`, `order`, `pause` | Send ready videos to the line, take them out, set the whole order (all with `ids`), or pause it (`paused`) |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
@@ -336,6 +349,8 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/videos/:id/schedule` | Put a finished video on the next free day, or on the date in `at`. Null takes it off the calendar |
 | `POST /api/videos/:id/posted` | Say you posted a version by hand (`platform`, `language`, `done`) |
 | `POST /api/videos/:id/discard` | Take a video out of the lists, or bring it back (`on`) |
+| `GET /api/networks` | The connected accounts, by social network. `/outside` lists the ones in Buffer that aren't in use yet |
+| `GET /api/photos/:id` | The picture of an account |
 | `GET /api/accounts/:channel` | Accounts connected to a channel. `POST` changes the settings; with `/connect` or `/disconnect`, connect or disconnect |
 | `GET /api/videos/:id/files/...` | Preview and final files |
 | `GET /api/lessons`, `POST /api/learn`, `POST /api/lessons/:id` | Lessons and learning |

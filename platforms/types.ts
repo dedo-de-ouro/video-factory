@@ -2,7 +2,7 @@ import { UsageError } from "../core/types.ts";
 export type Visibility = "private" | "unlisted" | "public";
 export interface Token { access: string; refresh: string; expires: number; /** The account inside a service such as Buffer, and how many posts can wait there. */ account?: string; organization?: string; limit?: number }
 /** An account the person already connected in a service that posts for the factory. "problem" says why it can't be used yet. */
-export interface Outside { id: string; platform: string; name: string; organization: string; limit: number; problem: string | null }
+export interface Outside { id: string; platform: string; name: string; organization: string; limit: number; problem: string | null; /** Address of the picture of the account. */ photo: string | null }
 /** The service has no room for one more post now. It isn't a failure: the post goes later. */
 export class Full extends UsageError {}
 /** What happened to a post after its date. */
@@ -25,6 +25,8 @@ export interface Publisher {
   /** Only for platforms where the person gives access on the platform's own page. */
   authorizeUrl?(o: { redirect: string; state: string; verifier: string }): string;
   connect?(o: { redirect: string; code: string; verifier: string }): Promise<{ token: Token; name: string }>;
+  /** Address of the picture of the account. */
+  photo?(u: Pick<Upload, "token" | "saveToken">): Promise<string | null>;
   /** Only for platforms reached through a service: the accounts connected there, whether a post went out, and that it has no private posts. */
   outside?(): Promise<Outside[]>;
   look?(id: string): Promise<Look>;

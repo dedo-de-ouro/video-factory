@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { save, readJson } from "../core/config.ts";
-import { Busy, UsageError } from "../core/types.ts";
-import type { Media, Text, TextRequest, Voice } from "./types.ts";
+import { Busy, UsageError, type Format } from "../core/types.ts";
+import type { Job, Media, Text, TextRequest, Voice } from "./types.ts";
 
 const origin = () => process.env.OPENROUTER_API_ORIGIN || "https://openrouter.ai";
 const key = () => process.env.OPENROUTER_API_KEY || (() => { throw new UsageError("OPENROUTER_API_KEY is missing from the .env file"); })();
@@ -31,7 +31,7 @@ async function call(route: string, body?: unknown, timeoutMs = 300_000): Promise
 const requireModel = (m?: string) => m || (() => { throw new UsageError('Enter the model, for example "openrouter/anthropic/claude-sonnet-5-6".'); })();
 
 export interface FreeModel { id: string; name: string; drawing: number | null; intelligence: number | null; sees: boolean }
-interface ListedModel { id: string; name: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] }; top_provider?: { max_completion_tokens?: number | null }; supported_parameters?: string[]; pricing?: { prompt?: string; completion?: string }; benchmarks?: { design_arena?: { category: string; elo: number }[]; artificial_analysis?: { intelligence_index?: number | null } } }
+interface ListedModel { id: string; name: string; created?: number; architecture?: { input_modalities?: string[]; output_modalities?: string[] }; top_provider?: { max_completion_tokens?: number | null }; supported_parameters?: string[]; pricing?: { prompt?: string; completion?: string }; benchmarks?: { design_arena?: { category: string; elo: number }[]; artificial_analysis?: { intelligence_index?: number | null } } }
 /** The free text models that can write a scene, best first. The scores are the ones OpenRouter publishes; a model nobody tested has none. */
 export function pickFree(all: ListedModel[]): FreeModel[] {
   // "~" is another name for a model already on the list. Without "temperature", the model only calls tools and never writes.
@@ -39,10 +39,16 @@ export function pickFree(all: ListedModel[]): FreeModel[] {
     .map((m) => ({ id: m.id, name: m.name.replace(/\s*\(free\)\s*$/i, ""), drawing: m.benchmarks?.design_arena?.find((x) => x.category === "svg")?.elo ?? null, intelligence: m.benchmarks?.artificial_analysis?.intelligence_index ?? null, sees: Boolean(m.architecture?.input_modalities?.includes("image")) }))
     .sort((a, b) => (b.drawing ?? 0) - (a.drawing ?? 0) || (b.intelligence ?? 0) - (a.intelligence ?? 0) || a.name.localeCompare(b.name));
 }
-export interface PaidModel { id: string; name: string; sees: boolean; /** Dollars per million tokens, written and read by the AI. */ writes: number; reads: number }
+/** The best free ones for a job. Drawing goes by the drawing score; reviewing needs eyes; texts go by the intelligence score. One that failed the person's own test goes last. */
+export function rankFree(models: FreeModel[], job: Job = "scenes", tried: Record<string, boolean> = {}): FreeModel[] {
+  if (job === "scenes") return models;
+  const by = (m: FreeModel) => [tried[m.id] === false ? 0 : 1, m.intelligence ?? 0, tried[m.id] ? 1 : 0, m.drawing ?? 0];
+  return models.filter((m) => job !== "review" || m.sees).sort((a, b) => { const x = by(a), y = by(b), i = x.findIndex((n, k) => n !== y[k]); return i < 0 ? 0 : y[i] - x[i]; });
+}
+export interface PaidModel { id: string; name: string; sees: boolean; /** Dollars per million tokens, written and read by the AI. */ writes: number; reads: number; /** When it entered the list, in seconds since 1970. */ created: number }
 export function pickPaid(all: ListedModel[]): PaidModel[] {
   return all.filter((m) => !m.id.startsWith("~") && Number(m.pricing?.completion) > 0 && m.architecture?.output_modalities?.join() === "text" && (m.top_provider?.max_completion_tokens ?? 16_000) >= 16_000)
-    .map((m) => ({ id: m.id, name: m.name, sees: Boolean(m.architecture?.input_modalities?.includes("image")), writes: Number(m.pricing!.completion) * 1e6, reads: Number(m.pricing!.prompt) * 1e6 })).sort((a, b) => a.name.localeCompare(b.name));
+    .map((m) => ({ id: m.id, name: m.name, sees: Boolean(m.architecture?.input_modalities?.includes("image")), writes: Number(m.pricing!.completion) * 1e6, reads: Number(m.pricing!.prompt) * 1e6, created: m.created ?? 0 })).sort((a, b) => a.name.localeCompare(b.name));
 }
 let freeList: { at: number; models: FreeModel[]; paid: PaidModel[] } | undefined;
 /** The list changes often, so it is read again every hour, or at once when `fresh`. If reading fails, the previous list stays. */
@@ -53,6 +59,31 @@ export async function freeModels(fresh = false): Promise<{ at: number | null; mo
     freeList = { at: Date.now(), models: pickFree(data), paid: pickPaid(data) };
   }
   return freeList;
+}
+
+export interface MediaModel { id: string; name: string; /** About how much one picture, or one short video, costs. */ usd: number; formats: Format[] }
+interface ListedImage extends ListedModel { pricing?: { prompt?: string; completion?: string; image_output?: string } }
+/** Models that make a picture from a text alone. The price is an estimate: the ones charged by picture count 4,175 tokens each, and the others use about 1,500. */
+export function pickImages(all: ListedImage[]): MediaModel[] {
+  return all.filter((m) => !/^openrouter\/|:|vector|panorama|edit|remove|upscale/.test(m.id) && m.architecture?.input_modalities?.includes("text") && Number(m.pricing?.image_output) > 0)
+    .map((m) => ({ id: m.id, name: m.name, usd: Number(m.pricing!.image_output) * (Number(m.pricing!.prompt) ? 1500 : 4175), formats: ["16:9", "9:16"] as Format[] })).sort((a, b) => a.usd - b.usd);
+}
+/** Models that make a video from a text alone, at 720p, with a price known in advance. */
+export function pickVideos(all: VideoModel[], seconds: number): MediaModel[] {
+  return all.flatMap((m) => {
+    const price = pricePerSecond(m.pricing_skus), formats = (["16:9", "9:16"] as Format[]).filter((f) => m.supported_aspect_ratios?.includes(f));
+    return price === null || !formats.length || !m.supported_durations || !m.supported_resolutions?.includes("720p") || m.required_input_modalities?.some((x) => x !== "text") ? [] : [{ id: m.id, name: m.name ?? m.id, usd: price * acceptedDuration(m.supported_durations, seconds), formats }];
+  }).sort((a, b) => a.usd - b.usd);
+}
+let mediaList: { at: number; image: MediaModel[]; video: MediaModel[] } | undefined;
+export async function mediaModels(seconds: number) {
+  if (ready()) return { image: [], video: [] };
+  if (!mediaList || Date.now() - mediaList.at > 3_600_000) {
+    const list = async <T>(route: string) => ((await (await call(route, undefined, 20_000)).json()) as { data: T[] }).data;
+    const [images, videos] = await Promise.all([list<ListedImage>("/models?output_modalities=image"), list<VideoModel>("/videos/models")]);
+    mediaList = { at: Date.now(), image: pickImages(images), video: pickVideos(videos, seconds) };
+  }
+  return mediaList;
 }
 
 /** The free requests of today, as OpenRouter counts them. Null when it doesn't say. */
@@ -72,7 +103,7 @@ export const text: Text = {
       await new Promise((ok) => setTimeout(ok, Number(process.env.FACTORY_WAIT_MS) || turn * 6000));
     }
     // The best one may be busy, so two others get a chance.
-    const l = (await freeModels()).models.filter((m) => !r.images?.length || m.sees).slice(0, 3); let last: unknown;
+    const l = rankFree((await freeModels()).models, r.job, r.tried).filter((m) => !r.images?.length || m.sees).slice(0, 3); let last: unknown;
     if (!l.length) throw new UsageError("OpenRouter has no free model for this right now.");
     for (const m of l) try { return await write({ ...r, model: m.id }); } catch (e) { if (e instanceof UsageError && (!(e instanceof Busy) || e.until)) throw e; if (!(last instanceof Busy)) last = e; }
     throw last;
@@ -115,7 +146,7 @@ export const image: Media = {
   },
 };
 
-interface VideoModel { id: string; supported_durations: number[] | null; pricing_skus?: Record<string, string> }
+interface VideoModel { id: string; name?: string; supported_durations: number[] | null; pricing_skus?: Record<string, string>; supported_aspect_ratios?: string[] | null; supported_resolutions?: string[] | null; required_input_modalities?: string[] | null }
 let catalog: Promise<VideoModel[]> | undefined;
 async function videoModel(id: string) {
   // The catalog is public; it doesn't need the key.

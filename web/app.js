@@ -18,13 +18,6 @@ function known(text) {
 /** A name in the middle of a sentence. German keeps the capital letter of nouns. */
 const lower = (x) => (locale === "de" ? x : x[0].toLowerCase() + x.slice(1));
 document.documentElement.lang = locale;
-{
-  const all = [["en", "English"], ...Object.entries(dictionaries).map(([k, d]) => [k, d.name])], list = document.getElementById("language");
-  list.append(...all.map(([k, name]) => { const o = new Option(name, k, false, k === locale); o.lang = k; return o; }));
-  // The texts are read once, so the page opens again in the new language.
-  list.addEventListener("change", () => { try { localStorage.setItem(LANGUAGE, list.value); } catch { /* no space: stays as it is */ } location.reload(); });
-}
-
 const screen = document.getElementById("screen"), dialog = document.getElementById("dialog"), notice = document.getElementById("notice");
 let options;
 
@@ -45,6 +38,7 @@ async function api(route, body) {
   try { r = await fetch(`/api/${route}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); }
   catch { throw new Error(T`The factory didn't respond. Check that it is open in the terminal.`); }
   const j = await r.json();
+  if (body) lookAgain(400);
   if (!r.ok) throw new Error(known(j.error));
   return j;
 }
@@ -255,7 +249,7 @@ function newVideo() {
     el("div", { className: "body" }, field(T`What is the video about?`, topic), groupChoice, channelSlot, el("div", { className: "two" }, languageSlot, platformSlot), styleSlot, el("div", {}, scenes, reasons.map((x) => el("p", { className: "hint reason" }, x))), mediaSlot, artist,
       el("div", {}, el("label", { className: "label", htmlFor: (duration.id = "duration") }, T`Length:`, " ", time), duration),
       el("details", {}, el("summary", {}, T`AIs, approvals and spending`, " ", hint), el("div", { className: "two" },
-        el("div", {}, el("div", { className: "pair" }, who("script", T`Script`), who("translation", T`Translation`), who("review", T`Review and score`), el("label", { htmlFor: "q-voice" }, T`Voice`), voiceList, voiceModel), el("p", { className: "hint" }, T`The list comes from the AIs screen.`, " ", el("a", { href: "#ais" }, T`Register another`)), missingList.map((x) => el("p", { className: "hint" }, x))),
+        el("div", {}, el("div", { className: "pair" }, who("script", T`Script`), who("translation", T`Translation`), who("review", T`Review and score`), el("label", { htmlFor: "q-voice" }, T`Voice`), voiceList, voiceModel), el("p", { className: "hint" }, T`The list comes from the AIs screen.`, " ", el("a", { href: "#ais/list" }, T`Register another`)), missingList.map((x) => el("p", { className: "hint" }, x))),
         el("div", {}, approveSlot, el("label", { className: "label", htmlFor: (limit.id = "limit") }, T`Spending limit:`, " ", ceiling), limit)))),
     el("div", { className: "footer dock" }, el("div", {}, total, pace, cost, error), create)));
   channels(); languages(); networks(); approve(); styles(); media(); summary(); setupCard(setup);
@@ -292,23 +286,25 @@ function faceOf(provider) {
   const a = options.ais.find((x) => x.provider === provider), { from, model } = splitAi(provider), base = !a && model && options.ais.find((x) => x.provider === from), name = a ? aiName(a) : base ? `${aiName(base)} ${base.models.find((m) => m.id === model)?.name ?? model}` : model || (SOURCES[from]?.name ?? from);
   return { name, color: from === "openrouter" ? FACES[[...(a?.id ?? name)].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length] : SOURCES[from]?.color ?? FACES[0] };
 }
-function face(provider) { const { name, color } = faceOf(provider), e = el("span", { className: "face", ariaHidden: "true" }, (/[\p{L}\p{N}]/u.exec(name)?.[0] ?? "?").toUpperCase()); e.style.setProperty("--c", color); return e; }
+function face(provider, label) { const { name: own, color } = faceOf(provider), name = label ?? own, e = el("span", { className: "face", ariaHidden: "true" }, (/[\p{L}\p{N}]/u.exec(name)?.[0] ?? "?").toUpperCase()); e.style.setProperty("--c", color); return e; }
 const aiChip = (provider) => el("span", { className: "who" }, face(provider), el("span", {}, faceOf(provider).name));
 const aiHint = (a) => (a.paid ? T`Paid, up to ${dollars(a.limit_usd)} per video` : splitAi(a.provider).from === "openrouter" ? T`Free` : SOURCES[splitAi(a.provider).from].models.find(([m]) => m && m === splitAi(a.provider).model)?.[1] ?? T`In your plan`);
 /** Why an AI can't do a step, or null. Writing again uses the facts already found, so it needs no web search. */
 const unableTo = (a, role) => (a.problem ? T`Needs setup` : role === "review" && a.sees === false ? T`Can't see pictures` : role === "script" && a.paidSearch && !a.limit_usd ? T`Needs a limit for web search` : null);
-/** A card to choose from. items: [{value, name, hint, face, picture, off}]. */
+/** A card to choose from. items: [{value, name, hint, face, picture, off, price}]. */
 function cards(title, items, value, changed, { pictures = false, more = null } = {}) {
   const name = `e${++serial}`;
   return el("fieldset", { className: pictures ? "pics" : "" }, el("legend", {}, title), el("div", { className: `opts${more ? " more-room" : ""}` }, items.map((i) => el("label", { className: "opt" },
-    el("input", { type: "radio", name, value: i.value, checked: i.value === value, disabled: Boolean(i.off), onchange: () => changed(i.value) }), i.face, pictures && (i.picture ? el("img", { src: i.picture, alt: "", loading: "lazy" }) : el("span", { className: "blank" })), el("span", {}, el("b", {}, i.name), (i.off || i.hint) && el("small", {}, i.off || i.hint)))), more));
+    el("input", { type: "radio", name, value: i.value, checked: i.value === value, disabled: Boolean(i.off), onchange: () => changed(i.value) }), i.face, pictures && (i.picture ? el("img", { src: i.picture, alt: "", loading: "lazy" }) : el("span", { className: "blank" })), el("span", {}, el("b", {}, i.name), (i.off || i.hint) && el("small", {}, i.off || i.hint), i.price))), more));
 }
 /** The registered AIs, and a way to register one more and come back. "here" says what to do with the new one. */
 const aiCards = (title, choice, changed, { role, hint = aiHint, here }) => cards(title, options.ais.map((a) => ({ value: a.id, name: aiName(a), hint: hint(a), off: unableTo(a, role), face: face(a.provider) })), aiById(choice)?.id, changed, {
-  more: el("button", { type: "button", className: "opt add", onclick: () => { comeBack = { hash: location.hash, use: here }; location.hash = "ais"; } }, iconOf("plus"), T`Register another`),
+  more: el("button", { type: "button", className: "opt add", onclick: () => { comeBack = { hash: location.hash, use: here }; location.hash = "ais/list"; } }, iconOf("plus"), T`Register another`),
 });
-/** Where to return after registering an AI from another screen. */
+/** Where to return after registering an AI from another screen. "model" is the one to register, and "edit" one of the list to change instead. */
 let comeBack = null;
+/** A script made in a test, to be brought in on the Queue screen. */
+let ready = null;
 
 const MODEL_HINTS = [[/opus/, T`Most careful, uses more`], [/sonnet/, T`Balanced`], [/haiku/, T`Faster, uses less`], [/luna|mini/, T`Faster, for simple tasks`]];
 /** The models of the chosen AI, when it has any to choose from. */
@@ -317,28 +313,33 @@ function modelCards(choice, changed) {
   return el("div", { className: "model" }, cards(T`${aiName(a)} model`, [{ value: a.id, name: T`Automatic`, hint: T`default` }, ...a.models.map((m) => ({ value: `${a.id}:${m.id}`, name: m.name, hint: MODEL_HINTS.find(([x]) => x.test(m.id))?.[1] }))], choice, changed),
     el("p", { className: "hint" }, splitAi(a.provider).from === "codex" ? T`Only the models your ChatGPT account offers.` : T`Automatic is the model your Claude already uses.`));
 }
-/** The two parts of the AIs screen. */
-const aiParts = (now) => el("div", { className: "seg", role: "navigation", ariaLabel: T`Parts of the AIs screen` }, [["ais", T`Registered`], ["ais/test", T`Test`]].map(([hash, name]) => el("a", { href: `#${hash}`, "aria-current": hash === now ? "page" : null }, name)));
+/** The parts of the AIs screen. */
+const aiParts = (now) => el("div", { className: "seg", role: "navigation", ariaLabel: T`Parts of the AIs screen` }, [["ais", T`By job`], ["ais/list", T`Registered`], ["ais/test", T`Test`]].map(([hash, name]) => el("a", { href: `#${hash}`, "aria-current": hash === now ? "page" : null }, name)));
 
 /** What each test asks, the same for every AI. The languages are the ones the factory narrates. */
 const TEST_LANGUAGE = locale.startsWith("pt") ? "pt-BR" : locale.startsWith("es") ? "es-MX" : "en-US";
 const TESTS = {
-  scenes: { name: T`Drawing`, hint: T`One animated scene`, use: T`Use for the drawings`, minutes: 10, about: T`Draw a block of ice floating on water, with “+9%” on the screen, in 5 seconds.` },
-  script: { name: T`Script`, hint: T`15 seconds`, use: T`Use for the scripts`, minutes: 2, about: T`Write a 15-second script: why does ice float? The facts go with the request, so no web search is needed.` },
   translation: { name: T`Translation`, hint: TEST_LANGUAGE === "en-US" ? T`Into Spanish` : T`Into English`, use: T`Use for the translations`, minutes: 2, about: T`Translate three lines with numbers and a name that can't change.` },
   review: { name: T`Review`, hint: T`Find 3 mistakes`, use: T`Use for the reviews`, minutes: 1, about: T`Look at five frames of a video, three of them with a mistake put there on purpose, and say what is wrong.` },
 };
 const FLAWS = { contrast: T`Text hard to read`, overlap: T`Things on top of each other`, cut: T`Something cut at the edge`, other: T`Problem in the drawing` }, LOST = { number: T`A number changed`, name: T`A name changed`, language: T`A line wasn't translated` };
 function verdictText(v) {
-  if (v.code === "drawing") return v.ok ? T`Passed` : v.problems.map((x) => FLAWS[x]).join(", ");
-  if (v.code === "length") return v.ok ? T`${v.seconds} s, on time` : v.seconds < 15 ? T`${v.seconds} s, short` : T`${v.seconds} s, long`;
   if (v.code === "kept") return v.ok ? T`Numbers and names kept` : v.lost.map((x) => LOST[x]).join(", ");
   return v.extra ? T`Found ${v.found} of ${v.of}, and ${v.extra} that isn't there` : T`Found ${v.found} of ${v.of}`;
 }
 /** Kept while the page is open, so going to register an AI doesn't lose it. */
-const bench = { job: "scenes", ais: null };
-async function benchScreen() {
-  const v0 = visit; let results = await api("tests"); if (v0 !== visit) return;
+const bench = { job: "text", ais: null };
+/** The four tests. Texts and scenes answer the person's own request; the other two use a ready example, which has a right answer to check. */
+async function testScreen() {
+  const slot = el("div", { className: "stack" }), kinds = cards(T`What to test`, [{ value: "text", name: T`Text`, hint: T`Scripts from your request` }, { value: "media", name: T`Picture and video`, hint: T`Scenes from your request` }, ...Object.entries(TESTS).map(([value, t]) => ({ value, name: t.name, hint: t.hint }))], bench.job, (job) => { bench.job = job; fill(); });
+  const fill = () => { clearTimeout(nextPoll); const mine = bench.job; (TESTS[mine] ? benchPart(slot, () => mine === bench.job) : labPart(slot, mine, () => mine === bench.job)).catch((e) => slot.replaceChildren(el("p", { className: "error", role: "alert" }, e.message))); };
+  screen.replaceChildren(el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`Make one request and compare the answers side by side.`)), aiParts("ais/test"), kinds, slot);
+  fill();
+}
+const fact = (name, value, kind) => el("div", {}, el("dt", {}, name), el("dd", { className: kind }, value));
+const tookText = (s) => (s < 120 ? `${s} s` : `${Math.round(s / 60)} min`), paidText = (x) => (x.usd ? x.usd < .01 ? T`less than ${dollars(.01)}` : dollars(x.usd) : splitAi(x.provider).from === "openrouter" ? T`Free` : T`In your plan`);
+async function benchPart(slot, here) {
+  const v0 = visit; let results = await api("tests"); if (v0 !== visit || !here()) return;
   const error = el("p", { className: "error", role: "alert" }), form = el("div", { className: "bench" }), outcome = el("section", { className: "card" }), total = el("strong"), cost = el("p", { className: "hint" }), said = el("p", { className: "sr-only", role: "status" });
   const canTest = (a) => (a.problem ? T`Needs setup` : bench.job === "review" && a.sees === false ? T`Can't see pictures` : null), picked = () => options.ais.filter((a) => bench.ais.has(a.id) && !canTest(a)), isBusy = () => results[bench.job].some((x) => x.state === "working");
   bench.ais ??= new Set(options.ais.filter((a) => !a.problem && !a.paid).map((a) => a.id));
@@ -347,7 +348,7 @@ async function benchScreen() {
   const watch = () => { if (Object.values(results).flat().some((x) => x.state === "working")) repeatLater(3000, async () => {
     const before = JSON.stringify(results[bench.job]), wasBusy = isBusy();
     try { results = await api("tests"); } catch { return watch(); }
-    if (v0 !== visit) return;
+    if (v0 !== visit || !here()) return;
     if (JSON.stringify(results[bench.job]) !== before) { show(); summary(); if (wasBusy && !isBusy()) said.textContent = T`The test is done.`; }
     watch();
   }); };
@@ -359,8 +360,7 @@ async function benchScreen() {
     go.textContent = isBusy() ? T`Testing…` : results[bench.job].length ? T`Test again` : T`Test`; go.disabled = !l.length || isBusy();
   }
   function fields() {
-    form.replaceChildren(cards(T`What to test`, Object.entries(TESTS).map(([value, t]) => ({ value, name: t.name, hint: t.hint })), bench.job, (job) => { bench.job = job; error.textContent = ""; fields(); show(); form.querySelector("input:checked").focus(); }),
-      el("details", { className: "sample-of" }, el("summary", {}, el("span", {}, el("b", {}, T`Ready example:`), " ", T`why ice floats`), el("span", { className: "see" }, T`See`)), el("p", {}, TESTS[bench.job].about)),
+    form.replaceChildren(el("details", { className: "sample-of" }, el("summary", {}, el("span", {}, el("b", {}, T`Ready example:`), " ", T`why ice floats`), el("span", { className: "see" }, T`See`)), el("p", {}, TESTS[bench.job].about)),
       el("fieldset", {}, el("legend", {}, T`Which AIs`), el("div", { className: "opts" }, options.ais.map((a) => el("label", { className: "opt" },
         el("input", { type: "checkbox", checked: bench.ais.has(a.id) && !canTest(a), disabled: Boolean(canTest(a)), onchange: (e) => { if (e.target.checked) bench.ais.add(a.id); else bench.ais.delete(a.id); summary(); } }), face(a.provider), el("span", {}, el("b", {}, aiName(a)), el("small", {}, canTest(a) ?? aiHint(a))), el("i", { className: "mark" }, iconOf("check")))))));
     summary();
@@ -375,32 +375,30 @@ async function benchScreen() {
       const was = options.flow.chosen[bench.job] ? options.flow.ais[bench.job] : "", put = async (id) => { await api("flow", { ais: { [job]: id } }); await reload(); if (v0 === visit) show(); }, job = bench.job;
       await put(a.id); notify(T`${aiName(a)} now does this step in the next videos.`, () => put(was).catch((e) => notify(e.message)));
     }) }, inUse ? T`In use` : t.use);
-    const fact = (name, value, kind) => el("div", {}, el("dt", {}, name), el("dd", { className: kind }, value));
     return el("li", { className: `tested${inUse ? " on" : ""}` }, who,
-      x.picture ? el("a", { href: `/api/tests/${a.id}/picture?v=${x.picture}`, target: "_blank", rel: "noreferrer", ariaLabel: T`See the drawing by ${aiName(a)} in full size` }, el("img", { className: "made-by", src: `/api/tests/${a.id}/picture?v=${x.picture}`, alt: T`Drawing by ${aiName(a)}` })) : el("div", { className: "made-by lines" }, x.lines.length ? x.lines.map((l, i) => el("p", { className: bench.job !== "review" && !i ? "name" : null }, bench.job === "review" ? T`Frame ${l.slice(0, l.indexOf("."))}: ${l.slice(l.indexOf(".") + 2)}` : l)) : el("p", {}, T`It found no mistakes.`)),
-      el("dl", {}, fact(T`Check`, verdictText(x.verdict), x.verdict.ok ? "ok" : "no"), fact(T`Time`, x.seconds < 120 ? `${x.seconds} s` : `${Math.round(x.seconds / 60)} min`), fact(T`Cost`, x.usd ? x.usd < .01 ? T`less than ${dollars(.01)}` : dollars(x.usd) : splitAi(x.provider).from === "openrouter" ? T`Free` : T`In your plan`)),
+      el("div", { className: "made-by lines" }, x.lines.length ? x.lines.map((l, i) => el("p", { className: bench.job !== "review" && !i ? "name" : null }, bench.job === "review" ? T`Frame ${l.slice(0, l.indexOf("."))}: ${l.slice(l.indexOf(".") + 2)}` : l)) : el("p", {}, T`It found no mistakes.`)),
+      el("dl", {}, fact(T`Check`, verdictText(x.verdict), x.verdict.ok ? "ok" : "no"), fact(T`Time`, tookText(x.seconds)), fact(T`Cost`, paidText(x))),
       el("div", {}, use, off && !inUse && el("p", { className: "hint" }, off), wrong));
   }
   function show() {
     const l = results[bench.job]; outcome.hidden = !l.length;
     outcome.replaceChildren(el("h2", { className: "part" }, T`Result: ${lower(TESTS[bench.job].name)}`), el("ul", { className: "tests" }, l.map(card).filter(Boolean)));
   }
-  screen.replaceChildren(el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`The ones on this list can be chosen in each step.`)), aiParts("ais/test"),
-    el("section", { className: "card" }, el("h2", { className: "part" }, T`Test the AIs`), el("p", { className: "hint bench-intro" }, T`They all get the same request. No video is created and nothing is published.`), form, el("div", { className: "footer" }, el("div", {}, total, cost, error), go)), outcome, said);
+  slot.replaceChildren(el("section", { className: "card" }, el("h2", { className: "part" }, T`Test the AIs`), el("p", { className: "hint bench-intro" }, T`They all get the same request. No video is created and nothing is published.`), form, el("div", { className: "footer" }, el("div", {}, total, cost, error), go)), outcome, said);
   fields(); show(); watch();
 }
 
 function aisScreen(part) {
-  if (part === "test") return benchScreen();
+  if (part !== "list") return part === "test" ? testScreen() : jobsScreen();
   const v0 = visit, back = comeBack; comeBack = null;
-  let list = options.ais, form = back ? "new" : null, models = null;
+  let list = options.ais, form = back ? back.edit ?? "new" : null, models = null;
   const leave = () => { location.hash = back.hash; };
   const update = async () => { list = options.ais = await api("ais"); if (v0 === visit && !form) draw(); };
   const uses = (a) => ROLES.filter(([r]) => aiById(options.flow.ais[r])?.id === a.id).map(([, n]) => lower(n));
   const loadModels = async (fresh) => { models = await api("free-models", fresh ? {} : undefined); return models; };
 
   function editor(a) {
-    const at = a ? splitAi(a.provider) : { from: "openrouter", model: "best:free" }, error = el("p", { className: "error", role: "alert" }), status = el("span", { className: "hint", role: "status" });
+    const at = a ? splitAi(a.provider) : { from: "openrouter", model: back?.model ?? "best:free" }, error = el("p", { className: "error", role: "alert" }), status = el("span", { className: "hint", role: "status" });
     const routerProblem = options.providers.text.find((x) => x.name === "openrouter").missing;
     let from = at.from, named = Boolean(a);
     const name = el("input", { type: "text", maxLength: 40, value: a ? aiName(a) : "", oninput: () => { named = true; } }), model = el("select", { onchange: () => { suggestName(); money(); } }), slot = el("div"), about = el("p", { className: "hint" });
@@ -418,7 +416,7 @@ function aisScreen(part) {
       const item = (value, text, short = text) => el("option", { value, selected: value === at.model, "data-name": short }, text); about.textContent = "";
       if (from !== "openrouter") model.replaceChildren(...SOURCES[from].models.map(([v, n]) => item(v, n)));
       else {
-        model.replaceChildren(item("best:free", T`Best free of the day`, T`Best free`), ...(a && at.model !== "best:free" ? [item(at.model, at.model)] : []));
+        model.replaceChildren(item("best:free", T`Best free of the day`, T`Best free`), ...(at.model && at.model !== "best:free" ? [item(at.model, at.model)] : []));
         try {
           const m = models && !fresh ? models : await loadModels(fresh);
           if (from !== "openrouter") return;
@@ -459,7 +457,7 @@ function aisScreen(part) {
   function draw() {
     const open = form && form !== "new" ? form : null;
     screen.replaceChildren(...[back && el("a", { className: "back", href: back.hash }, T`Back`),
-      el("div", { className: "row" }, el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`The ones on this list can be chosen in each step.`)), form !== "new" && el("button", { type: "button", className: "primary", "data-key": "add", onclick: () => { form = "new"; draw(); screen.querySelector(".ai-form input:checked").focus(); } }, T`Register AI`)), !back && aiParts("ais"),
+      el("div", { className: "row" }, el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`The ones on this list can be chosen in each step.`)), form !== "new" && el("button", { type: "button", className: "primary", "data-key": "add", onclick: () => { form = "new"; draw(); screen.querySelector(".ai-form input:checked").focus(); } }, T`Register AI`)), !back && aiParts("ais/list"),
       form === "new" && el("section", { className: "card" }, el("h2", { className: "part" }, T`Register AI`), editor(null)),
       el("section", { className: "card" }, el("h2", { className: "part" }, T`Registered`), el("ul", { className: "flow" }, list.map((a) => {
         const { from, model } = splitAi(a.provider), u = uses(a), name = SOURCES[from].models?.find(([m]) => m === model)?.[1] ?? (a.provider === BEST_FREE ? T`Best free of the day` : model);
@@ -571,12 +569,159 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
   return el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, title), el("p", { className: "hint" }, hint))), list);
 }
 /** The choices that count for every new video. */
-const generalSteps = (keys, sent = () => {}) => {
+const generalSteps = (keys, sent = () => {}, more = {}) => {
   const { chosen: _, ...now } = options.flow, flow = structuredClone(now), d = options.ais.find((a) => a.isDefault).id, languages = [...new Set(activeOnes().flatMap((g) => g.channels.flatMap((c) => c.languages)))].filter((l) => options.languages[l]);
   // The default is saved as "no choice", so it follows when the person changes the default AI.
   const send = async (x) => { options.flow = await api("flow", x.ais ? { ...x, ais: Object.fromEntries(Object.entries(x.ais).map(([k, v]) => [k, v === d ? "" : v])) } : x); if (x.ais) sent(); };
-  return stepsCard({ title: T`Who does what`, hint: T`It comes ready. Tap a step to change it.`, keys, flow, usual: { ...structuredClone(USUAL), ais: Object.fromEntries(ROLES.map(([r]) => [r, d])), notes: {} }, languages: languages.length ? languages : ["en-US"], send, back: send });
+  return stepsCard({ title: T`Who does what`, hint: T`It comes ready. Tap a step to change it.`, keys, flow, usual: { ...structuredClone(USUAL), ais: Object.fromEntries(ROLES.map(([r]) => [r, d])), notes: {} }, languages: languages.length ? languages : ["en-US"], send, back: send, ...more });
 };
+
+// ---------- The person's own tests ----------
+const LAB = "factory-tests", labSaved = (() => { try { return JSON.parse(localStorage.getItem(LAB)) ?? {}; } catch { return {}; } })();
+/** What was typed and marked in each test. "on" has the marked ones, and starts without any that charges. */
+const labs = { text: { request: "", duration: 15, search: false, ...labSaved.text, on: null }, media: { request: "", format: "9:16", ...labSaved.media, on: null } };
+const PRICE = { free: T`Free`, plan: T`In your plan`, paid: T`Paid`, none: T`No cost` }, price = (kind) => el("span", { className: `price is-${kind}` }, PRICE[kind]);
+const keyOf = (e) => `${e.type} ${e.provider}`, SEARCH_USD = .02, MOST = 12;
+const LAB_GROUPS = {
+  text: [["text", "free", T`Free`, 6], ["text", "plan", T`In your plan`, 9], ["text", "paid", T`Paid`, 0]],
+  media: [["scene", "free", T`Animated scene, free`, 3], ["scene", "plan", T`Animated scene, in your plan`, 9], ["image", "paid", T`Picture, paid`, 0], ["video", "paid", T`5-second video, paid`, 0], ["scene", "paid", T`Animated scene, paid`, 0]],
+};
+/** Puts an AI in a step of the next videos. One that charges goes through the form first, where the person sets how much it may spend. */
+async function useIn(role, e, then) {
+  const { from, model } = splitAi(e.provider), own = options.ais.find((a) => a.provider === e.provider), base = from !== "openrouter" && options.ais.find((a) => a.provider === from), was = options.flow.chosen[role] ? options.flow.ais[role] : "";
+  const put = async (id) => { await api("flow", { ais: { [role]: id } }); await reload(); };
+  if ((own && unableTo(own, role)) || (!own && from === "openrouter" && (e.group === "paid" || role === "script"))) { comeBack = { hash: location.hash, use: put, ...(own ? { edit: own.id } : { model }) }; location.hash = "ais/list"; return; }
+  const id = own ? own.id : base ? `${base.id}:${model}` : (await api("ais", { name: e.name.slice(0, 40), provider: e.provider, limit_usd: 0, sees: e.sees ?? null })).id;
+  await put(id); then(); notify(T`${e.name} now does this step in the next videos.`, () => put(was).then(then).catch((x) => notify(x.message)));
+}
+async function labPart(slot, kind, here) {
+  const v0 = visit, S = labs[kind], text = kind === "text"; slot.replaceChildren(el("p", { className: "hint", role: "status" }, T`Loading the list of AIs…`));
+  let { catalog: { [kind]: all }, [kind]: last } = await api("lab"); if (v0 !== visit || !here()) return;
+  const store = () => { try { localStorage.setItem(LAB, JSON.stringify(Object.fromEntries(Object.entries(labs).map(([k, { on: _, ...x }]) => [k, x])))); } catch { /* no space: carry on without it */ } };
+  const mainLanguage = activeOnes().flatMap((g) => g.channels)[0]?.languages[0], language = options.languages[mainLanguage] ? mainLanguage : TEST_LANGUAGE;
+  const canUse = (e) => (e.problem ? T`Needs setup` : e.formats && !e.formats.includes(S.format) ? T`Only landscape` : null), costOf = (e) => e.usd + (text && S.search && e.group !== "plan" ? SEARCH_USD : 0);
+  if (!S.on) { const first = (g, n) => all.filter((e) => e.group === g && e.type !== "image" && e.type !== "video" && !e.problem).slice(0, n); S.on = new Set([...first("free", text ? 3 : 2), ...first("plan", 1)].map(keyOf)); }
+  const picked = () => all.filter((e) => S.on.has(keyOf(e)) && !canUse(e)), isBusy = () => Boolean(last?.results.some((r) => r.state === "working"));
+  const error = el("p", { className: "error", role: "alert" }), total = el("strong"), detail = el("p", { className: "hint" }), said = el("p", { className: "sr-only", role: "status" }), outcome = el("section", { className: "card" }), lists = el("div", { className: "stack" });
+  const request = el("textarea", { rows: 3, maxLength: 2000, value: S.request, placeholder: text ? T`A curious script about why cats land on their feet. Start with a question and explain the reason.` : T`An orange cat falling from a window and turning in the air until it lands on its feet.`, oninput: () => { S.request = request.value; error.textContent = ""; store(); } });
+  const about = (usd) => (usd < .01 ? T`less than ${dollars(.01)}` : T`about ${dollars(usd)}`);
+  const send = async (items) => { ({ [kind]: last } = await api("lab", { kind, request: S.request, language, ...(text ? { duration: S.duration, search: S.search } : { format: S.format }), items: items.map(({ type, provider }) => ({ type, provider })), expected: items.reduce((n, e) => n + costOf(e), 0) })); show(); summary(); watch(); };
+  const go = el("button", { type: "button", className: "primary", onclick: () => busy(go, error, async () => {
+    if (request.value.trim().length < 3) refuse(request, T`Write what you want.`);
+    await send(picked()); outcome.scrollIntoView({ block: "nearest" });
+  }).finally(summary) });
+  function watch() { if (isBusy()) repeatLater(3000, async () => {
+    const before = JSON.stringify(last);
+    try { ({ [kind]: last } = await api("lab/results")); } catch { return watch(); }
+    if (v0 !== visit || !here()) return;
+    if (JSON.stringify(last) !== before) { show(); summary(); if (!isBusy()) said.textContent = T`The test is done.`; }
+    watch();
+  }); }
+  function summary() {
+    const l = picked(), usd = l.reduce((n, e) => n + costOf(e), 0), n = (g) => l.filter((e) => e.group === g).length;
+    total.textContent = !l.length ? T`Choose at least one AI` : l.length > MOST ? T`Choose up to ${MOST} AIs at a time` : `${l.length === 1 ? T`1 AI` : T`${l.length} AIs`} · ${usd ? about(usd) : T`no charge`}`;
+    detail.textContent = [n("free") && T`Free: ${n("free")}`, n("plan") && T`In your plan: ${n("plan")}`, n("paid") && T`Paid: ${n("paid")}`, usd > 0 && T`Charged by OpenRouter.`].filter(Boolean).join(" · ");
+    go.textContent = isBusy() ? T`Working…` : text ? T`Generate texts` : T`Generate scenes`; go.disabled = !l.length || l.length > MOST || isBusy();
+  }
+  // Which groups are open, and what was typed to find one of a long list.
+  const open = new Set(), find = {};
+  function group([type, g, title, count]) {
+    const l = all.filter((e) => e.type === type && e.group === g); if (!l.length) return null;
+    const id = `${type} ${g}`, isOpen = open.has(id), box = el("div", { className: "opts" }), count2 = el("p", { className: "hint", role: "status" });
+    const option = (e) => { const off = canUse(e); return el("label", { className: "opt" }, el("input", { type: "checkbox", value: keyOf(e), checked: S.on.has(keyOf(e)) && !off, disabled: Boolean(off), onchange: (x) => { if (x.target.checked) S.on.add(keyOf(e)); else S.on.delete(keyOf(e)); summary(); if (all2) all2.textContent = markText(); } }),
+      face(e.provider, e.name), el("span", {}, el("b", {}, e.name), el("small", {}, off ?? (costOf(e) ? about(costOf(e)) : PRICE[g]))), el("i", { className: "mark" }, iconOf("check"))); };
+    const some = l.filter((e, i) => (count ? i < count : e.top) || S.on.has(keyOf(e))), rest = l.length - some.length;
+    const fillBox = () => {
+      const words = plain(find[id] ?? "").split(/\s+/).filter(Boolean), found = isOpen ? l.filter((e) => words.every((w) => plain(`${e.name} ${e.provider}`).includes(w))) : some, shown = found.slice(0, 30);
+      box.replaceChildren(...shown.map(option), ...(!isOpen && rest ? [el("button", { type: "button", className: "opt add", "data-key": `more ${id}`, onclick: () => { open.add(id); fields(); (lists.querySelector(`[data-find="${id}"]`) ?? lists.querySelectorAll(`[data-group="${id}"] input`)[some.length])?.focus(); } }, T`Show ${rest} more`)] : []));
+      count2.textContent = !isOpen || found.length <= 30 ? found.length ? "" : T`No AI with this name.` : T`Showing 30 of ${found.length}. Type a name to find the others.`;
+    };
+    const usable = l.filter((e) => !canUse(e)), allOn = () => usable.every((e) => S.on.has(keyOf(e))), markText = () => (allOn() ? T`Unmark all of these` : T`Mark all of these`);
+    const all2 = g === "free" && el("button", { type: "button", className: "link", "data-key": `all ${id}`, onclick: () => { const on = !allOn(); usable.forEach((e) => (on ? S.on.add(keyOf(e)) : S.on.delete(keyOf(e)))); open.add(id); fields(); lists.querySelector(`[data-key="all ${id}"]`).focus(); } }, markText());
+    fillBox();
+    return el("fieldset", { className: "takers", "data-group": id }, el("legend", {}, title), all2, isOpen && l.length > 30 && el("input", { type: "search", ariaLabel: T`Find an AI`, placeholder: T`Find an AI`, "data-find": id, value: find[id] ?? "", oninput: (e) => { find[id] = e.target.value; fillBox(); } }), box, count2);
+  }
+  const fields = () => { lists.replaceChildren(...LAB_GROUPS[kind].map(group).filter(Boolean)); summary(); };
+  function card(r) {
+    const e = all.find((x) => keyOf(x) === keyOf(r)) ?? r, who = el("div", {}, el("span", { className: "who" }, face(r.provider, r.name), el("span", {}, r.name))), wrong = el("p", { className: "error", role: "alert" }), tall = last.format === "9:16" ? " tall" : "", kindName = { scene: T`Animated scene`, image: T`Still picture`, video: T`Video` }[r.type];
+    if (r.state === "working") return el("li", { className: "tested" }, who, el("div", { className: "made-by wait" }, el("span", { className: "spin", ariaHidden: "true" }), T`Working…`));
+    if (r.state === "error") {
+      const again = el("button", { type: "button", disabled: isBusy() || !all.includes(e) || Boolean(canUse(e)), onclick: () => busy(again, wrong, async () => { S.request = request.value = last.request; if (text) Object.assign(S, { duration: last.duration, search: last.search }); else S.format = last.format; top(); fields(); store(); await send([e]); }) }, e.group === "paid" ? T`Try again, ${about(costOf(e))}` : T`Try again`);
+      return el("li", { className: "tested" }, who, el("div", { className: "made-by wait" }, known(r.detail)), wrong, again);
+    }
+    const src = `/api/lab/${r.file}/file`, role = text ? "script" : "scenes", inUse = r.type !== "image" && r.type !== "video" && providerOf(options.flow.ais[role]) === r.provider;
+    const made = text ? el("div", { className: "made-by lines", tabIndex: 0, role: "region", ariaLabel: T`Text by ${r.name}` }, el("p", { className: "name" }, r.script.title), r.script.scenes.map((c) => el("p", {}, c.line)))
+      : r.type === "image" ? el("a", { href: src, target: "_blank", rel: "noreferrer", ariaLabel: T`See the picture by ${r.name} in full size` }, el("img", { className: `made-by${tall}`, src, alt: T`Picture by ${r.name}` }))
+        : el("video", { className: `made-by${tall}`, src, controls: true, loop: true, playsInline: true, preload: "metadata", ariaLabel: T`Video by ${r.name}`, ...(r.type === "scene" ? { poster: src.replace(".mp4", ".jpg") } : {}) });
+    const use = el("button", { type: "button", disabled: inUse, onclick: () => busy(use, wrong, async () => {
+      if (r.type === "image" || r.type === "video") { const d = saved(); try { localStorage.setItem(DRAFT, JSON.stringify({ ...d, scenes: r.type, media: { ...d.media, [r.type]: r.provider } })); } catch { /* no space */ } location.hash = "new"; return; }
+      await useIn(role, e, () => { if (v0 === visit && here()) show(); });
+    }) }, inUse ? T`In use` : text ? T`Use for the scripts` : r.type === "scene" ? T`Use for the scenes` : T`Use in a new video`);
+    return el("li", { className: `tested${inUse ? " on" : ""}` }, who, made,
+      el("dl", {}, text ? fact(T`Length`, T`${r.spoken} s of speech`) : fact(T`Kind`, kindName), r.problems && fact(T`Check`, r.problems.length ? r.problems.map((x) => FLAWS[x]).join(", ") : T`Passed`, r.problems.length ? "no" : "ok"), fact(T`Time`, tookText(r.seconds)), fact(T`Cost`, paidText(r))),
+      el("div", {}, use, text && el("button", { type: "button", className: "link", onclick: () => { ready = { name: "test.json", script: r.script }; location.hash = "queue"; } }, T`Create a video with this text`), wrong));
+  }
+  function show() {
+    outcome.hidden = !last?.results.length; if (outcome.hidden) return;
+    outcome.replaceChildren(el("div", { className: "part" }, el("h2", {}, T`Result`), el("p", { className: "hint asked" }, last.request)), el("ul", { className: "tests" }, last.results.map(card)));
+  }
+  const slots = el("div", { className: "twin" });
+  const top = () => slots.replaceChildren(...(text ? [
+    cards(T`Length of the narration`, [15, 30, 60].map((n) => ({ value: n, name: `${n} s` })), S.duration, (n) => { S.duration = n; store(); }),
+    el("label", { className: "switch" }, el("span", {}, T`Search the internet`, el("small", {}, T`Checks the facts. OpenRouter charges for it, even in the free ones.`)), el("input", { type: "checkbox", role: "switch", checked: S.search, onchange: (e) => { S.search = e.target.checked; store(); fields(); } })),
+  ] : [cards(T`Format`, [{ value: "9:16", name: T`Portrait` }, { value: "16:9", name: T`Landscape` }], S.format, (x) => { S.format = x; store(); fields(); })]));
+  const lacking = options.providers.text.find((x) => x.name === "openrouter").missing;
+  slot.replaceChildren(el("section", { className: "card" }, el("div", { className: "bench" }, field(text ? T`What text do you want?` : T`What should show up?`, request, text ? T`Write it your way: subject, tone, audience, how to start.` : T`They all get the same request. The free ones draw and animate with code. Ready pictures and videos are charged.`), slots, lacking && el("p", { className: "hint" }, T`The free and paid ones need the OpenRouter key.`, " ", known(lacking)), lists), el("div", { className: "footer" }, el("div", {}, total, detail, error), go)), outcome, said);
+  top(); fields(); show(); watch();
+}
+
+// ---------- The AIs of each job ----------
+const BEST_FOR = { script: T`Best free for text`, translation: T`Best free for text`, scenes: T`Best free for drawing`, review: T`Best free that sees` };
+const priceOf = (a) => (a.paid ? "paid" : splitAi(a.provider).from === "openrouter" ? "free" : "plan");
+let openJob = null;
+/** Each job with only the AIs that can do it, and what they charge. */
+function jobsScreen() {
+  const v0 = visit, slot = el("div", { className: "stack" }); let best = null;
+  const JOBS = [[T`Text`, T`AIs that write. They make no pictures.`, [["script", FLOW.script, T`Researches the topic and writes the story`], ["translation", FLOW.translation, T`Takes the script to the other languages`]]],
+    [T`Video`, T`What people see and hear.`, [["scenes", { ...FLOW.scenes, name: T`Drawing of the scenes` }, T`Draws and animates each scene`], ["review", FLOW.review, T`Watches the video and gives it a score`], ["voice", FLOW.voice, T`Reads the script aloud`], ["media", { name: T`Pictures and videos made by AI`, icon: STATIONS.preview.icon }, T`Optional. OpenRouter charges for them`]]]];
+  const mode = () => { const s = saved().scenes; return s === "image" || s === "video" ? s : "code"; }, nameIn = (a, role) => (a.provider === BEST_FREE ? BEST_FOR[role] : aiName(a));
+  const doer = (role) => aiById(options.flow.ais[role]);
+  const who = (k) => {
+    const [name, kind] = k === "voice" ? ["Edge", "free"] : k === "media" ? [{ code: T`Off`, image: T`AI images`, video: T`AI video` }[mode()], mode() === "code" ? "none" : "paid"] : [doer(k).provider === BEST_FREE ? BEST_FOR[k] : faceOf(providerOf(options.flow.ais[k])).name, priceOf(doer(k))];
+    return el("span", { className: "does" }, el("span", {}, name), price(kind));
+  };
+  const change = async (role, id) => { const d = options.ais.find((a) => a.isDefault).id; try { options.flow = await api("flow", { ais: { [role]: id === d ? "" : id } }); } catch (e) { notify(e.message); } if (v0 === visit) draw(true); };
+  function free(role) {
+    const l = best?.[role] ?? []; if (!l.length) return null;
+    const wrong = el("p", { className: "error", role: "alert" });
+    return el("details", { className: "free-ones", open: openFree, ontoggle: (e) => { openFree = e.target.open; } }, el("summary", {}, T`See the free models for this job (${l.length})`), role === "script" && el("p", { className: "hint" }, T`The models are free, but the web search a script needs is charged. The form asks for a limit.`), el("ul", {}, l.map((m) => {
+      const e = { ...m, provider: `openrouter/${m.id}`, group: "free" }, on = providerOf(options.flow.ais[role]) === e.provider, use = el("button", { type: "button", className: "quiet", disabled: on, ariaLabel: on ? null : `${T`Use`}: ${m.name}`, onclick: () => busy(use, wrong, () => useIn(role, e, () => { if (v0 === visit) draw(); })) }, on ? T`In use` : T`Use`);
+      return el("li", {}, el("span", {}, m.name, el("small", {}, [m.drawing && T`drawing ${number(m.drawing)}`, m.intelligence !== null && T`intelligence ${number(m.intelligence)}`].filter(Boolean).join(", ") || T`no score`)), use);
+    })), wrong);
+  }
+  let openFree = false;
+  function panel(k) {
+    const test = (job) => el("a", { href: "#ais/test", onclick: () => { bench.job = job; } }, T`Compare them in the test`);
+    if (k === "voice") return [generalSteps(["voice"], undefined, { bare: true, saved: false }), el("p", { className: "hint" }, T`Edge is free. The paid voices of OpenRouter are in New video, for one video at a time.`)];
+    if (k === "media") {
+      const missing = options.providers.image.find((p) => p.name === "openrouter").missing && T`Needs setup`;
+      return [cards(T`Pictures and videos made by AI`, [{ value: "code", name: T`Off`, hint: T`The scenes are drawn with code`, price: price("none") }, { value: "image", name: T`AI images`, hint: "OpenRouter", off: missing, price: price("paid") }, { value: "video", name: T`AI video`, hint: "OpenRouter", off: missing, price: price("paid") }], mode(), (scenes) => { try { localStorage.setItem(DRAFT, JSON.stringify({ ...saved(), scenes })); } catch { /* no space */ } draw(true); }), el("p", { className: "hint" }, T`Counts for New video, where you choose the model and the spending limit.`), test("media")];
+    }
+    const now = doer(k), today = best?.[k]?.[0]?.name;
+    return [cards(T`Who does it`, options.ais.map((a) => ({ value: a.id, name: nameIn(a, k), hint: a.provider === BEST_FREE && today ? T`Today: ${today}` : a.paid || splitAi(a.provider).model && a.provider !== BEST_FREE && priceOf(a) === "plan" ? aiHint(a) : a.isDefault ? T`default` : null, off: unableTo(a, k), face: face(a.provider), price: price(priceOf(a)) })), now.id, (id) => change(k, id)), modelCards(options.flow.ais[k], (id) => change(k, id)), free(k), test(k === "script" ? "text" : k === "scenes" ? "media" : k)];
+  }
+  function draw(keep = false) {
+    const at = keep && document.activeElement?.value;
+    slot.replaceChildren(...JOBS.map(([title, hint, l]) => el("section", { className: "card" }, el("div", { className: "part" }, el("h2", {}, title), el("p", { className: "hint" }, hint)), el("ul", { className: "flow" }, l.map(([k, { name, icon }, what]) => el("li", {},
+      el("button", { type: "button", className: "head", "data-job": k, ariaExpanded: String(openJob === k), onclick: () => { openJob = openJob === k ? null : k; draw(); slot.querySelector(`[data-job="${k}"]`).focus(); } }, el("span", { className: "ic" }, drawIcon(icon)), el("span", {}, el("b", {}, name), el("span", { className: "what" }, what)), who(k), iconOf("down")),
+      openJob === k && el("div", { className: "panel" }, panel(k))))))));
+    if (at) slot.querySelector(`.panel input[value="${CSS.escape(at)}"]`)?.focus();
+  }
+  const about = [["free", T`charges nothing`], ["plan", T`uses the limit of your Claude or ChatGPT plan`], ["paid", T`charges each use`]];
+  screen.replaceChildren(el("div", {}, el("h1", {}, T`AIs`), el("p", { className: "hint" }, T`Each job shows only the AIs that can do it.`)), aiParts("ais"), el("div", { className: "prices" }, about.map(([k, x]) => el("span", {}, price(k), x))), slot);
+  draw();
+  api("free-models").then((x) => { best = x.best; if (v0 === visit) draw(true); }, () => {});
+}
 
 // ---------- The script, by hand ----------
 /** What was typed and not saved yet, by video. It survives going to another screen. */
@@ -689,35 +834,104 @@ function scriptEditor(v, script, { did, again, approve, after, watch, head }) {
 }
 
 // ---------- Channels ----------
-function channelsScreen() {
+/** A simple mark for each network, drawn here. */
+const NETWORK_MARKS = { youtube: '<rect x="1.500" y="4.500" width="21" height="15" rx="4.500" fill="#E0202B"/><path d="m10 8.700 5.500 3.300-5.500 3.300z" fill="#fff"/>', tiktok: '<rect x="1.500" y="1.500" width="21" height="21" rx="6" fill="#101014" stroke="#55555c"/><path d="M13 6v8.700a2.800 2.800 0 1 1-2.800-2.800M13 6c.3 2.400 1.800 3.700 4 3.900" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>', instagram: '<rect x="1.500" y="1.500" width="21" height="21" rx="6" fill="#C22D7E"/><rect x="6" y="6" width="12" height="12" rx="3.500" fill="none" stroke="#fff" stroke-width="1.800"/><circle cx="12" cy="12" r="2.700" fill="none" stroke="#fff" stroke-width="1.800"/>' };
+const networkMark = (platform) => el("img", { className: "network", src: drawing(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">${NETWORK_MARKS[platform] ?? ""}</svg>`), alt: "" });
+function swatchOf(colors) { const s = el("span", { className: "swatch", ariaHidden: "true" }); s.append(...colors.slice(0, 4).map((c) => { const b = el("i"); b.style.background = c; return b; })); return s; }
+/** The picture of a channel: the one of its account, the one the launch kit drew, or the colors of its group. */
+const channelPhoto = (g, { photo, drawing: svg } = {}, className = "") => el("span", { className: `face-of ${className}` }, photo || svg ? el("img", { src: photo ?? drawing(svg), alt: "" }) : swatchOf(g.colors));
+const channelParts = (now) => el("div", { className: "seg", role: "navigation", ariaLabel: T`Channels` }, [["channels", T`Social networks`], ["channels/groups", T`Groups and styles`]].map(([hash, name]) => el("a", { href: `#${hash}`, ...(now === hash ? { ariaCurrent: "page" } : {}) }, name)));
+
+/** The accounts of the channels in each network. */
+async function channelsScreen() {
+  const v0 = visit; let d = await api("networks"), tries = 0; if (v0 !== visit) return;
+  const groupOf = (id) => activeOnes().find((g) => g.channels.some((c) => c.id === id)), list = el("div", { className: "stack" });
+  const redraw = async () => { if (v0 !== visit) return; d = await api("networks"); if (v0 === visit) { draw(); follow(); } };
+  const HOW = { kids: T`Say whether the videos are made for kids.`, hand: T`Waits for you to publish`, private: T`Goes up as private after your approval`, unlisted: T`Goes up as unlisted after your approval`, public: T`Goes out to everyone after your approval` };
+  function connected(n, x) {
+    const label = `${n.name}, ${x.name}, ${languageName(x.language)}`, setup = T`Set up`;
+    return el("li", { className: "holder" }, el("span", { className: "face-of big" }, channelPhoto(groupOf(x.channel), { photo: x.photo, drawing: d.pictures[x.channel]?.drawing }), networkMark(n.platform)),
+      el("div", { className: "who-is" }, el("h3", {}, x.name), el("p", { className: "hint" }, x.name.toLowerCase() === x.title.toLowerCase() ? languageName(x.language) : `${x.title} · ${languageName(x.language)}`),
+        el("p", { className: "goes-out" }, el("span", { className: `badge ${x.how === "kids" ? "waiting" : "good"}` }, x.how === "kids" ? T`One answer missing` : T`Connected`), el("span", {}, x.how === "plan" ? n.platform === "youtube" ? T`Goes up as private and opens on its date` : T`Goes out on the date of the plan` : HOW[x.how]))),
+      el("div", { className: "options" }, x.posts && el("a", { className: "button", href: `#posts/${encodeURIComponent(x.channel)}`, ariaLabel: `${T`Posts`}: ${x.title}` }, T`Posts`),
+        n.through ? el("button", { type: "button", className: "quiet", ariaLabel: `${setup}: ${label}`, onclick: () => connectDialog(d, { platform: n.platform, channel: x.channel, language: x.language, now: x.name }, redraw) }, setup) : el("a", { className: `button ${x.how === "kids" ? "" : "quiet"}`, href: `#accounts/${encodeURIComponent(x.channel)}`, ariaLabel: `${setup}: ${label}` }, setup)));
+  }
+  function draw() {
+    const f = list.contains(document.activeElement) && document.activeElement.ariaLabel;
+    list.replaceChildren(...d.networks.map((n) => {
+      const on = n.places, count = !on.length ? T`No account connected` : on.length === 1 ? T`1 account connected` : T`${on.length} accounts connected`;
+      return el("section", { className: "card" }, el("div", { className: "network-top" }, networkMark(n.platform), el("div", {}, el("h2", {}, n.name), el("p", { className: "hint" }, n.platform === "youtube" ? T`${count} · videos and Shorts` : on.length && n.through ? T`${count} through ${n.through}` : count)), !on.length && el("button", { type: "button", ariaLabel: `${T`Connect`}: ${n.name}`, onclick: () => connectDialog(d, { platform: n.platform }, redraw) }, T`Connect`)),
+        on.length > 0 && el("ul", { className: "holders" }, on.map((x) => connected(n, x))));
+    }));
+    if (f) list.querySelector(`[aria-label="${CSS.escape(f)}"]`)?.focus({ preventScroll: true });
+  }
+  /** The pictures may still be coming. */
+  function follow() { if (d.looking && tries++ < 10) repeatLater(2000, async () => { if (v0 !== visit) return; try { d = await api("networks"); } catch { return; } if (v0 === visit) { draw(); follow(); } }); }
+  const any = activeOnes().some((g) => g.channels.length);
+  screen.replaceChildren(el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Channels`), el("p", { className: "hint" }, T`Your accounts in each social network.`)), any && el("button", { type: "button", className: "primary", onclick: () => connectDialog(d, {}, redraw) }, T`Connect account`)), channelParts("channels"),
+    any ? list : el("section", { className: "card body" }, el("p", {}, T`Create a channel first. Then connect its accounts here.`), el("div", {}, el("a", { className: "button primary", href: "#channels/groups" }, T`Groups and styles`))));
+  draw(); follow();
+}
+/** Connects an account to a channel. YouTube asks on its own page; TikTok and Instagram come from Buffer. "now" is the name of the one in use. */
+function connectDialog(d, at, redraw) {
+  const channels = activeOnes().flatMap((g) => g.channels), fixed = Boolean(at.now), nets = d.networks, S = { platform: at.platform ?? nets[0].platform, account: null };
+  const channel = el("select", { onchange: () => { fillLanguages(); show(); } }, channels.map((c) => el("option", { value: c.id, selected: c.id === at.channel }, c.name))), language = el("select", { onchange: () => show() }), accounts = el("div"), net = () => nets.find((n) => n.platform === S.platform);
+  const fillLanguages = () => { const mine = channels.find((c) => c.id === channel.value)?.languages ?? []; language.replaceChildren(...[...new Set([at.channel === channel.value && at.language, ...mine, ...Object.keys(options.languages)].filter(Boolean))].map((l) => el("option", { value: l, selected: l === (at.channel === channel.value ? at.language : mine[0]) }, languageName(l)))); };
+  let found = null;
+  async function show() {
+    const n = net(), mine = S.platform; S.account = null;
+    if (n.missing) return accounts.replaceChildren(el("p", { className: "hint" }, n.through ? T`Connect Buffer first, on the Posts screen.` : T`Needs setup: ${known(n.missing)}. The steps are in the README, under "Publish on ${n.name}".`), ...(n.through ? [el("a", { className: "button", href: "#posts", onclick: () => dialog.close() }, T`Open Posts`)] : []));
+    if (!n.through) return accounts.replaceChildren(el("p", { className: "hint" }, T`YouTube opens to ask for your permission. Choose the channel there.`));
+    accounts.replaceChildren(el("p", { className: "hint", role: "status" }, T`Looking for the accounts in Buffer…`));
+    try { found ??= await api("networks/outside"); } catch (e) { if (mine === S.platform) accounts.replaceChildren(el("p", { className: "error", role: "alert" }, e.message)); return; }
+    if (mine !== S.platform) return;
+    const l = found.filter((x) => x.platform === mine), own = l.find((x) => x.used.some((u) => u.channel === at.channel && u.language === at.language)); S.account = own?.id ?? null;
+    accounts.replaceChildren(l.length ? cards(T`Account in Buffer`, l.map((x) => { const other = x.used.find((u) => u.channel !== channel.value || u.language !== language.value); return { value: x.id, name: x.name, off: x.problem && known(x.problem), hint: x === own ? T`In use` : other ? T`Used by ${`${other.title}, ${languageName(other.language)}`}` : null }; }), S.account, (id) => { S.account = id; touched = true; }) : el("p", { className: "hint" }, T`This network isn't in Buffer yet.`));
+  }
+  fillLanguages();
+  openDialog(fixed ? `${net().name}: ${at.now}` : T`Connect account`, [
+    !fixed && cards(T`Social network`, nets.map((n) => ({ value: n.platform, name: n.name, face: networkMark(n.platform) })), S.platform, (p) => { S.platform = p; show(); }),
+    !fixed && field(T`Channel`, channel), !fixed && field(T`Language of the videos`, language), accounts,
+  ], async () => {
+    const n = net(), where = { platform: S.platform, language: language.value }, route = `accounts/${encodeURIComponent(channel.value)}`;
+    if (n.missing) throw new Error(n.through ? T`Connect Buffer first, on the Posts screen.` : `${known(n.missing)}.`);
+    if (!n.through) { const { url } = await api(`${route}/connect`, where); location.href = url; return new Promise(() => {}); }
+    if (!S.account) throw new Error(T`Choose the account.`);
+    await api(`${route}/link`, { ...where, account: S.account }); return T`${found.find((x) => x.id === S.account).name} is connected.`;
+  }, fixed && (async () => {
+    if (!confirm(T`Disconnect ${at.now}? Published videos stay on ${net().name}.`)) return;
+    try { await api(`accounts/${encodeURIComponent(at.channel)}/disconnect`, { platform: at.platform, language: at.language }); await redraw(); notify(T`${at.now} was disconnected.`); } catch (e) { notify(e.message); }
+  }), redraw, { save: fixed ? T`Save` : T`Connect`, other: T`Disconnect` });
+  show();
+}
+async function groupsScreen() {
+  const v0 = visit; let pictures = {}; try { ({ pictures } = await api("networks")); } catch { /* the colors take the place of the pictures */ } if (v0 !== visit) return;
   const groups = activeOnes(), outside = options.groups.flatMap((g) => g.archived ? [{ kind: "groups", id: g.id, name: g.name, hint: T`group and its channels` }] : g.channels.filter((c) => c.archived).map((c) => ({ kind: "channels", id: c.id, name: c.name, hint: T`channel in ${g.name}` })));
   const archiveItem = async (kind, id, name, yes) => {
-    try { await api(`${kind}/${encodeURIComponent(id)}/archive`, { archived: yes }); await reload(); channelsScreen(); notify(yes ? T`${name} was archived.` : T`${name} was restored.`, yes ? () => archiveItem(kind, id, name, false) : null); }
+    try { await api(`${kind}/${encodeURIComponent(id)}/archive`, { archived: yes }); await reload(); groupsScreen(); notify(yes ? T`${name} was archived.` : T`${name} was restored.`, yes ? () => archiveItem(kind, id, name, false) : null); }
     catch (e) { notify(e.message); }
   };
   screen.replaceChildren(
-    el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Channels`), el("p", { className: "hint" }, T`The group sets the style. Its channels follow it.`)), el("button", { type: "button", className: "primary", onclick: () => groupDialog() }, T`New group`)),
+    el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Channels`), el("p", { className: "hint" }, T`The group sets the style. Its channels follow it.`)), el("button", { type: "button", className: "primary", onclick: () => groupDialog() }, T`New group`)), channelParts("channels/groups"),
     ...(groups.length ? groups.map((g) => {
-      const swatch = el("span", { className: "swatch", ariaHidden: "true" }), bands = g.colors.slice(0, 4);
-      swatch.append(...bands.map((c) => { const b = el("i"); b.style.background = c; return b; }));
       return el("section", { className: "card" },
-        el("div", { className: "row group-top" }, swatch, el("div", {}, el("h2", {}, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: T`Add channel to ${g.name}`, onclick: () => channelDialog(g) }, T`Add channel`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, T`Edit`))),
-        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.style ? ` · ${styleOf(c.style)?.name ?? T`own style`}` : c.tone || c.visual ? ` · ${T`own style`}` : ""}`)), el("div", { className: "options" }, el("a", { className: "button", href: `#kit/${encodeURIComponent(c.id)}`, ariaLabel: T`Launch kit for ${c.name}` }, T`Launch kit`), el("a", { className: "button", href: `#accounts/${encodeURIComponent(c.id)}`, ariaLabel: T`Publishing for ${c.name}` }, T`Publishing`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, T`Edit`)))) : el("li", {}, el("p", { className: "hint" }, T`No channels yet.`))));
+        el("div", { className: "row group-top" }, swatchOf(g.colors), el("div", {}, el("h2", {}, g.name), el("p", { className: "hint" }, g.tone)), el("div", { className: "options" }, el("button", { type: "button", ariaLabel: T`Add channel to ${g.name}`, onclick: () => channelDialog(g) }, T`Add channel`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit group ${g.name}`, onclick: () => groupDialog(g, archiveItem) }, T`Edit`))),
+        el("ul", { className: "channels" }, g.channels.length ? g.channels.map((c) => el("li", {}, el("div", { className: "with-photo" }, channelPhoto(g, pictures[c.id]), el("div", {}, el("h3", {}, c.name), el("p", { className: "hint" }, `${c.languages.map(languageName).join(", ")} · ${c.platforms.map((d) => options.platforms[d]?.name ?? d).join(", ")}${c.style ? ` · ${styleOf(c.style)?.name ?? T`own style`}` : c.tone || c.visual ? ` · ${T`own style`}` : ""}`))), el("div", { className: "options" }, el("a", { className: "button", href: `#kit/${encodeURIComponent(c.id)}`, ariaLabel: T`Launch kit for ${c.name}` }, T`Launch kit`), el("button", { type: "button", className: "quiet", ariaLabel: T`Edit channel ${c.name}`, onclick: () => channelDialog(g, c, archiveItem) }, T`Edit`)))) : el("li", {}, el("p", { className: "hint" }, T`No channels yet.`))));
     }) : [el("div", { className: "card body" }, el("p", {}, T`Create the first group, such as Cooking or Technology, and put your channels in it.`))]),
-    ...(outside.length ? [el("details", {}, el("summary", {}, T`Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.hint)), el("button", { type: "button", ariaLabel: T`Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, T`Restore`)))))] : []),
+    ...(outside.length ? [el("details", {}, el("summary", {}, T`Archived (${outside.length})`), el("ul", { className: "channels card" }, outside.map((x) => el("li", {}, el("div", {}, x.name, el("p", { className: "hint" }, x.hint)), el("div", { className: "options" }, el("button", { type: "button", className: "quiet", ariaLabel: T`Delete ${x.name}`, onclick: async () => { if (!confirm(T`Delete ${x.name} for good? This can't be undone.`)) return; try { await api(`${x.kind}/${encodeURIComponent(x.id)}/delete`, {}); await reload(); await groupsScreen(); notify(T`${x.name} was deleted.`); } catch (e) { notify(e.message); } } }, T`Delete`), el("button", { type: "button", ariaLabel: T`Restore ${x.name}`, onclick: () => archiveItem(x.kind, x.id, x.name, false) }, T`Restore`))))))] : []),
   );
 }
 
 /** True while the open form has changes that weren't saved. */
 let touched = false;
 const canLeave = () => !((dialog.open && touched) || touchedDeck) || confirm(T`Discard your changes?`);
-function openDialog(title, fields, saveForm, archive, redraw = channelsScreen) {
+function openDialog(title, fields, saveForm, archive, redraw = groupsScreen, { save = T`Save`, other = T`Archive` } = {}) {
   touched = false;
-  const error = el("p", { className: "error", role: "alert" }), button = el("button", { type: "submit", className: "primary" }, T`Save`);
+  const error = el("p", { className: "error", role: "alert" }), button = el("button", { type: "submit", className: "primary" }, save);
   const closeDialog = () => { if (canLeave()) dialog.close(); };
   dialog.replaceChildren(el("form", { noValidate: true, oninput: () => { touched = true; }, onsubmit: (e) => { e.preventDefault(); busy(button, error, async () => { const text = await saveForm(); dialog.close(); await reload(); redraw(); notify(text); }); } },
     el("div", { className: "body" }, el("h2", { id: "dialog-title" }, title), fields, error),
-    el("div", { className: "footer" }, archive ? el("div", {}, el("button", { type: "button", className: "quiet", onclick: () => { dialog.close(); archive(); } }, T`Archive`)) : el("div"), el("div", { className: "options" }, el("button", { type: "button", onclick: closeDialog }, T`Cancel`), button))));
+    el("div", { className: "footer" }, archive ? el("div", {}, el("button", { type: "button", className: "quiet", onclick: () => { dialog.close(); archive(); } }, other)) : el("div"), el("div", { className: "options" }, el("button", { type: "button", onclick: closeDialog }, T`Cancel`), button))));
   dialog.oncancel = (e) => { e.preventDefault(); closeDialog(); };
   dialog.showModal();
   dialog.querySelector("input[type=text], textarea")?.focus();
@@ -891,7 +1105,7 @@ async function kitScreen(id, language = "") {
     await kitScreen(id, d.language); notify(T`The kit is ready.`); screen.focus();
   });
   const pick = d.languages.length > 1 && choice(T`Language`, d.languages.map((l) => ({ value: l, name: languageName(l) })), [d.language], { changed: ([l]) => { location.hash = `kit/${encodeURIComponent(id)}/${l}`; } });
-  const top = el("div", {}, el("a", { className: "back", href: "#channels" }, T`Back to channels`), el("h1", {}, T`Launch kit: ${d.name}`), el("p", { className: "hint" }, T`You open the accounts. What to paste and upload is here.`));
+  const top = el("div", {}, el("a", { className: "back", href: "#channels/groups" }, T`Back to channels`), el("h1", {}, T`Launch kit: ${d.name}`), el("p", { className: "hint" }, T`You open the accounts. What to paste and upload is here.`));
   const maker = el("section", { className: "card body" }, !k && el("p", {}, T`Get names, handles, profile texts, a picture, a cover and ideas for the first videos, for YouTube, TikTok and Instagram.`), pick, el("div", {}, go), status, error);
   const list = (items, what, at = "") => el("ul", { className: "copies" }, items.map((x) => el("li", {}, el("span", {}, at + x), copyButton(x, what))));
   const image = (svg, alt, cssClass, name, help) => { const problem = el("p", { className: "error", role: "alert" }), b = el("button", { type: "button", onclick: () => busy(b, problem, () => savePng(svg, name)) }, T`Download ${lower(alt)}`); return el("div", { className: "fields" }, el("h3", {}, alt), el("img", { className: cssClass, src: drawing(svg), alt: T`${alt} for ${d.name}` }), el("p", { className: "hint" }, help), el("div", {}, b), problem); };
@@ -997,7 +1211,8 @@ async function videosScreen() {
 /** On a phone, what is set up once stays behind one button of the menu. */
 function settingsScreen() {
   const item = (hash, name, text) => { const icon = document.querySelector(`nav a[href="#${hash}"] svg`).cloneNode(true); return el("li", { className: "linked" }, el("span", { className: "ic" }, icon), el("div", {}, el("h3", {}, el("a", { href: `#${hash}` }, name)), el("p", { className: "hint" }, text))); };
-  screen.replaceChildren(el("h1", {}, T`Settings`), el("section", { className: "card" }, el("ul", { className: "channels setup-list" }, item("posts", T`Posts`, T`What goes out on each day`), item("channels", T`Channels`, T`The channels, their languages and accounts`), item("styles", T`Styles`, T`How the videos are drawn`), item("ais", T`AIs`, T`Who writes, draws and reviews`))));
+  screen.replaceChildren(el("h1", {}, T`Settings`), el("section", { className: "card" }, el("ul", { className: "channels setup-list" }, item("posts", T`Posts`, T`What goes out on each day`), item("channels", T`Channels`, T`The channels, their languages and accounts`), item("styles", T`Styles`, T`How the videos are drawn`), item("ais", T`AIs`, T`Who writes, draws and reviews`),
+    el("li", { className: "linked" }, el("span", { className: "ic" }, document.querySelector("#theme svg").cloneNode(true)), el("div", {}, el("h3", {}, el("button", { type: "button", popoverTargetElement: document.getElementById("appearance") }, T`Theme`)), el("p", { className: "hint" }, T`Light, dark and the colors of the screens`))))));
 }
 
 // ---------- Queue ----------
@@ -1032,7 +1247,7 @@ function economyCard(changed) {
   function draw() {
     const f = document.activeElement, focus = card.contains(f) && (f.dataset.key ?? f.value), e = options.flow.economy, off = !e.on && e.problem;
     card.replaceChildren(...[el("label", { className: "switch" }, el("span", {}, el("b", {}, T`Economy mode`), el("small", {}, T`Uses free AIs and waits when they are crowded. It takes longer and saves your plan.`)), el("input", { type: "checkbox", role: "switch", "data-key": "economy", checked: e.on, disabled: Boolean(off), onchange: (x) => send({ on: x.target.checked }) })),
-      e.problem && el("p", { className: "hint problem" }, known(e.problem), " ", el("a", { href: "#ais" }, T`Open AIs`)),
+      e.problem && el("p", { className: "hint problem" }, known(e.problem), " ", el("a", { href: "#ais/list" }, T`Open AIs`)),
       e.on && !e.problem && el("div", { className: "in" }, el("fieldset", {}, el("legend", {}, T`What goes to the free AIs`), el("div", { className: "opts" }, roles.map(([k, name, hint]) => el("label", { className: "opt" },
         el("input", { type: "checkbox", "data-key": `eco ${k}`, checked: e.roles.includes(k), disabled: k === "script", onchange: (x) => send({ roles: x.target.checked ? [...e.roles, k] : e.roles.filter((r) => r !== k) }) }), el("span", {}, el("b", {}, name), el("small", {}, hint)), el("i", { className: "mark" }, iconOf("check")))))),
         cards(T`If they are all crowded`, [{ value: "hour", name: T`Wait 1 hour`, hint: e.then ? T`Then ${e.then} does it` : T`Then it asks you` }, { value: "day", name: T`Wait until it works`, hint: T`It may take a day` }, { value: "ask", name: T`Ask me`, hint: T`The video stops there` }], e.wait, (wait) => send({ wait })), left)].filter(Boolean));
@@ -1127,7 +1342,7 @@ async function queueScreen(tab) {
       };
       list.append(...line.map((v, i) => {
         const time = el("p", { className: "hint" }), grip = icon(`grip ${v.id}`, "grip", T`Drag ${nameOf(v)}. With the keyboard, use the up and down arrows.`), first = T`Make first`; grip.classList.add("grip"); times.set(v.id, time);
-        const row = el("li", {}, grip, el("span", { className: "place" }, String(i + 1)), el("div", {}, title(v), time), el("div", { className: "moves" },
+        const row = el("li", {}, grip, el("span", { className: "spot" }, String(i + 1)), el("div", {}, title(v), time), el("div", { className: "moves" },
           i > 0 && el("button", { type: "button", className: "quiet first", "data-key": `first ${v.id}`, ariaLabel: `${first}: ${nameOf(v)}`, onclick: () => move(v, 0, T`${nameOf(v)} is next.`, `down ${v.id}`) }, first),
           icon(`up ${v.id}`, "up", T`Move up: ${nameOf(v)}`, () => move(v, i - 1, "", `${i === 1 ? "down" : "up"} ${v.id}`), { disabled: !i }),
           icon(`down ${v.id}`, "down", T`Move down: ${nameOf(v)}`, () => move(v, i + 1, "", `${i === line.length - 2 ? "up" : "down"} ${v.id}`), { disabled: i === line.length - 1 }),
@@ -1162,7 +1377,7 @@ async function queueScreen(tab) {
       type: "button", role: "tab", id: `tab-${k}`, "data-key": `tab ${k}`, ariaSelected: String(k === queueTab), "aria-controls": "panel", tabIndex: k === queueTab ? 0 : -1, ariaLabel: `${name}, ${videoCount(counts[k])}`, onclick: () => show(k),
       onkeydown: (e) => { const to = { ArrowRight: (i + 1) % TABS.length, ArrowLeft: (i + TABS.length - 1) % TABS.length, Home: 0, End: TABS.length - 1 }[e.key]; if (to !== undefined) { e.preventDefault(); show(TABS[to][0]); } },
     }, el("span", {}, name), el("b", { className: `count${k === "approve" && counts[k] ? " call" : ""}` }, number(counts[k])))));
-    screen.replaceChildren(el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Queue`), el("p", { className: "hint" }, T`Prepare several videos at once and choose the order they are created in.`)), el("div", { className: "top-actions" }, el("button", { type: "button", "data-key": "bring", onclick: scriptsDialog }, T`Bring ready scripts`), el("button", { type: "button", className: "primary", "data-key": "add", onclick: topicsDialog }, T`Add topics`))),
+    screen.replaceChildren(el("div", { className: "row" }, el("div", {}, el("h1", {}, T`Queue`), el("p", { className: "hint" }, T`Prepare several videos at once and choose the order they are created in.`)), el("div", { className: "top-actions" }, el("button", { type: "button", "data-key": "bring", onclick: () => scriptsDialog() }, T`Bring ready scripts`), el("button", { type: "button", className: "primary", "data-key": "add", onclick: topicsDialog }, T`Add topics`))),
       tabs, el("div", { role: "tabpanel", id: "panel", "aria-labelledby": `tab-${queueTab}` }, panels[queueTab](), settings[queueTab] ??= queueTab === "preparing" ? preparingSettings() : generalSteps(PARTS[queueTab], () => delete settings.preparing)));
     before = signature(); live();
     if (inside) inside.focus({ preventScroll: true });
@@ -1180,7 +1395,7 @@ async function queueScreen(tab) {
   /** Many topics at once. What isn't asked here is the same as in New video. */
   function topicsDialog() {
     const groups = activeOnes().filter((g) => g.channels.length), channels = groups.flatMap((g) => g.channels);
-    if (!channels.length) { location.hash = "channels"; return; }
+    if (!channels.length) { location.hash = "channels/groups"; return; }
     const r = saved(), topics = el("textarea", { rows: 7, placeholder: T`Why ice floats` }), count = el("p", { className: "hint", role: "status" });
     const channel = el("select", {}, groups.map((g) => el("optgroup", { label: g.name }, g.channels.map((c) => el("option", { value: c.id, selected: c.id === r.channel }, c.name))))), styleSlot = el("div"), current = () => channels.find((c) => c.id === channel.value);
     const kinds = [["code", T`Animation`], ["satellite", T`Satellite and museum`]], scenes = el("select", {}, kinds.map(([value, name]) => el("option", { value, selected: value === r.scenes }, name)));
@@ -1217,9 +1432,9 @@ async function queueScreen(tab) {
   /** Files such as rome-01-roads.json are of one subject, which the plan uses to mix them. */
   const subjectOf = (name) => { const s = /^(.+?)[-_ ]+\d+(?!\d)/.exec(name)?.[1].replace(/[-_]+/g, " ").trim() ?? ""; return s && (s[0].toUpperCase() + s.slice(1)).slice(0, 60); };
   /** Scripts written outside the factory. They are checked when the files arrive, and again when the style changes. */
-  function scriptsDialog() {
+  function scriptsDialog(first) {
     const groups = activeOnes().filter((g) => g.channels.length), channels = groups.flatMap((g) => g.channels);
-    if (!channels.length) { location.hash = "channels"; return; }
+    if (!channels.length) { location.hash = "channels/groups"; return; }
     const r = saved(), channel = el("select", {}, groups.map((g) => el("optgroup", { label: g.name }, g.channels.map((c) => el("option", { value: c.id, selected: c.id === r.channel }, c.name))))), styleSlot = el("div"), current = () => channels.find((c) => c.id === channel.value);
     const spoken = el("select", {}, languageItems().map((i) => el("option", { value: i.value }, i.name))), slot = el("div"), nets = el("div"), list = el("div", { className: "bringing" }), approved = el("input", { type: "checkbox", role: "switch", checked: true }), approvedHint = el("small");
     // files: { name, script, found, on, open }. "found" is what the factory said about it.
@@ -1293,8 +1508,9 @@ async function queueScreen(tab) {
     }, null, redrawQueue);
     const submit = dialog.querySelector("button[type=submit]"); dialog.querySelector("h2").tabIndex = -1;
     for (const kind of ["dragover", "dragleave", "drop"]) drop.addEventListener(kind, (e) => { e.preventDefault(); drop.classList.toggle("over", kind === "dragover"); if (kind === "drop") take(e.dataTransfer.files); });
-    draw(); pickButton.focus();
+    draw(); if (first) take([first]); else pickButton.focus();
   }
+  if (ready) { const { name, script } = ready; ready = null; scriptsDialog(new File([JSON.stringify(script)], name)); }
   if (location.hash === "#queue") { history.replaceState(null, "", `#queue/${queueTab}`); address = location.href; }
   draw(); updateCount(now.videos); watch();
 }
@@ -1485,7 +1701,7 @@ async function videoScreen(id, tab) {
     const { name } = faceOf(p.providers[role] ?? ""), left = v.scenes.filter((c) => c.drawn && !c.ready).length, some = k === "scenes" && left > 0 && left < v.scenes.length, then = role && !noBudget && v.then && aiById(v.then)?.provider !== p.providers[role] ? aiById(v.then) : null;
     return el("div", { className: "part-of stopped", role: "alert" }, el("div", {}, el("h2", {}, !failed ? T`Stopped` : !role ? T`Stopped at ${lower(STEPS[v.step])}` : some && left === 1 ? T`${name} couldn't draw 1 of the ${v.scenes.length} scenes` : some ? T`${name} couldn't draw ${left} of the ${v.scenes.length} scenes` : T`${name} couldn't finish this step`), some && failed && el("p", {}, T`The scenes that are ready stay.`), el("p", { className: failed ? "hint" : "" }, failed ? text : T`This video stopped halfway. What was already done is saved.`)),
       noBudget && field(T`New spending limit, in dollars`, ceiling, T`This is the total for this video, including what was already spent.`), error,
-      el("div", { className: "foot" }, /AIs screen/.test(detail) && (noBudget || !role) && el("a", { className: "button quiet", href: "#ais" }, T`Open AIs`), failed && role && !noBudget && tryButton(k, T`Choose another AI`), !failed ? resume("primary", T`Resume`) : noBudget ? resume("primary", T`Change the limit and resume`) : then ? [resume(""), button(some ? T`Hand the ${left} left to ${aiName(then)}` : T`Hand it to ${aiName(then)}`, () => api(`${route}/pass`, { ai: then.id }), T`Resuming from where it stopped.`, "primary")] : resume("primary")));
+      el("div", { className: "foot" }, /AIs screen/.test(detail) && (noBudget || !role) && el("a", { className: "button quiet", href: "#ais/list" }, T`Open AIs`), failed && role && !noBudget && tryButton(k, T`Choose another AI`), !failed ? resume("primary", T`Resume`) : noBudget ? resume("primary", T`Change the limit and resume`) : then ? [resume(""), button(some ? T`Hand the ${left} left to ${aiName(then)}` : T`Hand it to ${aiName(then)}`, () => api(`${route}/pass`, { ai: then.id }), T`Resuming from where it stopped.`, "primary")] : resume("primary")));
   }
   const soon = (text) => part(el("p", {}, text));
 
@@ -1910,21 +2126,91 @@ appearancePanel();
 // The fixed texts of index.html.
 document.querySelectorAll("nav a").forEach((a) => { a.querySelector("span").textContent = { "#today": T`Today`, "#settings": T`Settings`, "#new": T`New video`, "#queue": T`Queue`, "#videos": T`Videos`, "#posts": T`Posts`, "#channels": T`Channels`, "#styles": T`Styles`, "#ais": T`AIs` }[a.hash]; });
 document.querySelector("nav").ariaLabel = T`Screens`;
-document.querySelector(".header button").textContent = document.getElementById("appearance").ariaLabel = T`Theme`;
-document.getElementById("language").ariaLabel = T`Language of the screens`;
+for (const id of ["theme", "appearance"]) document.getElementById(id).ariaLabel = T`Theme`;
+document.getElementById("theme").title = T`Theme`;
+{
+  const names = { en: "English", ...Object.fromEntries(Object.entries(dictionaries).map(([k, d]) => [k, d.name])) }, short = (k) => k.split("-")[0].toUpperCase(), button = document.getElementById("language"), menu = document.getElementById("languages");
+  button.querySelector("span").textContent = short(locale); button.title = menu.ariaLabel = T`Language of the screens`; button.ariaLabel = `${T`Language of the screens`}: ${names[locale]}`;
+  // The texts are read once, so the page opens again in the new language.
+  menu.append(...Object.entries(names).map(([k, name]) => el("button", { type: "button", role: "menuitemradio", ariaChecked: String(k === locale), lang: k, onclick: () => { menu.hidePopover(); if (k === locale) return; try { localStorage.setItem(LANGUAGE, k); } catch { /* no space: stays as it is */ } location.reload(); } }, el("span", { ariaHidden: "true" }, short(k)), name)));
+  const all = [...menu.children];
+  menu.addEventListener("toggle", (e) => { if (e.newState === "open") menu.querySelector("[aria-checked=true]").focus(); });
+  menu.addEventListener("keydown", (e) => { const i = all.indexOf(document.activeElement), to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key]; if (to === undefined) return; e.preventDefault(); all.at(to % all.length).focus(); });
+}
+
+// ---------- What is being done now ----------
+const SENDS = "M12 16V5M7 10l5-5 5 5M5 19h14", FLASK = "M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.800 3h10.400a2 2 0 0 0 1.800-3l-5-9V3", REDOES = "M19 12a7 7 0 1 1-2.100-5M19 4v4h-4", PAUSED = "M9 6v12M15 6v12";
+const TRIES = { script: T`Another script`, line: T`Another line`, drawing: T`Another drawing`, review: T`Another review` }, KINDS_OF_TEST = { text: T`Text`, media: T`Picture and video`, translation: T`Translation`, review: T`Review` };
+/** Each thing in words: name, what is happening, how long is left, the picture of it and where it opens. */
+function inWords(x) {
+  const video = `#video/${encodeURIComponent(x.id)}`, parts = x.total && T`${x.done} of ${x.total} answers`;
+  if (x.kind === "video") { const p = x.work?.part; return { name: x.name, text: x.what === "scenes" && p ? T`Scenes: ${p.done} of ${p.total}` : STEPS[x.what], left: x.work && ahead(x.work.stops ? x.work.next : x.work.left), percent: x.work?.percent, href: video }; }
+  if (x.kind === "post") return { name: x.name, text: x.what ? T`Sending to ${x.what}` : T`Finishing up`, icon: SENDS, href: video };
+  if (x.kind === "try") return { name: x.name, text: TRIES[x.what], icon: REDOES, href: video };
+  if (x.kind === "kit") return { name: x.name, text: T`Launch kit`, icon: REDOES, href: `#kit/${encodeURIComponent(x.id)}` };
+  return { name: T`AI test: ${KINDS_OF_TEST[x.what]}`, text: parts, icon: FLASK, href: "#ais/test" };
+}
+/** The circle fills with the progress. Without a known progress, it shows what kind of work it is. */
+function ring(x, still = false) {
+  const e = el("span", { className: `ring${still ? "" : " live"}`, ariaHidden: "true" }, x.percent === undefined ? typeof x.icon === "string" ? drawIcon(x.icon) : x.icon : el("span", {}, percent(x.percent / 100)));
+  e.style.setProperty("--p", x.percent ?? 0); return e;
+}
+const doingBox = document.getElementById("doing"), doingButtons = document.querySelectorAll("button.doing"), WORK_PAGES = 5000;
+let work = null, workSeen = "", workTimer;
+function lookAgain(ms) { clearTimeout(workTimer); workTimer = setTimeout(look, ms); }
+async function look() {
+  clearTimeout(workTimer);
+  if (document.hidden) return;
+  let answer = null;
+  try { const r = await fetch("/api/doing"); if (r.ok) answer = await r.json(); } catch { /* the factory is closed: says so */ }
+  const seen = JSON.stringify(answer);
+  if (seen !== workSeen || !doingButtons[0].firstChild) { workSeen = seen; work = answer; drawWork(); }
+  lookAgain(answer?.now.length ? WORK_PAGES : 3 * WORK_PAGES);
+}
+function drawWork() {
+  const l = work?.now.map(inWords) ?? [], first = l[0], line = work?.line ?? 0, resting = work && (work.until || work.paused), many = l.length > 1 || line > 0;
+  const lineText = line ? T`${number(line)} in line` : null, rest = work?.until ? T`Back around ${hour(work.until)}` : null;
+  const [icon, name, text, short] = first ? [ring(first), first.name, many ? [l.length > 1 && T`+${l.length - 1} now`, lineText].filter(Boolean).join(" · ") : [first.text, first.left].filter(Boolean).join(" · "), l.length > 1 ? T`${l.length} now` : first.left ?? T`Working`]
+    : !work ? [ring({ icon: iconOf("alert") }, true), T`No answer`, T`Check that the factory is open`, T`No answer`]
+    : resting && line ? [ring({ icon: PAUSED }, true), work.until ? T`Claude plan resting` : T`Line paused`, [rest, lineText].filter(Boolean).join(" · "), T`Paused`]
+    : line ? [ring({ icon: iconOf("clock") }, true), T`Waiting to start`, lineText, lineText]
+    : [ring({ icon: iconOf("check") }, true), T`All quiet`, work.ready ? T`${number(work.ready)} ready to create` : T`Nothing in line`, T`All quiet`];
+  doingButtons.forEach((b, i) => { b.title = b.ariaLabel = [name, text].filter(Boolean).join(". "); b.classList.toggle("many", Boolean(first && many)); b.classList.toggle("quiet-now", Boolean(work && !first && !line)); b.replaceChildren(i ? icon.cloneNode(true) : icon, i ? el("span", {}, short) : el("span", {}, el("b", {}, name), el("small", {}, text))); });
+  if (doingBox.open) drawList(l);
+}
+function drawList(l) {
+  const focused = doingBox.contains(document.activeElement) ? document.activeElement.dataset.key : null, close = el("button", { type: "button", className: "quiet", "data-key": "close", onclick: () => doingBox.close() }, T`Close`), { next = [], line = 0, paused, until } = work ?? {};
+  const row = (key, icon, x) => el("li", {}, el("a", { href: x.href, "data-key": `${key} ${x.href}`, onclick: () => doingBox.close() }, icon, el("span", {}, el("b", {}, x.name), el("small", {}, [x.text, x.left && T`about ${x.left} left`].filter(Boolean).join(" · ")))));
+  const starts = (v, i) => ({ name: v.name, href: `#video/${encodeURIComponent(v.id)}`, text: v.free ? T`Waiting for a free AI` : until ? T`Back around ${hour(until)}` : paused ? T`Line paused` : v.start ? T`Starts in about ${ahead(v.start)}` : T`In line` });
+  doingBox.replaceChildren(el("div", { className: "row" }, el("h2", { id: "doing-title" }, l.length ? T`Working now` : T`All quiet`), close),
+    ...[l.length > 0 && el("ul", {}, l.map((x) => row("now", ring(x), x))), next.length > 0 && el("h3", {}, T`Next`), next.length > 0 && el("ul", {}, next.map((v, i) => row("next", el("span", { className: "ring still", ariaHidden: "true" }, el("span", {}, String(i + 1))), starts(v))))].filter(Boolean),
+    el("div", { className: "end" }, line > next.length ? el("a", { href: "#queue/creating", "data-key": "all", onclick: () => doingBox.close() }, T`See all ${number(line)} in line`) : el("p", { className: "hint" }, T`You can leave the page. The work goes on.`)));
+  if (focused) (doingBox.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? close).focus();
+}
+doingButtons.forEach((b) => b.addEventListener("click", () => {
+  const l = work?.now.map(inWords) ?? [];
+  if (!work) return look();
+  if (l.length === 1 && !work.line) { location.hash = l[0].href; return; }
+  if (!l.length && !work.line) { location.hash = "#queue"; return; }
+  drawList(l); doingBox.showModal();
+}));
+doingBox.addEventListener("click", (e) => { if (e.target === doingBox) doingBox.close(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) look(); });
+look();
 async function open(moveFocus = true) {
-  const [which, id, extra] = (/^#(today|new|settings|channels|styles|ais(?:\/test)?|queue(?:\/\w+)?|posts(?:\/.+)?|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "today").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
+  const [which, id, extra] = (/^#(today|new|settings|channels(?:\/groups)?|styles|ais(?:\/\w+)?|queue(?:\/\w+)?|posts(?:\/.+)?|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "today").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
   const current = [`#${menu}`, ["posts", "channels", "styles", "ais"].includes(menu) && "#settings"];
   document.querySelectorAll("nav a").forEach((a) => (current.includes(a.hash) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   document.title = `${{ today: T`Today`, settings: T`Settings`, channels: T`Channels`, styles: T`Styles`, ais: T`AIs`, queue: T`Queue`, videos: T`Videos`, posts: T`Posts`, video: T`Video`, accounts: T`Publishing`, kit: T`Launch kit`, new: T`New video` }[which]} · Video Factory`;
   
   document.body.dataset.screen = menu;
   if (dialog.open) dialog.close();
+  if (doingBox.open) doingBox.close();
   notice.replaceChildren();
   try {
     await reload();
     if (v !== visit) return;
-    if (which === "video") await videoScreen(decodeURIComponent(id), extra); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else if (which === "queue") await queueScreen(id); else if (which === "posts") await postsScreen(id && decodeURIComponent(id)); else await { channels: channelsScreen, styles: stylesScreen, ais: aisScreen, videos: videosScreen, new: newVideo, today: todayScreen, settings: settingsScreen }[which](id);
+    if (which === "video") await videoScreen(decodeURIComponent(id), extra); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else if (which === "queue") await queueScreen(id); else if (which === "posts") await postsScreen(id && decodeURIComponent(id)); else await { channels: id === "groups" ? groupsScreen : channelsScreen, styles: stylesScreen, ais: aisScreen, videos: videosScreen, new: newVideo, today: todayScreen, settings: settingsScreen }[which](id);
     if (!["videos", "today", "queue"].includes(menu)) api("videos").then(updateCount, () => {});
   }
   catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, T`Try again`))); }
