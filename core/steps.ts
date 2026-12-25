@@ -46,7 +46,7 @@ export async function checkSources(r: Script, p: VideoRequest): Promise<Script> 
 }
 
 /** Words written in the drawing take the place of captions, so the script chooses them. */
-const WRITTEN = `In this style, the scenes with origin code have no captions: people read what is written in the drawing. In them, screen has one or two texts, "t1" and "t2", one for each moment of the scene. Each is a short sentence of 3 to 6 words, taken from what the line says at that moment, with its key words between asterisks, only one part in each text: "Water left *rich mud*". Describe in visual one large drawing for each text.`;
+const WRITTEN = `In this style, the scenes with origin code have no captions: people read what is written in the drawing. In them, screen has one or two texts, "t1" and "t2", one for each moment of the scene. Each is a short sentence of 3 to 6 words, taken from what the line says at that moment, with its key words between asterisks, only one part in each text: "Water left *rich mud*". A satellite scene with "object" has one more text in screen, "hook": the whole surprise of the video in 2 to 5 words, written the same way. Describe in visual one large drawing for each text.`;
 
 /** The globe is drawn by the factory: the script only says where it stops and what opens over it. */
 const GLOBE = `In this style, one drawn globe runs under the whole video and travels from place to place. The factory draws the globe, the countries, the pin, the numbers and the words of the narration. In each scene with origin code:
@@ -57,7 +57,9 @@ const GLOBE = `In this style, one drawn globe runs under the whole video and tra
 - screen has only "tag", a label of up to 34 characters with the place or the subject, "keys", with the 1 to 3 most important words of the line copied from it and separated by commas, and the texts of the number.`;
 
 function checkWritten(r: Script) {
-  const wrong = r.scenes.filter((c) => c.origin === "code" && (!c.screen.t1 || Object.entries(c.screen).some(([k, t]) => !/^t[12]$/.test(k) || t.length > 50 || !/^[^*]*\*[^*]+\*[^*]*$/.test(t)))).map((c) => c.id);
+  const fits = (t: string) => t.length <= 50 && /^[^*]*\*[^*]+\*[^*]*$/.test(t);
+  const wrong = r.scenes.filter((c) => c.origin === "code" && (!c.screen.t1 || Object.entries(c.screen).some(([k, t]) => !/^t[12]$/.test(k) || !fits(t)))).map((c) => c.id), opening = r.scenes.find((c) => c.object && !fits(c.screen.hook ?? ""));
+  if (opening) throw new Error(`${opening.id}: with "object", screen needs "hook", with up to 50 characters and exactly one part between asterisks`);
   if (wrong.length) throw new Error(`${wrong.join(", ")}: screen needs "t1", and may have "t2", each with up to 50 characters and exactly one part between asterisks`);
   return r;
 }
@@ -159,7 +161,8 @@ export async function openStudio(id: string, p: VideoRequest, notify: (m: string
 }
 /** Every other drawing has its words at the top. */
 const wordsOf = (r: Script, i: number) => (r.scenes.slice(0, i).filter((c) => c.origin === "code").length % 2 ? "above" : "below");
-const onlyHtml = (reply: string, id: string) => { const html = (reply.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? reply).replace(/<!-- words: \w+ -->/g, "").trim(); parseScene(html, id); return html; };
+/** The scene in the reply, with its id filled in where the AI left the placeholder of the instructions. */
+export const onlyHtml = (reply: string, id: string) => { const html = (reply.match(/```(?:html)?\s*\n([\s\S]*?)```/)?.[1] ?? reply).replace(/<!-- words: \w+ -->/g, "").replaceAll("{{ID}}", id).trim(); parseScene(html, id); return html; };
 /** Asks for the drawing of one scene and returns its HTML. */
 export function drawScene(id: string, p: VideoRequest, { channel, r, t, cast }: Studio, i: number, current: string, extra = ""): Promise<string> {
   const c = r.scenes[i], { start, end } = t.scenes[i];
@@ -169,13 +172,13 @@ export function drawScene(id: string, p: VideoRequest, { channel, r, t, cast }: 
     message: `ID: ${c.id}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle(channel, wordsOf(r, i))}${cast}${noteFor(p, "scenes")}\nScene ${i + 1} of ${r.scenes.length}. Previous: ${r.scenes[i - 1]?.visual ?? "none"}\n\nRequested visual: ${c.visual}\nDuration: ${(end - start).toFixed(2)} s${channel.globe ? `\nThe panel opens at ${momentsOf(c.globe!, placeBefore(r, i), end - start, lines.map((l) => ({ start: l.start - start }))).opens!.toFixed(2)} s. Start the movement there; before that nobody sees it.` : ""}\nLines:\n${f}\n${channel.globe ? "" : `On-screen texts: ${JSON.stringify(c.screen)}`}${current ? `\n\nCurrent scene, to be corrected:\n${current}` : ""}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
   }, (txt) => `${channel.handwritten ? `<!-- words: ${wordsOf(r, i)} -->\n` : ""}${onlyHtml(txt, c.id)}`);
 }
-/** What the opening is about, over the globe while the camera comes down. */
-function drawObject(id: string, p: VideoRequest, { channel, r, t }: Studio, i: number, current: string, extra = ""): Promise<string> {
+/** What the hook is about, filling the frame before the satellite. */
+function drawObject(id: string, p: VideoRequest, { channel, r, t, cast }: Studio, i: number, current: string, extra = ""): Promise<string> {
   const c = r.scenes[i], name = `${c.id}-object`, lines = linesOf(t, i), until = objectTime(lines, t.scenes[i].end - t.scenes[i].start);
   return askChecked({
     video: id, request: p, step: "scenes", role: "scenes", skill: "scene",
-    message: `ID: ${name}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle({ ...channel, handwritten: false, globe: true })}${noteFor(p, "scenes")}\n\nThis is the first picture of the video. It opens over the Earth seen from space, before the camera comes down, and must make someone who is swiping stop.\nRequested visual: ${c.object}\nDuration: ${until.toFixed(2)} s\nLines:\n${lines.filter((l) => l.start < until - 1e-3).map((l) => `${l.start.toFixed(2)}s "${l.text}"`).join("\n")}\n\nThe object is large, complete and recognized at a glance at 0.4 s, even if the style usually draws little by little: at 0 s most of it is already there. Then one thing happens to it, on the strongest word of the line, and it is finished 0.5 s before the end.${current ? `\n\nCurrent scene, to be corrected:\n${current}` : ""}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
-  }, (txt) => onlyHtml(txt, name));
+    message: `ID: ${name}\nChannel: ${channel.name}, from the group ${channel.group}. ${describeStyle({ ...channel, globe: false }, "above")}${cast}${noteFor(p, "scenes")}\n\nThis is the first picture of the video, and it must make someone who is swiping stop. After it, the video cuts to the Earth seen from space.\nRequested visual: ${c.object}\nDuration: ${until.toFixed(2)} s\nLines:\n${lines.filter((l) => l.start < until - 1e-3).map((l) => `${l.start.toFixed(2)}s "${l.text}"`).join("\n")}\nOn-screen texts: ${JSON.stringify(c.screen.hook ? { t1: c.screen.hook } : {})}${c.screen.hook ? ". The text starts at 0 s, before the voice says it: the hook must work without sound." : ""}\n\nIt fills the frame. At 0 s the object is already there, complete, huge and recognized at a glance, even if the style usually draws little by little: nothing that matters waits for the voice. Within the first second something visibly happens to it, and again every second or so: it grows closer, falls, piles up, breaks, moves a hand. The biggest change comes on the strongest word of the line.${current ? `\n\nCurrent scene, to be corrected:\n${current}` : ""}${asRequests(correctionsFor(id, "scenes", c.id))}${extra}`,
+  }, (txt) => `${channel.handwritten ? "<!-- words: above -->\n" : ""}${onlyHtml(txt, name)}`);
 }
 export const problemsFound = (l: { format?: string; message: string; tip: string }[]) => `\n\nThe automatic check found these problems. Fix the real ones and keep the rest:\n${[...new Set(l.map((x) => `- ${x.format ? `(${x.format}) ` : ""}${x.message} ${x.tip}`))].slice(0, 12).join("\n")}`;
 /** A drawing the person chose stays while what it shows is the same, whoever draws the others. */
@@ -185,7 +188,9 @@ type Drawn = Pick<Studio, "channel" | "r" | "t">;
 /** Changes when anything the scene was made from changes. */
 function sceneKey(id: string, p: VideoRequest, { channel, r, t }: Drawn, i: number) {
   const c = r.scenes[i], { start, end } = t.scenes[i];
-  return keyOf(c.origin, c.visual, c.screen, c.origin === "code" ? [c.line, end - start, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character, ...(p.notes?.scenes ? [p.notes.scenes] : []), ...(channel.handwritten ? [true] : []), ...(c.globe ? [c.globe.panel, i ? placeBefore(r, i) : null, c.globe] : [])] : isReal(c.origin) ? [c.place, c.piece] : c.origin === "stock" ? "" : p.providers[c.origin as "image" | "video"], correctionsFor(id, "scenes", c.id));
+  // The opening has a stamp of its own.
+  const { hook: _, ...names } = c.screen;
+  return keyOf(c.origin, c.visual, c.origin === "satellite" ? names : c.screen, c.origin === "code" ? [c.line, end - start, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character, ...(p.notes?.scenes ? [p.notes.scenes] : []), ...(channel.handwritten ? [true] : []), ...(c.globe ? [c.globe.panel, i ? placeBefore(r, i) : null, c.globe] : [])] : isReal(c.origin) ? [c.place, c.piece] : c.origin === "stock" ? "" : p.providers[c.origin as "image" | "video"], correctionsFor(id, "scenes", c.id));
 }
 /** Keeps the scenes already drawn when another AI takes over the rest. */
 export function keepDrawings(id: string, p: VideoRequest) {
@@ -213,7 +218,7 @@ const scenes: Step = {
     };
     /** The object has its own stamp, so that a new one doesn't download the map again. */
     const makeObject = async (c: Script["scenes"][number], i: number) => {
-      const stamp = fileOf(id, "scenes", `${c.id}-object.key.json`), key = keyOf("object", c.object, c.line, t.scenes[i].end - t.scenes[i].start, p.providers.scenes, channel.visual, channel.guide, channel.colors, p.notes?.scenes ?? "", correctionsFor(id, "scenes", c.id));
+      const stamp = fileOf(id, "scenes", `${c.id}-object.key.json`), key = keyOf("object", c.object, c.screen.hook ?? "", c.line, t.scenes[i].end - t.scenes[i].start, p.providers.scenes, channel.visual, channel.guide, channel.colors, p.notes?.scenes ?? "", correctionsFor(id, "scenes", c.id));
       if (fs.existsSync(stamp) && fs.existsSync(objectFile(id, c.id)) && readJson<{ key: string }>(stamp).key === key) return false;
       notify(`drawing the opening of ${c.id}`); await buildObject(i); save(stamp, { key }); return true;
     };

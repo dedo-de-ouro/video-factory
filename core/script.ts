@@ -4,7 +4,7 @@ export const SCRIPT_FORMAT = `{"title": "up to 90 characters", "description": ".
 
 /** Extra fields of the scenes made with real images. */
 export const REAL_FORMAT = `A "satellite" scene also has "place", and a "museum" scene also has "piece":
-{"id": "place", "origin": "satellite", "screen": {"country": "Iraq", "countryNote": "as it is today", "place": "Sumer", "note": "south of today's Iraq", "river1": "Euphrates", "city1": "Ur"}, "place": {"countries": ["IRQ"], "region": [[44.6, 32.2], [47.3, 31.4], [45.7, 30.6]], "rivers": [{"key": "river1", "lat": 31.5, "lon": 45.4}], "cities": [{"key": "city1", "lat": 30.96, "lon": 46.1}]}, "object": "a clay tablet with ten marks and an ear of barley, held by one hand", ...}
+{"id": "place", "origin": "satellite", "screen": {"country": "Iraq", "countryNote": "as it is today", "place": "Sumer", "note": "south of today's Iraq", "river1": "Euphrates", "city1": "Ur", "hook": "Born to *count barley*"}, "place": {"countries": ["IRQ"], "region": [[44.6, 32.2], [47.3, 31.4], [45.7, 30.6]], "rivers": [{"key": "river1", "lat": 31.5, "lon": 45.4}], "cities": [{"key": "city1", "lat": 30.96, "lon": 46.1}]}, "object": "a huge ear of barley beside a clay tablet with ten marks, among full sacks", ...}
 {"id": "cup", "origin": "museum", "screen": {"name": "Stone cup", "date": "3100 to 2900 BC"}, "piece": "1982.1", ...}`;
 
 /** Extra field of the scenes of a style with the globe. */

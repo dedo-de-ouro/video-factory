@@ -80,14 +80,21 @@ test("styles: the words of the handwritten scenes take turns, and an old drawing
 });
 test("satellite: the object of the opening knows what is said over it", async () => {
   const { compose } = await import("../../composition/compose.ts"), { save, videoFolder } = await import("../../core/config.ts"), at = (...x: string[]) => path.join(videoFolder("opening"), ...x), map = { W: 1080, H: 1920, cw: 10, ch: 10, cities: [], rivers: [], onGlobe: [], borders: [], area: "", layers: [], region: { s: 1, x: 0, y: 0 }, country: { s: 1, x: 0, y: 0, cx: 0, cy: 0 }, meters8: 1, start: 1, fade: 1, globe: 1 };
-  save(at("script.en-US.json"), { title: "T", description: "", tags: [], sources: [], scenes: [{ id: "place", line: "a", visual: "", origin: "satellite", screen: { country: "Iraq", place: "Sumer" }, object: "a tablet" }] });
+  save(at("script.en-US.json"), { title: "T", description: "", tags: [], sources: [], scenes: [{ id: "place", line: "a", visual: "", origin: "satellite", screen: { country: "Iraq", place: "Sumer", hook: "To *count*" }, object: "a tablet" }] });
   save(at("voice/en-US/timings.json"), { language: "en-US", duration: 12, scenes: [{ id: "place", start: 0, end: 12 }], captions: [{ start: 0.1, end: 3, text: "It counted barley." }, { start: 4, end: 6, text: "It was here." }] }); save(at("voice/en-US/full.wav"), "x");
   save(at("scenes/place-9x16.json"), map); for (const f of ["globe.png"]) save(at(`scenes/place-9x16-${f}`), "x");
   const page = async () => { const folder = await compose("opening", prepareRequest({ channel: "curiosities", topic: "Opening", languages: ["en-US"], platforms: ["shorts"], style: "school-chalkboard" }), "en-US", "9:16"), html = fs.readFileSync(path.join(folder, "index.html"), "utf8"); return { html, folder, data: JSON.parse(/window\.DATA=(.*?);<\/script>/.exec(html)![1]) as { scenes: Record<string, { base: number; lines: { start: number; text: string }[] }> } }; };
   assert.ok(!("place-object" in (await page()).data.scenes)); // Without the drawing, the opening is the map alone.
-  save(at("scenes/place-object.html"), "<div></div><script>Factory.scene(() => {});</script>");
+  save(at("scenes/place-object.html"), "<!-- words: above -->\n<div></div><script>Factory.scene(() => {});</script>");
   const { html, folder, data } = await page(); assert.equal(data.scenes["place-object"].base, 4); assert.deepEqual(data.scenes["place-object"].lines, [{ start: 0.1, end: 3, text: "It counted barley." }]);
-  assert.match(html, /id="scene-place-object"[^>]*data-duration="4"[^>]*z-index:5/); assert.match(fs.readFileSync(path.join(folder, "compositions/place.html"), "utf8"), /const wait = 4,/);
+  assert.match(html, /id="scene-place-object"[^>]*data-start="0" data-duration="4"/); assert.match(html, /id="scene-place"[^>]*data-start="4" data-duration="8"/); assert.ok(fs.existsSync(path.join(folder, "compositions/place.html")));
+  assert.deepEqual(data.scenes.place, { base: 8, real: 8, texts: { country: "Iraq", place: "Sumer", hook: "To *count*" }, lines: [{ start: 0, end: 2, text: "It was here." }] });
+  // The hook is written in the drawing, so its caption goes away; the satellite keeps its own.
+  assert.doesNotMatch(html, /It counted barley\.<\/span>/); assert.match(html, /It was here\.<\/span>/);
+});
+test("scene: the placeholder of the id is filled in, and the safety check stays the same", async () => {
+  const { onlyHtml } = await import("../../core/steps.ts"), scene = (x: string) => `\`\`\`html\n<div>${x}</div><script>Factory.scene(() => {});</script>\n\`\`\``;
+  assert.match(onlyHtml(scene('<b id="{{ID}}-sack"></b>'), "ice"), /id="ice-sack"/); assert.throws(() => onlyHtml(scene('<b id="sack"></b>'), "ice"), /must start with ice-/); assert.throws(() => onlyHtml(scene('<b onclick="x"></b>'), "ice"), /event attribute/);
 });
 test("satellite: the object of the opening stays until the sentence about the place", async () => {
   const { objectTime } = await import("../../composition/satellite.ts"), { checkScript } = await import("../../core/script.ts");

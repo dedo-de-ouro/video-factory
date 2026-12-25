@@ -49,7 +49,7 @@
       });
       root.append(el); all.push({ el, letters, marks }); y += size * GAP;
     }
-    const count = all.reduce((t, l) => t + l.letters.length, 0), each = Math.min(.06, Math.max(.4, (end - start) * .45) / count);
+    const count = all.reduce((t, l) => t + l.letters.length, 0), each = Math.min(.035, Math.max(.4, (end - start) * .3) / count);
     let at = start;
     for (const l of all) {
       tl.fromTo(l.letters, { opacity: 0 }, { opacity: 1, duration: .08, stagger: each, ease: "none" }, at); at += l.letters.length * each;

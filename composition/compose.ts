@@ -22,12 +22,15 @@ const POLICY = "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'; co
 export const projectFolder = (id: string, language: string, f: Format) => path.join(videoFolder(id), "composition", `${language}-${f.replace(":", "x")}`);
 export const mediaFile = (id: string, scene: string, f: Format, origin: string) => path.join(videoFolder(id), "scenes", `${scene}-${f.replace(":", "x")}.${{ image: "png", satellite: "json", museum: "jpg" }[origin] ?? "mp4"}`);
 
-/** The drawing the opening shows over the globe. */
+/** The drawing that opens the video, before the satellite. */
 export const objectFile = (id: string, scene: string) => path.join(videoFolder(id), "scenes", `${scene}-object.html`);
 /** Which place the words had when the scene was drawn. */
 const wordsOf = (html: string) => /^<!-- words: (above|below) -->/.exec(html)?.[1];
 /** The lines of one scene, in the time of the scene. */
 export const linesOf = (t: Timings, i: number) => { const { start, end } = t.scenes[i]; return t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => ({ start: l.start - start, end: l.end - start, text: l.text })); };
+
+/** The opening with an object, when the script has one and it is already drawn. */
+const openingOf = (r: Script, t: Timings, i: number, base: string) => { const c = r.scenes[i], file = path.join(base, "scenes", `${c.id}-object.html`); return c.origin === "satellite" && c.object && fs.existsSync(file) ? { file, until: objectTime(linesOf(t, i), n(t.scenes[i].end - t.scenes[i].start)) } : null; };
 
 /** Builds a HyperFrames project for one language and one format. */
 export async function compose(id: string, p: VideoRequest, language: string, format: Format): Promise<string> {
@@ -44,8 +47,8 @@ export async function compose(id: string, p: VideoRequest, language: string, for
   const faces = hand ? HAND.map((f, i) => `@font-face{font-family:"Patrick Hand";font-weight:400;src:url(assets/${f}) format("woff2")${i ? ";unicode-range:U+0100-02BA,U+1E00-1EFF" : ""}}`).join("") : "";
 
   const scenes: Record<string, object> = {}, hosts: string[] = [];
-  // The style is nested in the scene's stage, so it doesn't leak into the others. What isn't on the first track goes over it, and under the captions.
-  const add = (name: string, { style, body, script }: { style: string; body: string; script: string }, start: number, seconds: number, track: number) => {
+  // The style is nested in the scene's stage, so it doesn't leak into the others.
+  const add = (name: string, { style, body, script }: { style: string; body: string; script: string }, start: number, seconds: number) => {
     save(path.join(platform, "compositions", `${name}.html`), `<template>
 <style>#stage-${name}{position:absolute;inset:0;overflow:hidden;font-family:"Inter"} #stage-${name}{${style}}</style>
 <div id="scene-${name}-root" data-composition-id="scene-${name}" data-width="${W}" data-height="${H}" data-duration="${seconds}" style="position:absolute;inset:0"><div id="stage-${name}">${body}</div></div>
@@ -53,7 +56,7 @@ export async function compose(id: string, p: VideoRequest, language: string, for
 ${script}
 })();</script>
 </template>`);
-    hosts.push(`<div id="scene-${name}" class="clip" data-composition-id="scene-${name}" data-composition-src="compositions/${name}.html" data-start="${n(start)}" data-duration="${seconds}" data-track-index="${track}" data-track-kind="graphics" data-width="${W}" data-height="${H}"${track ? ' style="z-index:5"' : ""}></div>`);
+    hosts.push(`<div id="scene-${name}" class="clip" data-composition-id="scene-${name}" data-composition-src="compositions/${name}.html" data-start="${n(start)}" data-duration="${seconds}" data-track-index="0" data-track-kind="graphics" data-width="${W}" data-height="${H}"></div>`);
   };
   for (const [i, c] of r.scenes.entries()) {
     const { start, end } = t.scenes[i], real = n(end - start), b = t0.scenes[i], duration = n(b.end - b.start), k = duration / real;
@@ -67,12 +70,17 @@ ${script}
       const html = fs.readFileSync(path.join(base, "scenes", `${c.id}.html`), "utf8"); inner = parseScene(html, c.id);
       if (hand) Object.assign(scenes[c.id]!, { words: wordsOf(html) });
     } else if (c.origin === "satellite") {
-      const file = objectFile(id, c.id), shown = Boolean(c.object) && fs.existsSync(file), until = shown ? objectTime(linesOf(t, i), real) : 0;
-      inner = satelliteScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"), n(until * k));
-      if (shown) {
-        const name = `${c.id}-object`, own = objectTime(linesOf(t0, i), duration), scale = own / until, said = linesOf(t, i).filter((l) => l.start < until - 1e-3);
-        scenes[name] = { base: own, real: until, texts: {}, lines: said.map((l) => ({ start: n(l.start * scale), end: n(Math.min(l.end, until) * scale), text: l.text })), W: PANEL.w, H: PANEL.h, leaves: true };
-        add(name, panelScene(parseScene(fs.readFileSync(file, "utf8"), name), name, 0, format, true), start, until, 2);
+      inner = satelliteScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"));
+      const opening = openingOf(r, t, i, base), first = opening ? objectTime(linesOf(t0, i), duration) : 0;
+      if (opening) {
+        // The object fills the frame first. The satellite is a scene that starts after it.
+        const inPart = (from: number, to: number, scale: number) => linesOf(t, i).filter((l) => l.start >= from - 1e-3 && l.start < to - 1e-3).map((l) => ({ start: n((l.start - from) * scale), end: n((Math.min(l.end, to) - from) * scale), text: l.text }));
+        const name = `${c.id}-object`, html = fs.readFileSync(opening.file, "utf8"), until = opening.until, rest = n(real - until);
+        scenes[name] = { base: first, real: until, texts: c.screen.hook ? { t1: c.screen.hook } : {}, lines: inPart(0, until, first / until), ...(hand ? { words: wordsOf(html) } : {}) };
+        add(name, parseScene(html, name), start, until);
+        scenes[c.id] = { base: n(duration - first), real: rest, texts: c.screen, lines: inPart(until, real, (duration - first) / rest) };
+        add(c.id, inner, start + until, rest);
+        continue;
       }
     }
     else if (c.origin === "museum") inner = museumScene(mediaFile(id, c.id, format, c.origin), c.id, c.screen, path.join(platform, "assets"), format);
@@ -81,7 +89,7 @@ ${script}
     const media = c.origin === "image" || c.origin === "video" || c.origin === "stock", texts = media ? Object.keys(c.screen).map((x) => `<div class="strip"><span data-text="${x}"></span></div>`).join("") : "";
     const style = media ? `${inner.style} .strips{position:absolute;${format === "9:16" ? "left:120px;right:300px;bottom:910px" : "left:200px;right:200px;bottom:120px"};display:grid;gap:14px} .strip span{display:inline-block;padding:12px 26px;border-radius:16px;background:#10131CE6;color:#fff;font:900 56px/1.15 "Inter"}` : inner.style;
     const script = media ? `Factory.scene((tl, api) => { tl.fromTo(api.q(".zoom"), { scale: 1 }, { scale: 1.08, duration: api.duration, ease: "none" }, 0); tl.fromTo(api.q(".strip"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .4, stagger: .25 }, .3); });` : inner.script;
-    add(c.id, { style, body: `${inner.body}${texts && `<div class="strips">${texts}</div>`}`, script }, start, real, 0);
+    add(c.id, { style, body: `${inner.body}${texts && `<div class="strips">${texts}</div>`}`, script }, start, real);
   }
   if (globe) {
     save(path.join(platform, "compositions/factory-globe.html"), await globeLayer(r, t, format, platform, language));
@@ -90,7 +98,7 @@ ${script}
   // In portrait, the TikTok, Reels and Shorts buttons cover everything below 1250 px and the right side.
   const burned = p.platforms.some((d) => platforms[d].format === format && platforms[d].burnedCaptions);
   // Where the words are already written in the drawing, captions would say them twice.
-  const written = (l: { start: number }) => (hand || globe) && r.scenes.some((c, i) => c.origin === "code" && l.start >= t.scenes[i].start - 1e-6 && l.start < t.scenes[i].end - 1e-6);
+  const written = (l: { start: number }) => (hand || globe) && r.scenes.some((c, i) => l.start >= t.scenes[i].start - 1e-6 && l.start < (c.origin === "code" ? t.scenes[i].end : hand && c.screen.hook ? t.scenes[i].start + (openingOf(r, t, i, base)?.until ?? 0) : 0) - 1e-3);
   const captions = burned ? t.captions.map((l, i) => { if (written(l)) return ""; const end = Math.min(l.end + 0.3, t.captions[i + 1]?.start ?? t.duration); return `<div id="caption-${i}" class="clip caption" data-start="${n(l.start)}" data-duration="${n(end - l.start)}" data-track-index="1"><span>${esc(l.text)}</span></div>`; }) : [];
   save(path.join(platform, "index.html"), `<!doctype html>
 <html lang="${language}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><title>${esc(r.title)}</title>

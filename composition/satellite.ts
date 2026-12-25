@@ -145,13 +145,13 @@ async function buildGlobe(lat: number, lon: number, output: string) {
   } finally { fs.rmSync(raw, { force: true }); }
 }
 
-/** How long the object of the opening stays: until the sentence that starts talking about the place. */
+/** How long the object of the opening stays, before the satellite: until the sentence that starts talking about the place. */
 export function objectTime(lines: { start: number; text: string }[], seconds: number) {
   const sentences = lines.filter((l, i) => i && /[.!?。！？…]["”»’)]*$/.test(lines[i - 1].text) && l.start >= 2.5 && l.start <= seconds * 0.45);
   return Number((sentences.at(-1)?.start ?? Math.min(4, seconds * 0.35)).toFixed(3));
 }
-/** The scene itself. While an object is shown, the camera takes its time. The texts come from the script, so each language shows its own names. */
-export function satelliteScene(file: string, scene: string, screen: Record<string, string>, assets: string, wait = 0) {
+/** The scene itself. The texts come from the script, so each language shows its own names. */
+export function satelliteScene(file: string, scene: string, screen: Record<string, string>, assets: string) {
   const m = readJson<MapData>(file), tall = m.H > m.W, picture = (n: string) => { fs.copyFileSync(mapPicture(file, n), path.join(assets, `${scene}-${n}`)); return `<img class="${n === "globe.png" ? "globe" : "map"}" src="assets/${scene}-${n}" alt="">`; };
   const size = (key: string, max: number, room: number) => Math.round(Math.min(max, room / (0.72 * Math.max(1, (screen[key] ?? "").length)))), svg = (name: string, inner: string) => `<svg class="${name}" viewBox="0 0 ${m.W} ${m.H}"><g>${inner}</g></svg>`, paths = (list: string[], c: string) => list.map((d) => `<path class="${c}" d="${d}"/>`).join("");
   const stars = Array.from({ length: 110 }, (_, i) => `<i style="left:${(i * 7919) % m.W}px;top:${(i * 104_729) % m.H}px;width:${1 + (i * 31) % 4}px;height:${1 + (i * 31) % 4}px;opacity:${(0.3 + (i % 6) / 10).toFixed(1)}"></i>`).join("");
@@ -171,26 +171,29 @@ svg{inset:0;width:${m.W}px;height:${m.H}px;overflow:visible}path{vector-effect:n
 const M = ${JSON.stringify({ ...rest, rivers: rivers.map(({ x, y }) => ({ x, y, left: x * m.meters8 / m.country.s + m.country.x > m.W * (tall ? 0.02 : 0.28) })) })}, one = (s) => api.q(s)[0], T = api.duration, C = M.country, R = M.region, part = (v) => Math.max(0, Math.min(1, v));
 const st = { l: Math.log(M.start), x: 0, y: ${tall ? -55 : 0}, country: 0, rivers: 0, names: 0, area: 0 };
 const globe = one(".globe"), sky = one(".sky"), maps = api.q(".map"), over = one(".over-globe"), on = one(".over-map"), land = one(".country"), water = one(".rivers"), area = one(".area"), names = api.q(".river-name"), cities = api.q(".city"), name = one(".names");
+// Over the region, a river only keeps its name where it covers neither a city, the title, the caption nor the edge.
+const free = M.rivers.map((r) => { const k = M.meters8 / R.s, x = M.W / 2 + R.x + r.x * k + (r.left ? -140 : 140), y = M.H / 2 + R.y + r.y * k - 40; return x > 170 && x < M.W - 170 && y > ${tall ? 560 : 330} && y < M.H * ${tall ? ".52" : ".94"} && M.cities.every((c) => Math.abs(M.W / 2 + R.x + c.x * k - x) > 380 || Math.abs(M.H / 2 + R.y + c.y * k - y) > 90); });
 const draw = () => {
   const s = Math.exp(st.l), k = M.meters8 / s, g = M.globe / s, high = part((s - M.fade) / (M.fade * .46)), move = (z) => "translate(" + (M.W / 2 + st.x) + " " + (M.H / 2 + st.y) + ") scale(" + z + ")";
   gsap.set(globe, { x: st.x, y: st.y, scale: g, opacity: high > 0 || s > M.fade * .6 ? 1 : 0 }); gsap.set(sky, { scale: 1 + (Math.log(M.start) - st.l) * .12 });
   M.layers.forEach((l, i) => { const z = l.m / s, c = Math.min((z * M.cw / 2 - Math.abs(st.x)) / (M.W / 2), (z * M.ch / 2 - Math.abs(st.y)) / (M.H / 2)); gsap.set(maps[i], { x: st.x, y: st.y, scale: z, opacity: part((c - 1) / .15) * (1 - high) }); });
   over.firstElementChild.setAttribute("transform", move(g)); on.firstElementChild.setAttribute("transform", move(k));
   over.style.opacity = st.country * high; on.style.opacity = 1 - high; land.style.opacity = st.country * (1 - st.area * .75); water.style.opacity = st.rivers; area.style.opacity = st.area;
-  M.rivers.forEach((r, i) => gsap.set(names[i], { x: M.W / 2 + st.x + r.x * k + (r.left ? -18 : 18), xPercent: r.left ? -100 : 0, y: M.H / 2 + st.y + r.y * k - 60, opacity: st.names * (1 - high) }));
+  M.rivers.forEach((r, i) => gsap.set(names[i], { x: M.W / 2 + st.x + r.x * k + (r.left ? -18 : 18), xPercent: r.left ? -100 : 0, y: M.H / 2 + st.y + r.y * k - 60, opacity: st.names * (1 - high) * (st.area > .5 && !free[i] ? 0 : 1) }));
   M.cities.forEach((c, i) => gsap.set(cities[i], { x: st.x + c.x * k, y: st.y + c.y * k }));
   gsap.set(name, { x: M.W / 2 + st.x + C.cx * k, y: M.H / 2 + st.y + C.cy * k, xPercent: -50, yPercent: -50 });
 };
 draw();
 // The camera leaves the country when a sentence starts, near the middle of the scene.
-const wait = ${wait}, arrive = Math.max(Math.min(3.4, T * .3), wait), near = api.lines.map((l) => l.start).filter((v) => v > Math.max(T * .48, wait && wait + 2.4) && v < T * .7), leave = near.length ? near[0] : Math.max(T * .58, wait && Math.min(T * .7, wait + 2.4)), go = (o, d, at, ease = "power2.inOut") => tl.to(st, { ...o, duration: d, ease, onUpdate: draw }, at), drift = 1.07;
-const fall = Math.min(2, T * .2), landed = leave + fall, name0 = arrive + (leave - arrive) * ${rivers.length ? ".55" : ".1"};
-go({ l: Math.log(C.s * drift), x: C.x, y: C.y }, arrive - .3, .3); go({ country: 1 }, .6, wait || arrive * .35, "none"); go({ l: Math.log(C.s) }, leave - arrive, arrive, "none");
-${rivers.length ? 'go({ rivers: 1, names: 1 }, .5, arrive + .1, "none"); go({ names: 0 }, .25, name0 - .25, "none");' : ""}
-tl.fromTo(name, { opacity: 0 }, { opacity: 1, duration: .35 }, name0); tl.to(name, { opacity: 0, duration: .3 }, leave);
+const near = api.lines.map((l) => l.start).filter((v) => v > T * .42 && v < T * .68), leave = near.length ? near[0] : T * .58, arrive = Math.min(3.4, T * .24), go = (o, d, at, ease = "power2.inOut") => tl.to(st, { ...o, duration: d, ease, onUpdate: draw }, at), drift = 1.07;
+const fall = Math.min(2, T * .2), landed = leave + fall, switchAt = arrive + (leave - arrive) * .3;
+go({ l: Math.log(C.s * drift), x: C.x, y: C.y }, arrive - .3, .3); go({ country: 1 }, .6, arrive * .35, "none"); go({ l: Math.log(C.s) }, leave - arrive, arrive, "none");
+// The country first, while the camera comes down. Then its rivers, which take the place of its name.
+tl.fromTo(name, { opacity: 0 }, { opacity: 1, duration: .3 }, arrive * .55); tl.to(name, { opacity: 0, duration: .25 }, ${rivers.length ? "switchAt" : "leave"});
+${rivers.length ? 'go({ rivers: 1 }, .4, arrive - .2, "none"); go({ names: 1 }, .3, switchAt + .15, "none"); go({ names: 0 }, .25, leave + .15, "none");' : ""}
 go({ l: Math.log(R.s * drift), x: R.x, y: R.y }, fall, leave); go({ area: 1 }, .7, leave + fall * .3, "none"); go({ l: Math.log(R.s) }, Math.max(.1, T - landed), landed, "none");
-tl.fromTo(api.q(".title"), { opacity: 0 }, { opacity: 1, duration: .45 }, leave + fall * .55);
-cities.forEach((c, i) => tl.fromTo(c, { opacity: 0 }, { opacity: 1, duration: .35 }, landed - .1 + i * .3));
+tl.fromTo(api.q(".title"), { opacity: 0 }, { opacity: 1, duration: .35 }, leave + fall * .3); go({ names: 1 }, .35, landed, "none");
+cities.forEach((c, i) => tl.fromTo(c, { opacity: 0 }, { opacity: 1, duration: .3 }, leave + fall * .35 + i * .3));
 });`,
   };
 }

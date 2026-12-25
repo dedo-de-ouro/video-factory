@@ -48,7 +48,7 @@ export interface Scene {
   /** Texts shown on screen, kept apart so they can be translated. */
   screen: Record<string, string>;
   /** Only in "satellite" scenes. */
-  /** What the opening shows over the globe, before the camera arrives. */ object?: string;
+  /** What fills the frame at the opening, before the satellite. */ object?: string;
   place?: Place;
   /** Only in the "code" scenes of a style with the globe. */
   globe?: GlobeStop;
