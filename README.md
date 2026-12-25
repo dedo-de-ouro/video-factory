@@ -74,6 +74,8 @@ The window it opens is the factory working: closing it closes the factory. An in
 - **Videos**: find a video, follow its progress, edit the script, ask for changes and download the files. A video you don't want can be discarded: it leaves the lists, nothing is erased, and you can bring it back.
 - **AIs**: add the AIs that can be chosen in each step.
 
+![Today, with a preview to approve, a video being made and what to post](docs/today.jpg)
+
 ![New video, with the topic, channel, languages, platforms and style](docs/new-video.jpg)
 
 While a video is made, its page shows how far it is, about how long is left, how long each step took, how full your Claude plan's 5-hour and weekly limits are, and what each paid AI has charged. The times come from the videos already made on your computer, so the first estimate is rough.
@@ -88,7 +90,7 @@ Everything comes ready, so you can skip this.
 
 **2. Compare them, if you want.** In **AIs**, open **Test**, choose drawing, script, translation or review, and mark the AIs. They all get the same ready example, about why ice floats. You see what each one made side by side, with an automatic check, the time and the cost. One tap puts the one you liked in that step. No video is created. The test counts toward your plan's limit, and paid models are charged.
 
-![Three AIs that drew the same scene, side by side, with the check, the time and the cost](docs/test-ais.jpg)
+![Four AIs to choose from, and three that drew the same scene, side by side, with the check, the time and the cost](docs/test-ais.jpg)
 
 **3. Choose what each one does.** In **Queue**, each tab ends with **Who does what**. Tap a step to change the AI or its model (Claude Opus, Sonnet or Haiku, or the ones your ChatGPT account offers in Codex), write what you want from it, or choose the narrator, the pace, the style, where to stop for your approval and who can watch on YouTube. It is saved right away and counts for the next videos. **Back to the default** undoes it.
 
