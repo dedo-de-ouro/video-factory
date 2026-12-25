@@ -6,7 +6,7 @@ import { execute, ffmpeg } from "../core/process.ts";
 import { getChannel } from "../core/registry.ts";
 import type { Format, VideoRequest, Script, Timings } from "../core/types.ts";
 import { globeLayer, momentsOf, PANEL, panelScene, placeBefore } from "./globe.ts";
-import { objectTime, satelliteScene } from "./satellite.ts";
+import { objectTime, placeOnScreen, satelliteScene } from "./satellite.ts";
 import { parseScene } from "./scene.ts";
 
 /** The handwritten lettering, with the letters of most European languages. */
@@ -46,21 +46,26 @@ export async function compose(id: string, p: VideoRequest, language: string, for
   if (hand) for (const f of HAND) fs.copyFileSync(path.join(ROOT, "node_modules/@fontsource/patrick-hand/files", f), path.join(platform, "assets", f));
   const faces = hand ? HAND.map((f, i) => `@font-face{font-family:"Patrick Hand";font-weight:400;src:url(assets/${f}) format("woff2")${i ? ";unicode-range:U+0100-02BA,U+1E00-1EFF" : ""}}`).join("") : "";
 
-  const scenes: Record<string, object> = {}, hosts: string[] = [];
+  const scenes: Record<string, object> = {}, hosts: string[] = [], dives: string[] = [];
+  /** From the map, the camera falls into the place and the next scene is born there. The map stays a little longer, behind it. */
+  const diveAfter = (i: number) => (!globe && r.scenes[i]?.origin === "satellite" && r.scenes[i + 1] && r.scenes[i + 1].origin !== "satellite" ? n(Math.min(0.6, (t.scenes[i + 1].end - t.scenes[i + 1].start) / 5)) : 0);
   // The style is nested in the scene's stage, so it doesn't leak into the others.
-  const add = (name: string, { style, body, script }: { style: string; body: string; script: string }, start: number, seconds: number) => {
+  const add = (name: string, { style, body, script }: { style: string; body: string; script: string }, start: number, seconds: number, after = 0, born = false) => {
+    const stays = n(seconds + after);
     save(path.join(platform, "compositions", `${name}.html`), `<template>
 <style>#stage-${name}{position:absolute;inset:0;overflow:hidden;font-family:"Inter"} #stage-${name}{${style}}</style>
-<div id="scene-${name}-root" data-composition-id="scene-${name}" data-width="${W}" data-height="${H}" data-duration="${seconds}" style="position:absolute;inset:0"><div id="stage-${name}">${body}</div></div>
+<div id="scene-${name}-root" data-composition-id="scene-${name}" data-width="${W}" data-height="${H}" data-duration="${stays}" style="position:absolute;inset:0"><div id="stage-${name}">${body}</div></div>
 <script>(() => { const Factory = window.FactoryStage("${name}");
 ${script}
 })();</script>
 </template>`);
-    hosts.push(`<div id="scene-${name}" class="clip" data-composition-id="scene-${name}" data-composition-src="compositions/${name}.html" data-start="${n(start)}" data-duration="${seconds}" data-track-index="0" data-track-kind="graphics" data-width="${W}" data-height="${H}"></div>`);
+    hosts.push(`<div id="scene-${name}" class="clip" data-composition-id="scene-${name}" data-composition-src="compositions/${name}.html" data-start="${n(start)}" data-duration="${stays}" data-track-index="${born ? 2 : 0}"${born ? ' style="z-index:1"' : ""} data-track-kind="graphics" data-width="${W}" data-height="${H}"></div>`);
   };
   for (const [i, c] of r.scenes.entries()) {
     const { start, end } = t.scenes[i], real = n(end - start), b = t0.scenes[i], duration = n(b.end - b.start), k = duration / real;
     const lines = t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => ({ start: n((l.start - start) * k), end: n((l.end - start) * k), text: l.text }));
+    const after = diveAfter(i), born = diveAfter(i - 1) > 0;
+    if (after) dives.push(`FactoryDive(tl,"#scene-${c.id}","#scene-${r.scenes[i + 1].id}",${n(end)},${placeOnScreen(mediaFile(id, c.id, format, c.origin)).map(n).join()},${after});`);
     const panel = globe && c.globe?.panel === "drawing";
     scenes[c.id] = { base: duration, real, texts: c.screen, lines, ...(panel ? { W: PANEL.w, H: PANEL.h, leaves: i < r.scenes.length - 1 } : {}) };
     // The globe already shows this scene.
@@ -79,7 +84,7 @@ ${script}
         scenes[name] = { base: first, real: until, texts: c.screen.hook ? { t1: c.screen.hook } : {}, lines: inPart(0, until, first / until), ...(hand ? { words: wordsOf(html) } : {}) };
         add(name, parseScene(html, name), start, until);
         scenes[c.id] = { base: n(duration - first), real: rest, texts: c.screen, lines: inPart(until, real, (duration - first) / rest) };
-        add(c.id, inner, start + until, rest);
+        add(c.id, inner, start + until, rest, after);
         continue;
       }
     }
@@ -89,7 +94,7 @@ ${script}
     const media = c.origin === "image" || c.origin === "video" || c.origin === "stock", texts = media ? Object.keys(c.screen).map((x) => `<div class="strip"><span data-text="${x}"></span></div>`).join("") : "";
     const style = media ? `${inner.style} .strips{position:absolute;${format === "9:16" ? "left:120px;right:300px;bottom:910px" : "left:200px;right:200px;bottom:120px"};display:grid;gap:14px} .strip span{display:inline-block;padding:12px 26px;border-radius:16px;background:#10131CE6;color:#fff;font:900 56px/1.15 "Inter"}` : inner.style;
     const script = media ? `Factory.scene((tl, api) => { tl.fromTo(api.q(".zoom"), { scale: 1 }, { scale: 1.08, duration: api.duration, ease: "none" }, 0); tl.fromTo(api.q(".strip"), { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: .4, stagger: .25 }, .3); });` : inner.script;
-    add(c.id, { style, body: `${inner.body}${texts && `<div class="strips">${texts}</div>`}`, script }, start, real);
+    add(c.id, { style, body: `${inner.body}${texts && `<div class="strips">${texts}</div>`}`, script }, start, real, after, born);
   }
   if (globe) {
     save(path.join(platform, "compositions/factory-globe.html"), await globeLayer(r, t, format, platform, language));
@@ -109,7 +114,7 @@ ${script}
 ${hosts.join("\n")}
 ${captions.join("\n")}
 <audio id="voice" src="assets/voice.wav" data-start="0" data-duration="${n(t.duration)}" data-track-index="5"></audio>
-</div><script>window.__timelines["primary"]=gsap.timeline({paused:true}).set({},{},${n(t.duration)});</script></body></html>`);
+</div><script>{const tl=window.__timelines["primary"]=gsap.timeline({paused:true}).set({},{},${n(t.duration)});${dives.join("")}}</script></body></html>`);
   return platform;
 }
 

@@ -8,7 +8,7 @@ const CLI = path.join(ROOT, "node_modules/hyperframes/bin/hyperframes.mjs");
 function environment(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1", DO_NOT_TRACK: "1", HYPERFRAMES_NO_WARM_CHECK: "1" };
   // Whoever renders the video doesn't need the keys.
-  for (const k of ["OPENROUTER_API_KEY", "PEXELS_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET"]) delete env[k];
+  for (const k of ["OPENROUTER_API_KEY", "PEXELS_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "BUFFER_API_KEY"]) delete env[k];
   env.PATH = `${path.dirname(ffmpeg("ffmpeg"))}${path.delimiter}${process.env.PATH ?? process.env.Path ?? ""}`;
   delete env.Path;
   const chrome = findChrome();
@@ -42,9 +42,15 @@ export function readFindings(j: Report, scenes: string[]): Finding[] {
   }
   return output;
 }
+/** The moments to measure, spread over the video. While the camera falls into a place, things pass by the edges on purpose, so those moments move to right after it. */
+export function samplesOf(html: string, count: number): string[] {
+  const falls = [...html.matchAll(/FactoryDive\(tl,"[^"]*","[^"]*",([\d.]+),[\d.]+,[\d.]+,([\d.]+)\)/g)].map((m) => [Number(m[1]) - 0.5, Number(m[1]) + Number(m[2]) + 0.1]), duration = Number(/data-composition-id="primary"[^>]*data-duration="([\d.]+)"/.exec(html)?.[1]);
+  if (!falls.length || !duration) return ["--samples", String(count)];
+  return ["--at", Array.from({ length: count }, (_, i) => { const at = (i + 0.5) * duration / count, fall = falls.find(([a, b]) => at > a && at < b); return Number((fall ? fall[1] : at).toFixed(3)); }).join()];
+}
 /** Checks the project in the browser: code errors, cut or overlapping text, and contrast. */
 export async function check(project: string, format: Format, scenes: string[]): Promise<Finding[]> {
-  const r = await execute(process.execPath, [CLI, "check", project, "--json", "--no-cache", "--samples", String(Math.min(40, Math.max(9, scenes.length * 3))), ...(format === "9:16" ? [] : ["--safe-zone", "standard"])], { env: environment(), timeoutMs: 600_000, allowError: true });
+  const r = await execute(process.execPath, [CLI, "check", project, "--json", "--no-cache", ...samplesOf(fs.readFileSync(path.join(project, "index.html"), "utf8"), Math.min(40, Math.max(9, scenes.length * 3))), ...(format === "9:16" ? [] : ["--safe-zone", "standard"])], { env: environment(), timeoutMs: 600_000, allowError: true });
   const i = r.output.indexOf("{"), f = r.output.lastIndexOf("\n}");
   let j: Report;
   try { j = JSON.parse(r.output.slice(i, f + 2)); } catch { throw new Error(`The HyperFrames check failed: ${(r.error || r.output).slice(-600)}`); }

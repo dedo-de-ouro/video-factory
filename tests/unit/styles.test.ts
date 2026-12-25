@@ -92,6 +92,20 @@ test("satellite: the object of the opening knows what is said over it", async ()
   // The hook is written in the drawing, so its caption goes away; the satellite keeps its own.
   assert.doesNotMatch(html, /It counted barley\.<\/span>/); assert.match(html, /It was here\.<\/span>/);
 });
+test("satellite: the camera falls into the place, and the next scene is born there", async () => {
+  const { compose } = await import("../../composition/compose.ts"), { save, videoFolder } = await import("../../core/config.ts"), at = (...x: string[]) => path.join(videoFolder("dive"), ...x);
+  const map = { W: 1080, H: 1920, cw: 10, ch: 10, cities: [{ key: "city", x: 50, y: -30 }], rivers: [], onGlobe: [], borders: [], area: "", layers: [], region: { s: 1, x: 10, y: 20 }, country: { s: 1, x: 0, y: 0, cx: 0, cy: 0 }, meters8: 2, start: 1, fade: 1, globe: 1 };
+  const scene = (id: string, origin: string) => ({ id, line: "a", visual: "", origin, screen: {} });
+  save(at("script.en-US.json"), { title: "T", description: "", tags: [], sources: [], scenes: [scene("place", "satellite"), scene("city", "code"), scene("end", "code")] });
+  save(at("voice/en-US/timings.json"), { language: "en-US", duration: 12, scenes: [{ id: "place", start: 0, end: 5 }, { id: "city", start: 5, end: 7 }, { id: "end", start: 7, end: 12 }], captions: [] }); save(at("voice/en-US/full.wav"), "x");
+  save(at("scenes/place-9x16.json"), map); save(at("scenes/place-9x16-globe.png"), "x"); for (const id of ["city", "end"]) save(at(`scenes/${id}.html`), "<div></div><script>Factory.scene(() => {});</script>");
+  const page = async (style: string) => { const folder = await compose("dive", prepareRequest({ channel: "curiosities", topic: "Dives", languages: ["en-US"], platforms: ["shorts"], style }), "en-US", "9:16"); return fs.readFileSync(path.join(folder, "index.html"), "utf8"); }, html = await page("school-chalkboard");
+  // The check doesn't measure while it falls.
+  const { samplesOf } = await import("../../composition/hyperframes.ts"); assert.deepEqual(samplesOf(html, 12), ["--at", "0.5,1.5,2.5,3.5,4.5,5.5,6.5,7.5,8.5,9.5,10.5,11.5"]); assert.deepEqual(samplesOf(html, 6), ["--at", "1,3,5.5,7,9,11"]); assert.deepEqual(samplesOf("<p></p>", 9), ["--samples", "9"]);
+  // It falls into the city, and stays behind the next scene for a fifth of it at most.
+  assert.match(html, /FactoryDive\(tl,"#scene-place","#scene-city",5,650,920,0\.4\);/); assert.equal(html.match(/FactoryDive/g)!.length, 1);
+  assert.match(html, /id="scene-place"[^>]*data-duration="5\.4" data-track-index="0"/); assert.match(html, /id="scene-city"[^>]*data-start="5" data-duration="2" data-track-index="2"/); assert.match(html, /id="scene-end"[^>]*data-duration="5" data-track-index="0"/);
+});
 test("scene: the placeholder of the id is filled in, and the safety check stays the same", async () => {
   const { onlyHtml } = await import("../../core/steps.ts"), scene = (x: string) => `\`\`\`html\n<div>${x}</div><script>Factory.scene(() => {});</script>\n\`\`\``;
   assert.match(onlyHtml(scene('<b id="{{ID}}-sack"></b>'), "ice"), /id="ice-sack"/); assert.throws(() => onlyHtml(scene('<b id="sack"></b>'), "ice"), /must start with ice-/); assert.throws(() => onlyHtml(scene('<b onclick="x"></b>'), "ice"), /event attribute/);

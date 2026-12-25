@@ -150,6 +150,11 @@ export function objectTime(lines: { start: number; text: string }[], seconds: nu
   const sentences = lines.filter((l, i) => i && /[.!?。！？…]["”»’)]*$/.test(lines[i - 1].text) && l.start >= 2.5 && l.start <= seconds * 0.45);
   return Number((sentences.at(-1)?.start ?? Math.min(4, seconds * 0.35)).toFixed(3));
 }
+/** Where the first city of the place is on the screen when the scene ends, or the middle of the region. */
+export function placeOnScreen(file: string): Point {
+  const m = readJson<MapData>(file), k = m.meters8 / m.region.s, c = m.cities[0], p: Point = c ? [m.W / 2 + m.region.x + c.x * k, m.H / 2 + m.region.y + c.y * k] : [-1, -1];
+  return p[0] > 0 && p[0] < m.W && p[1] > 0 && p[1] < m.H ? p : m.H > m.W ? [480, 720] : [1260, 470];
+}
 /** The scene itself. The texts come from the script, so each language shows its own names. */
 export function satelliteScene(file: string, scene: string, screen: Record<string, string>, assets: string) {
   const m = readJson<MapData>(file), tall = m.H > m.W, picture = (n: string) => { fs.copyFileSync(mapPicture(file, n), path.join(assets, `${scene}-${n}`)); return `<img class="${n === "globe.png" ? "globe" : "map"}" src="assets/${scene}-${n}" alt="">`; };

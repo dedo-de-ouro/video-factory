@@ -60,6 +60,21 @@
     }
     if (end < D.scenes[root.id.slice(6)].base - .05) tl.fromTo(all.map((l) => l.el), { opacity: 1 }, { opacity: 0, duration: .25, ease: "none", immediateRender: false }, Math.max(at + .3, end - .25));
   }
+  /** The camera falls into one point of a scene. The next one is born there, small, and grows until it fills the screen. */
+  window.FactoryDive = (tl, from, to, at, x, y, after) => {
+    const { W, H } = D, S = 16, BEFORE = .45, k = 1 / S, FPS = 60, n = Math.round((BEFORE + after) * FPS);
+    // The point that stays still while the picture grows.
+    const px = (x - W * k / 2) / (1 - k), py = (y - H * k / 2) / (1 - k), ease = gsap.parseEase("power2.inOut");
+    const view = (i, z) => { const s = S ** ease(Math.min(1, i / n)) * z; return { scale: s, x: px * (1 - s), y: py * (1 - s) }; };
+    gsap.set([from, to], { transformOrigin: "0 0" });
+    for (let i = 0; i < n; i++) {
+      const t = at - BEFORE + i / FPS, o = { duration: 1 / FPS, ease: "none", immediateRender: false };
+      tl.fromTo(from, view(i, 1), { ...view(i + 1, 1), ...o }, t);
+      if (t >= at - 1e-6) tl.fromTo(to, view(i, k), { ...view(i + 1, k), ...o }, t);
+    }
+    tl.set(to, { scale: 1, x: 0, y: 0 }, at + after);
+    tl.fromTo(to, { opacity: 0 }, { opacity: 1, duration: .1, ease: "none", immediateRender: false }, at);
+  };
   window.FactoryStage = (id) => ({
     /** Opens the frame of a drawing over the globe, and closes it before the next place. */
     panel(opens) {
