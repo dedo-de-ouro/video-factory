@@ -1592,6 +1592,7 @@ async function videoScreen(id, tab) {
   const error = el("p", { className: "error", role: "alert" }), alive = el("p", { className: "hint" }, known(v.progress)), made = production(v, alive);
   /** Reads the video again. Without a station, goes to where there is something to do. */
   const reopen = async (k) => { if (v0 !== visit) return; history.replaceState(null, "", k ? `${home}/${k}` : home); address = location.href; await videoScreen(id, k); };
+  let redrawPosts = () => {};
   const button = (text, action, notice, cssClass = "", to = undefined) => { const b = el("button", { type: "button", className: cssClass, onclick: () => busy(b, error, async () => { await action(); await reopen(to); if (v0 !== visit) return; notify(notice); screen.querySelector("[role=tab][aria-selected=true]")?.focus(); }) }, text); return b; };
   const { films, score: scoreView, change, next } = judged(v, script);
   const goTo = (k, text) => el("button", { type: "button", onclick: () => select(k, true) }, text);
@@ -1718,6 +1719,33 @@ async function videoScreen(id, tab) {
     return list;
   }
 
+  /** With one platform there is nothing to gather: its own button is enough. */
+  const several = () => !v.discarded && v.posts.length > 1;
+  /** One button for every platform. What already went out stays out, and what waits for a date opens now. */
+  function everywhere() {
+    if (!several()) return null;
+    const keyFor = (x) => `${x.platform} ${x.language}`, list = el("ul", { className: "channels pick" }), slot = el("div"), said = el("p", { className: "hint", role: "status" }), problem = el("p", { className: "error", role: "alert" }), off = new Set();
+    let who = "public";
+    const dated = (x) => Boolean(x.at) && Date.parse(x.at) > Date.now(), waits = (x) => x.state === "done" && (dated(x) || x.visibility === "private"), linked = (x) => Boolean(x.account && x.configured);
+    const can = (x) => linked(x) && x.state !== "sending" && (x.state !== "done" || waits(x) && (x.onlyPublic || who === "public"));
+    const nameFor = (x) => `${options.platforms[x.platform].name}${p.languages.length > 1 ? `, ${languageName(x.language)}` : ""}`, chosen = () => v.posts.filter((x) => can(x) && !off.has(keyFor(x)));
+    const state = (x) => {
+      const [kind, text] = x.state === "sending" ? ["waiting", T`Publishing now`] : x.state === "error" ? ["bad", T`It didn't go out`] : x.state === "done" ? dated(x) ? ["waiting", T`Opens to everyone: ${lower(dayText(x.at))}`] : [waits(x) ? "" : "good", T`Published: ${lower(SHORT[x.visibility] ?? x.visibility)}`] : ["", linked(x) ? T`Not published yet` : T`Account not connected`];
+      return el("span", { className: `badge ${kind}` }, text);
+    };
+    const go = el("button", { type: "button", className: "primary", onclick: () => busy(go, problem, async () => { await api(`${route}/publish-all`, { targets: chosen().map(({ platform, language }) => ({ platform, language })), visibility: who }); await reopen("publish"); notify(T`Publishing started.`); }) });
+    const draw = () => {
+      const l = chosen(), names = listOf(l.map(nameFor)), done = v.posts.every((x) => x.state === "done" && !waits(x));
+      list.replaceChildren(...v.posts.map((x) => el("li", {}, el("label", {}, el("input", { type: "checkbox", checked: l.includes(x), disabled: v.active || !can(x), onchange: (e) => { if (e.target.checked) off.delete(keyFor(x)); else off.add(keyFor(x)); draw(); } }), el("span", {}, el("strong", {}, nameFor(x)), x.state === "error" && x.detail && el("span", { className: "error" }, known(x.detail)))), state(x))));
+      slot.hidden = v.active || !v.posts.some((x) => !x.onlyPublic && linked(x) && (x.state !== "done" || waits(x)));
+      go.disabled = v.active || !l.length;
+      go.textContent = v.active ? T`Publishing now` : done ? T`Already published everywhere` : !l.length ? T`Choose a platform` : l.length === v.posts.length ? T`Publish everywhere now` : l.length === 1 ? T`Publish now on ${nameFor(l[0])}` : T`Publish now on ${l.length} platforms`;
+      said.textContent = v.active || !l.length ? "" : [T`Goes to ${names}.`, l.some((x) => x.onlyPublic) && T`On TikTok and Instagram it is always public.`].filter(Boolean).join(" ");
+    };
+    slot.append(cards(T`Who can watch on YouTube`, [{ value: "public", name: T`Public`, hint: T`Everyone` }, { value: "unlisted", name: T`Unlisted`, hint: T`Anyone with the link` }, { value: "private", name: T`Private`, hint: T`Only you` }], who, (x) => { who = x; draw(); }));
+    draw(); redrawPosts = draw;
+    return el("section", { className: "part-of everywhere", "aria-label": T`Publish on every platform` }, el("div", {}, el("h2", { className: "part" }, T`Publish on every platform`), el("p", { className: "hint" }, T`Unmark the ones you don't want now.`)), list, slot, el("div", { className: "row" }, said, go), problem);
+  }
   /** Publishing one version. Without a connected account, says where to connect. */
   function postView(x) {
     const name = options.platforms[x.platform].name, version = `${name}, ${languageName(x.language)}`;
@@ -1725,8 +1753,8 @@ async function videoScreen(id, tab) {
     const watch = x.url && el("a", { href: x.url, target: "_blank", rel: "noreferrer", ariaLabel: T`Watch ${version}` }, T`Watch on ${name}`);
     const send = (body, text, cssClass) => { const problem = el("p", { className: "error", role: "alert" }), b = el("button", { type: "button", className: cssClass, ariaLabel: `${text}: ${version}`, onclick: () => busy(b, problem, async () => { await api(`${route}/publish`, { platform: x.platform, language: x.language, ...body() }); await reopen("publish"); notify(T`Publishing on ${name}.`); }) }, text); return [b, problem]; };
     const form = (again) => {
-      const who = el("select", {}, Object.entries(VISIBILITY).map(([k, t]) => el("option", { value: k }, t))), ai = el("input", { type: "checkbox", checked: x.looksReal });
-      return el("details", {}, el("summary", { ariaLabel: `${again ? T`Publish again` : T`Publish`}: ${version}` }, again ? T`Publish again` : T`Publish on ${name}`), el("div", { className: "fields" }, el("p", { className: "hint" }, [T`Goes to ${x.account}.`, x.onlyPublic && T`It opens to everyone right away.`, again && T`This creates a second video; the first one stays there.`].filter(Boolean).join(" ")), !x.onlyPublic && field(T`Who can watch`, who), el("label", { className: "check" }, ai, T`Tell viewers it has AI scenes that look real`), el("div", {}, send(() => ({ visibility: who.value, ai: ai.checked, again }), T`Publish now`, "primary"))));
+      const who = el("select", {}, Object.entries(VISIBILITY).map(([k, t]) => el("option", { value: k, selected: k === "public" }, t))), ai = el("input", { type: "checkbox", checked: x.looksReal });
+      return el("details", {}, el("summary", { ariaLabel: `${again ? T`Publish again` : T`Publish`}: ${version}` }, again ? T`Publish again` : T`Publish on ${name}`), el("div", { className: "fields" }, el("p", { className: "hint" }, [T`Goes to ${x.account}.`, x.onlyPublic && T`It opens to everyone right away.`, again && T`This creates a second video; the first one stays there.`].filter(Boolean).join(" ")), !x.onlyPublic && field(T`Who can watch`, who), el("label", { className: "check" }, ai, T`Tell viewers it has AI scenes that look real`), el("div", {}, send(() => ({ visibility: who.value, ai: ai.checked, again }), T`Publish now`, several() ? "" : "primary"))));
     };
     const later = x.at && Date.parse(x.at) > Date.now();
     if (x.state === "done") return el("div", { className: "post" }, el("p", {}, el("span", { className: "badge good" }, later ? T`Opens to everyone: ${lower(dayText(x.at))}` : T`Published: ${lower(SHORT[x.visibility] ?? x.visibility)}`), " ", watch), later && el("p", { className: "hint" }, T`To change the date, use Today.`), x.detail && el("p", { className: "hint" }, known(x.detail)), x.account && x.configured && form(true));
@@ -1784,7 +1812,7 @@ async function videoScreen(id, tab) {
         did("generate") ? part(films("final"), over("review") && scoreView(), over("review") && !v.discarded && changeForm(), !mine && error) : !blocked("review") && soon(T`The final video and its score show up here after the preview is approved.`),
         ready && !v.discarded && ownScore(), !over("review") && settings(["review", "gate publishing"]), mine && !choosingHere() && foot(next(), goTo("scenes", T`Fix a scene`), button(T`Approve video`, () => api(`${route}/approve`, { step: "score" }), T`Approved.`, "primary"))];
     },
-    publish: () => (ready ? [part(films("final")), filesView()] : [stopped("publish"), part(choices(["visibility"])), soon(T`After you approve the final video, the files and texts for each platform show up here.`)]),
+    publish: () => (ready ? [part(films("final")), everywhere(), filesView()] : [stopped("publish"), part(choices(["visibility"])), soon(T`After you approve the final video, the files and texts for each platform show up here.`)]),
   };
 
   const putAway = (on) => async () => { if (on) return discardVideo({ id, title: script?.title ?? p.topic }, async () => { if (v0 !== visit) return; await videoScreen(id, tab); screen.scrollIntoView({ block: "start" }); }); await api(`${route}/discard`, { on }); };
@@ -1803,8 +1831,9 @@ async function videoScreen(id, tab) {
       if (signature(n) !== signature(v)) {
         // Follows the work to the next station, unless the person is choosing something here.
         const follow = now === current && !picks.has(id); if (follow) await reopen(); else await videoScreen(id, now);
-        if (n.status === "waiting" || n.status === "ready") notify(n.status === "ready" ? T`The video is ready.` : `${ASKS[n.step]}.`); return;
+        if (n.status === "waiting" || n.status === "ready") notify(n.status === "ready" ? v.status !== "ready" ? T`The video is ready.` : n.posts.some((x) => x.state === "error") ? T`One platform needs your attention.` : T`All done.` : `${ASKS[n.step]}.`); return;
       }
+      if (JSON.stringify(n.posts) !== JSON.stringify(v.posts)) { v.posts = n.posts; redrawPosts(); }
       if (trying(v) && !trying(n)) {
         v.other = n.other; v.authors = n.authors; drawTrack();
         if (now === TRIED_AT[n.other?.what]) { if (editor) editor.update(n); else drawStation(); }

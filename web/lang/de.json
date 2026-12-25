@@ -1100,7 +1100,21 @@
     "Working now": "Jetzt in Arbeit",
     "Next": "Danach",
     "See all {0} in line": "Alle {0} in der Warteliste ansehen",
-    "You can leave the page. The work goes on.": "Sie können die Seite verlassen. Die Arbeit geht weiter."
+    "You can leave the page. The work goes on.": "Sie können die Seite verlassen. Die Arbeit geht weiter.",
+    "It didn't go out": "Nicht veröffentlicht",
+    "Not published yet": "Noch nicht veröffentlicht",
+    "Account not connected": "Konto nicht verbunden",
+    "Publishing started.": "Veröffentlichung gestartet.",
+    "Already published everywhere": "Schon überall veröffentlicht",
+    "Choose a platform": "Plattform wählen",
+    "Publish everywhere now": "Jetzt überall veröffentlichen",
+    "Publish now on {0}": "Jetzt veröffentlichen: {0}",
+    "Publish now on {0} platforms": "Jetzt auf {0} Plattformen veröffentlichen",
+    "On TikTok and Instagram it is always public.": "Auf TikTok und Instagram ist es immer öffentlich.",
+    "Publish on every platform": "Auf allen Plattformen veröffentlichen",
+    "Unmark the ones you don't want now.": "Entferne die, die du jetzt nicht willst.",
+    "One platform needs your attention.": "Eine Plattform braucht deine Aufmerksamkeit.",
+    "All done.": "Alles erledigt."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "OPENROUTER_API_KEY fehlt in der Datei .env",
@@ -1253,6 +1267,7 @@
     "Wait for the current test to finish.": "Warte, bis der aktuelle Test fertig ist.",
     "The scene this AI made doesn't work. Try again or choose another AI.": "Die Szene dieser KI funktioniert nicht. Versuche es erneut oder wähle eine andere KI.",
     "This group still has channels, so it can't be deleted.": "Diese Gruppe hat noch Kanäle und kann nicht gelöscht werden.",
-    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Dieser Kanal hat Videos, Konten oder ein Startpaket und kann nicht gelöscht werden. Er kann archiviert bleiben."
+    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Dieser Kanal hat Videos, Konten oder ein Startpaket und kann nicht gelöscht werden. Er kann archiviert bleiben.",
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube hat dieses Video privat gelassen. Prüfe es in YouTube Studio."
   }
 }

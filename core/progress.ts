@@ -95,20 +95,33 @@ export function recordPlan(video: string | null, plan?: PlanUsage) {
 }
 /** Last known use of the Claude plan. A window that already renewed goes back to zero. */
 export function planNow(clock = Date.now()) {
-  const r = one<Reading>("SELECT * FROM plan_usage ORDER BY rowid DESC LIMIT 1");
+  const l = all<Reading>("SELECT * FROM plan_usage ORDER BY rowid DESC LIMIT 50"), [r] = l;
   if (!r) return null;
-  const read = (used: number | null, resets: number | null) => (used === null || resets === null ? null : resets * 1000 <= clock ? { used: 0, resets: null } : { used, resets });
-  return { five: read(r.five, r.five_reset), week: read(r.week, r.week_reset), at: r.timestamp };
+  // Requests made at the same time may answer with an older number, so the highest of the last minutes counts.
+  const recent = l.filter((x) => Date.parse(r.timestamp) - Date.parse(x.timestamp) < 15 * 60_000);
+  const read = (k: "five" | "week") => {
+    const seen = recent.filter((x) => x[k] !== null && x[`${k}_reset`] !== null), resets = Math.max(...seen.map((x) => x[`${k}_reset`]!));
+    if (!seen.length) return null;
+    return resets * 1000 <= clock ? { used: 0, resets: null } : { used: Math.max(...seen.filter((x) => x[`${k}_reset`] === resets).map((x) => x[k]!)), resets };
+  };
+  return { five: read("five"), week: read("week"), at: r.timestamp };
 }
 /** How much the plan went up while this video was being made. Other use at the same time enters too, so it is only approximate. */
 export function planUsedBy(video: string) {
   const l = all<Reading>("SELECT * FROM plan_usage WHERE video=? ORDER BY rowid", video);
   if (!l.length) return null;
-  const rise = (k: "five" | "week") => l.slice(1).reduce((sum, r, i) => {
-    const before = l[i], a = before[k], b = r[k];
-    // A long pause is the person thinking, not the video working.
-    if (a === null || b === null || before[`${k}_reset`] !== r[`${k}_reset`] || Date.parse(r.timestamp) - Date.parse(before.timestamp) > 20 * 60_000) return sum;
-    return sum + Math.max(0, b - a);
-  }, 0);
+  const rise = (k: "five" | "week") => {
+    let sum = 0, top = 0, window: number | null = null, last = 0;
+    for (const r of l) {
+      const used = r[k], resets = r[`${k}_reset`], at = Date.parse(r.timestamp);
+      if (used === null || resets === null) continue;
+      if (resets !== window) { window = resets; top = used; }
+      // Scenes are drawn at the same time and may answer with an older number, so only what goes over the highest counts.
+      // A long pause is the person thinking, not the video working.
+      else if (used > top) { if (at - last <= 20 * 60_000) sum += used - top; top = used; }
+      last = at;
+    }
+    return sum;
+  };
   return { five: rise("five"), week: rise("week") };
 }

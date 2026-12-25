@@ -1100,7 +1100,21 @@
     "Working now": "現在の作業",
     "Next": "次",
     "See all {0} in line": "待ち{0}件をすべて表示",
-    "You can leave the page. The work goes on.": "ページを離れても作業は続きます。"
+    "You can leave the page. The work goes on.": "ページを離れても作業は続きます。",
+    "It didn't go out": "公開されませんでした",
+    "Not published yet": "まだ公開されていません",
+    "Account not connected": "アカウント未接続",
+    "Publishing started.": "公開を開始しました。",
+    "Already published everywhere": "すべてに公開済み",
+    "Choose a platform": "公開先を選んでください",
+    "Publish everywhere now": "今すぐすべてに公開",
+    "Publish now on {0}": "今すぐ公開：{0}",
+    "Publish now on {0} platforms": "今すぐ{0}か所に公開",
+    "On TikTok and Instagram it is always public.": "TikTokとInstagramでは常に公開されます。",
+    "Publish on every platform": "すべてのプラットフォームに公開",
+    "Unmark the ones you don't want now.": "今は不要なもののチェックを外してください。",
+    "One platform needs your attention.": "確認が必要なプラットフォームがあります。",
+    "All done.": "完了しました。"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".envファイルにOPENROUTER_API_KEYがありません",
@@ -1253,6 +1267,7 @@
     "Wait for the current test to finish.": "今のテストが終わるまでお待ちください。",
     "The scene this AI made doesn't work. Try again or choose another AI.": "このAIが作ったシーンは動きません。もう一度試すか、別のAIを選んでください。",
     "This group still has channels, so it can't be deleted.": "このグループにはまだチャンネルがあるため、削除できません。",
-    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "このチャンネルには動画、アカウント、または開設キットがあるため、削除できません。アーカイブのままにできます。"
+    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "このチャンネルには動画、アカウント、または開設キットがあるため、削除できません。アーカイブのままにできます。",
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTubeはこの動画を非公開のままにしました。YouTube Studioで確認してください。"
   }
 }

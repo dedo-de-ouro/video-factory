@@ -11,7 +11,7 @@ import { readJson, videoFolder } from "./config.ts";
 import { findStep, estimateMedia, keepDrawings, steps, writeFiles } from "./steps.ts";
 import { allowance, spent } from "./ai.ts";
 import { planNow, planUsedBy, progressOf, recordRun, scriptFacts, setPart, workedOn } from "./progress.ts";
-import { assertUnscheduled, hasToPost, listPosts, preparePost, publishAutomatically, setDate, settlePosts, type PublishOptions } from "./publish.ts";
+import { assertUnscheduled, hasToPost, listPosts, preparePost, preparePosts, publishAutomatically, setDate, settlePosts, type PublishOptions } from "./publish.ts";
 import { prepareRequest } from "./request.ts";
 import { alsoFits } from "../platforms/index.ts";
 import { providers, separate } from "../providers/index.ts";
@@ -125,6 +125,13 @@ export function publish(id: string, platform: string, language: string, o: Publi
   if (status(id).some((e) => e.state !== "done")) throw new UsageError("Finish and approve the video before publishing it.");
   claim(id);
   try { return preparePost(id, p, platform, language, o)(notify).finally(() => release(id)); } catch (e) { release(id); throw e; }
+}
+/** Publishes a finished video on several platforms, one after the other. What is wrong shows up right away. */
+export function publishAll(id: string, targets: unknown, visibility: unknown, notify: (m: string) => void = () => {}): Promise<void> {
+  const p = readRequest(id); assertFree(id);
+  if (status(id).some((e) => e.state !== "done")) throw new UsageError("Finish and approve the video before publishing it.");
+  claim(id);
+  try { return preparePosts(id, p, targets, visibility)(notify).finally(() => release(id)); } catch (e) { release(id); throw e; }
 }
 /** Puts a finished video on the calendar, on the next free day or on a chosen one. Null takes it off. */
 export async function schedule(id: string, at: unknown, notify: (m: string) => void = () => {}): Promise<{ sending: Promise<void> }> {

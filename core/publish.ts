@@ -144,6 +144,47 @@ export function preparePost(id: string, p: VideoRequest, platform: string, langu
     }
   };
 }
+/** Sends a video to several platforms at once, open right away. What waits there for a date opens now, instead of going up twice. */
+export function preparePosts(id: string, p: VideoRequest, targets: unknown, visibility: unknown) {
+  if (!VISIBILITY.includes(visibility as string)) throw new UsageError("Choose who can watch: private, unlisted or public.");
+  const list = (Array.isArray(targets) ? targets : []).map((t) => ({ platform: String(t?.platform ?? ""), language: String(t?.language ?? "") }));
+  if (!list.length || new Set(list.map((t) => `${t.platform} ${t.language}`)).size !== list.length) throw new UsageError("Choose at least one platform.");
+  const waits = (x?: Post) => x?.state === "done" && x.external_id !== HAND && (x.visibility === "private" || Date.parse(x.at ?? "") > Date.now());
+  for (const { platform, language } of list) {
+    const target = publisher(platform), missing = target.ready(), a = account(p.channel, platform, language), x = post(id, platform, language), name = platforms[platform].name;
+    if (missing) throw new UsageError(missing);
+    if (!p.platforms.includes(platform) || !p.languages.includes(language)) throw new UsageError("This video wasn't made for this platform and language.");
+    if (!a) throw new UsageError(`Connect the ${platforms[accountOf(platform)].name} account for this channel and language first.`);
+    if (a.kids === null) throw new UsageError("Say in the channel's publishing settings whether its videos are made for kids.");
+    if (x?.state === "done" && !(waits(x) && (target.onlyPublic || visibility === "public"))) throw new UsageError(`This video is already on ${name}.`);
+  }
+  return async (notify: (m: string) => void) => {
+    for (const { platform, language } of list) {
+      const where = `${platforms[platform].name}, ${language}`, target = publisher(platform), a = account(p.channel, platform, language)!, gone = () => run("DELETE FROM posts WHERE video=? AND platform=? AND language=?", id, platform, language);
+      const change = (v: Record<string, string | null>) => run(`UPDATE posts SET ${Object.keys(v).map((k) => `${k}=?`).join(", ")}, timestamp=? WHERE video=? AND platform=? AND language=?`, ...Object.values(v), now(), id, platform, language);
+      const send = () => preparePost(id, p, platform, language, { visibility: visibility as string })((m) => notify(`${where}: ${m}`));
+      try {
+        let x = post(id, platform, language); const waited = waits(x) || Boolean(x?.external_id && x.at);
+        // An upload that stopped halfway carries its old date, so it starts again.
+        if (x && !x.external_id && x.at) { gone(); x = undefined; }
+        if (x?.state !== "done") { await send(); x = post(id, platform, language); }
+        if (!waited || !waits(x) || !(target.onlyPublic || visibility === "public")) continue;
+        notify(`${where}: opening to everyone`);
+        const u = { token: JSON.parse(a.token) as Token, saveToken: (t: Token) => { run("UPDATE accounts SET token=? WHERE channel=? AND platform=? AND language=?", JSON.stringify(t), p.channel, accountOf(platform), language); } };
+        if (target.open && await target.open(u, x!.external_id!)) change({ visibility: "public", at: null, detail: null });
+        else { if (!target.open) await target.schedule(u, x!.external_id!, null); gone(); await send(); }
+      } catch (e) {
+        // One that fails says why in its place, and doesn't stop the others.
+        const detail = (e as Error).message;
+        if (post(id, platform, language)) change({ detail });
+        else run("INSERT INTO posts (video, platform, language, state, visibility, ai, detail, timestamp) VALUES (?,?,?,'error',?,0,?,?)", id, platform, language, target.onlyPublic ? "public" : visibility as string, detail, now());
+        notify(`${where}: ${detail}`);
+      }
+    }
+    // Everything went out: its day on the calendar is free for another one.
+    if (Date.parse(slotOf(id) ?? "") > Date.now() && !hasToPost(id, p) && !scheduled(id).length) setSlot(id, null);
+  };
+}
 // ---------- Dates and posts by hand ----------
 const HAND = "by hand";
 /** Already on a platform, with a date to open that is still to come. */

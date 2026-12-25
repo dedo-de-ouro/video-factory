@@ -34,4 +34,6 @@ export interface Publisher {
   upload(u: Upload): Promise<void>;
   /** Changes when a private video opens to everyone. Null leaves it private, or takes it back. False means it isn't there any more. */
   schedule(u: Pick<Upload, "token" | "saveToken">, videoId: string, at: string | null): Promise<boolean>;
+  /** Opens a private video to everyone right away. False means it isn't there any more. Without it, the post is taken back and sent again. */
+  open?(u: Pick<Upload, "token" | "saveToken">, videoId: string): Promise<boolean>;
 }

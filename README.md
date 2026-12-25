@@ -245,6 +245,8 @@ Say whether the videos are made for kids and what happens when one is approved: 
 
 On the dates of the plan, a video goes up private and opens to everyone at its time, even with the computer off.
 
+**Publish everywhere now**, in the **Publish** step of a finished video, sends it to all its platforms with one button, as public unless you choose otherwise for YouTube. What already went out isn't sent again, and what waits for a date opens now. So far, this button has only been tested against simulated servers.
+
 From the terminal:
 
 ```
@@ -346,6 +348,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/videos/:id/pass` | Hand a stopped step to another AI (`ai`). Only what is missing is made |
 | `GET /api/videos/:id/pictures` | One picture of each scene |
 | `POST /api/videos/:id/publish` | Publish. Send `platform`, `language` and `visibility` |
+| `POST /api/videos/:id/publish-all` | Publish on several platforms at once. Send `visibility` and `targets`, a list with `platform` and `language` |
 | `POST /api/videos/:id/schedule` | Put a finished video on the next free day, or on the date in `at`. Null takes it off the calendar |
 | `POST /api/videos/:id/posted` | Say you posted a version by hand (`platform`, `language`, `done`) |
 | `POST /api/videos/:id/discard` | Take a video out of the lists, or bring it back (`on`) |

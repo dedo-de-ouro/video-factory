@@ -7,7 +7,7 @@ import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
 import { giveScore, result } from "../learning/score.ts";
 import { removeEmpty, archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
 import { ROOT, languages, videoFolder } from "../core/config.ts";
-import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, addPlatform, discard, listVideos, schedule, stateOf } from "../core/factory.ts";
+import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, publishAll, addPlatform, discard, listVideos, schedule, stateOf } from "../core/factory.ts";
 import { changePlan, createPilot, planOf, swap } from "../core/plan.ts";
 import { readKey } from "../platforms/buffer.ts";
 import { agenda } from "../core/today.ts";
@@ -187,6 +187,7 @@ export function createApi() {
           publish(id, text("platform"), text("language"), { visibility: text("visibility"), ai: typeof body.ai === "boolean" ? body.ai : undefined, again: body.again === true }, (m) => progress.set(id, m)).catch((e) => console.error(`${id}: ${(e as Error).message}`)).finally(() => progress.delete(id));
           return respond(202, { id });
         }
+        case "POST /api/videos/:id/publish-all": publishAll(id, body.targets, body.visibility, (m) => progress.set(id, m)).catch((e) => console.error(`${id}: ${(e as Error).message}`)).finally(() => progress.delete(id)); return respond(202, { id });
         case "POST /api/videos/:id/discard": if (typeof body.on !== "boolean") throw new UsageError("Set on to true or false."); discard(id, body.on); return respond(200, { id });
         case "POST /api/videos/:id/schedule": (await schedule(id, body.at, (m) => progress.set(id, m))).sending.catch((e) => console.error(e)).finally(() => progress.delete(id)); return respond(200, agenda());
         case "POST /api/videos/:id/posted": markPosted(id, readRequest(id), text("platform"), text("language"), body.done); return respond(200, agenda());

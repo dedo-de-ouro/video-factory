@@ -85,6 +85,19 @@ export function fitTags(tags: string[]) {
   return [...new Set(tags.map((t) => clean(t).replace(/[,"]/g, "").trim()).filter((t) => t.length > 1 && t.length <= 100))].filter((t) => (n += t.length + 3) <= 500);
 }
 
+/** Changes who can watch a video that is still private. False means it isn't there any more. */
+async function changeStatus(u: Pick<Upload, "token" | "saveToken">, videoId: string, change: { privacyStatus: Visibility; publishAt?: string }): Promise<boolean> {
+  const url = `${server("www.googleapis.com")}/youtube/v3/videos?part=status`, ask = async (more: string, o: RequestInit) => { const r = await fetch(url + more, { redirect: "error", signal: AbortSignal.timeout(30_000), ...o, headers: { ...o.headers, Authorization: await bearer(u) } }); if (!r.ok) throw await failure(r); return r.json() as Promise<{ items?: { status: Record<string, unknown> }[] }>; };
+  const status = (await ask(`&id=${encodeURIComponent(videoId)}`, {})).items?.[0]?.status;
+  if (!status) return false;
+  if (status.privacyStatus !== "private" && change.privacyStatus === "public") return true;
+  if (status.privacyStatus !== "private") throw new UsageError("This video is already open on YouTube. Only a private one can wait for a date.");
+  // What isn't sent goes back to YouTube's default, so the other choices go along.
+  const kept = Object.fromEntries(["embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids", "containsSyntheticMedia"].filter((k) => status[k] !== undefined).map((k) => [k, status[k]]));
+  const now = await ask("", { method: "PUT", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify({ id: videoId, status: { ...kept, ...change } }) }) as { status?: { privacyStatus?: Visibility } };
+  if (change.privacyStatus === "public" && now.status?.privacyStatus === "private") throw new UsageError("YouTube kept this video private. Check it in YouTube Studio.");
+  return true;
+}
 export const youtube: Publisher = {
   ready,
   authorizeUrl({ redirect, state, verifier }) {
@@ -107,16 +120,8 @@ export const youtube: Publisher = {
     const l = ((await r.json()) as { items?: { snippet: { thumbnails?: Record<string, { url?: string }> } }[] }).items?.[0]?.snippet.thumbnails;
     return l?.medium?.url ?? l?.default?.url ?? null;
   },
-  async schedule(u, videoId, at) {
-    const url = `${server("www.googleapis.com")}/youtube/v3/videos?part=status`, ask = async (more: string, o: RequestInit) => { const r = await fetch(url + more, { redirect: "error", signal: AbortSignal.timeout(30_000), ...o, headers: { ...o.headers, Authorization: await bearer(u) } }); if (!r.ok) throw await failure(r); return r.json() as Promise<{ items?: { status: Record<string, unknown> }[] }>; };
-    const status = (await ask(`&id=${encodeURIComponent(videoId)}`, {})).items?.[0]?.status;
-    if (!status) return false;
-    if (status.privacyStatus !== "private") throw new UsageError("This video is already open on YouTube. Only a private one can wait for a date.");
-    // What isn't sent goes back to YouTube's default, so the other choices go along.
-    const kept = Object.fromEntries(["embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids", "containsSyntheticMedia"].filter((k) => status[k] !== undefined).map((k) => [k, status[k]]));
-    await ask("", { method: "PUT", headers: { "Content-Type": "application/json; charset=UTF-8" }, body: JSON.stringify({ id: videoId, status: { ...kept, privacyStatus: "private", ...(at ? { publishAt: at } : {}) } }) });
-    return true;
-  },
+  schedule: (u, videoId, at) => changeStatus(u, videoId, { privacyStatus: "private", ...(at ? { publishAt: at } : {}) }),
+  open: (u, videoId) => changeStatus(u, videoId, { privacyStatus: "public" }),
   async upload(u) {
     if (!u.videoId) {
       let url = u.session;

@@ -146,6 +146,14 @@ test("calendar: one video a day, private on YouTube until its date", async () =>
     await f.schedule(id, null); assert.equal(yt.updated!.status.publishAt, undefined); assert.deepEqual([slotOf(id), (await post(id)).visibility, (await post(id)).at], [null, "private", null]); f.redo(id, "files");
   } finally { setRhythm("curiosities", { on: false }); }
 });
+test("all at once: what waits on YouTube for its date opens now, without going up twice", async () => {
+  await connect(false); const id = finished(), slot = new Date(Date.now() + 5 * 86_400_000).toISOString(), one = [{ platform: "youtube", language: "en-US" }];
+  setSlot(id, slot); await f.publish(id, "youtube", "en-US", { visibility: "public", at: slot }); assert.equal((await post(id)).at, slot); assert.equal(yt.videos, 1);
+  assert.throws(() => f.publishAll(id, [], "public"), /at least one platform/); assert.throws(() => f.publishAll(id, one, "everyone"), /who can watch/); assert.throws(() => f.publishAll(id, one, "private"), /already on YouTube/);
+  await f.publishAll(id, one, "public"); const x = await post(id);
+  assert.deepEqual([x.state, x.visibility, x.at], ["done", "public", null]); assert.equal(yt.videos, 1); assert.deepEqual(yt.updated, { id: "abc", status: { embeddable: true, privacyStatus: "public" } });
+  assert.throws(() => f.publishAll(id, one, "public"), /already on YouTube/);
+});
 test("today: lists what is posted by hand until the person says it was", async () => {
   const { agenda } = await import("../../core/today.ts"); run("UPDATE videos SET archived=1"); const id = finished(), see = () => agenda().items.find((v) => v.id === id);
   assert.deepEqual(see()!.posts.map((x) => [x.platform, x.way, x.done]), [["youtube", "hand", false], ["tiktok", "hand", false]]);

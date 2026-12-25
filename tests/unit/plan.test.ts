@@ -121,6 +121,16 @@ test("Buffer: an answer that got lost doesn't post twice, and a refusal can be t
   await f.publish(id, "tiktok", "en-US", {}); assert.equal(bf.posts.length, 1); assert.equal(bf.posts[0].mode, "shareNow"); assert.equal(bf.files.length, 1); assert.deepEqual([row(id)!.state, row(id)!.visibility, row(id)!.external_id], ["done", "public", "p1"]);
   const other = add("ready", null, ["tiktok"]); bf.refuse = { __typename: "InvalidInputError", message: "too long" }; await assert.rejects(f.publish(other, "tiktok", "en-US", {}), /too long/); bf.refuse = null; await f.publish(other, "tiktok", "en-US", {}); assert.equal(bf.files.length, 2); assert.equal(bf.posts.length, 2);
 });
+test("Buffer: publishing everywhere opens now what waits there, and one refusal doesn't stop the other", async () => {
+  await link(); const id = add(), slot = new Date(Date.now() + 5 * 86_400_000).toISOString(), all = ["tiktok", "instagram"].map((platform) => ({ platform, language: "en-US" }));
+  setSlot(id, slot); await f.publish(id, "tiktok", "en-US", { visibility: "public", at: slot }); assert.equal(bf.posts[0].mode, "customScheduled");
+  assert.equal((await send(`videos/${id}/publish-all`, { targets: [{ platform: "x", language: "en-US" }], visibility: "public" })).status, 400);
+  await f.publishAll(id, all, "public");
+  assert.deepEqual(bf.posts.map((p) => [p.channelId, p.mode]), [["tk", "shareNow"], ["ig", "shareNow"]]); assert.deepEqual([row(id)!.state, row(id)!.at, row(id, "instagram")!.state], ["done", null, "done"]); assert.equal(slotOf(id), null);
+  const other = add(); bf.refuse = { __typename: "LimitReachedError", message: "Too many posts" }; await f.publishAll(other, all, "public");
+  assert.deepEqual(all.map((t) => [row(other, t.platform)!.state, row(other, t.platform)!.detail]), [["error", "Too many posts"], ["error", "Too many posts"]]);
+  bf.refuse = null; await f.publishAll(other, all, "public"); assert.deepEqual(all.map((t) => row(other, t.platform)!.state), ["done", "done"]); assert.equal(bf.posts.length, 4);
+});
 test("Buffer: finds out what went out and what failed", async () => {
   await link(); const ids = [add("ready", null, ["tiktok"]), add("ready", null, ["tiktok"]), add("ready", null, ["tiktok"])]; for (const id of ids) await f.publish(id, "tiktok", "en-US", {});
   Object.assign(bf.posts[0], { status: "sent", externalLink: "https://www.tiktok.com/@x/video/1" }); Object.assign(bf.posts[1], { status: "error", error: { message: "The account was disconnected." } }); await pilot().tick();

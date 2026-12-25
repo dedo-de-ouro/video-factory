@@ -1100,7 +1100,21 @@
     "Working now": "Trabalhando agora",
     "Next": "Depois",
     "See all {0} in line": "Ver todos os {0} da fila",
-    "You can leave the page. The work goes on.": "Pode sair desta tela. O trabalho continua."
+    "You can leave the page. The work goes on.": "Pode sair desta tela. O trabalho continua.",
+    "It didn't go out": "Não saiu",
+    "Not published yet": "Ainda não publicado",
+    "Account not connected": "Conta não conectada",
+    "Publishing started.": "A publicação começou.",
+    "Already published everywhere": "Já publicado em todas",
+    "Choose a platform": "Escolha uma rede",
+    "Publish everywhere now": "Publicar agora em todas",
+    "Publish now on {0}": "Publicar agora: {0}",
+    "Publish now on {0} platforms": "Publicar agora em {0} redes",
+    "On TikTok and Instagram it is always public.": "No TikTok e no Instagram é sempre público.",
+    "Publish on every platform": "Publicar em todas as redes",
+    "Unmark the ones you don't want now.": "Desmarque as que não quiser agora.",
+    "One platform needs your attention.": "Uma rede precisa da sua atenção.",
+    "All done.": "Tudo pronto."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Falta OPENROUTER_API_KEY no arquivo .env",
@@ -1253,6 +1267,7 @@
     "Wait for the current test to finish.": "Espere o teste atual terminar.",
     "The scene this AI made doesn't work. Try again or choose another AI.": "A cena que esta IA fez não funciona. Tente de novo ou escolha outra IA.",
     "This group still has channels, so it can't be deleted.": "Este grupo ainda tem canais, por isso não dá para excluir.",
-    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Este canal tem vídeos, contas ou um kit de lançamento, por isso não dá para excluir. Ele pode ficar arquivado."
+    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Este canal tem vídeos, contas ou um kit de lançamento, por isso não dá para excluir. Ele pode ficar arquivado.",
+    "YouTube kept this video private. Check it in YouTube Studio.": "O YouTube manteve este vídeo privado. Confira no YouTube Studio."
   }
 }

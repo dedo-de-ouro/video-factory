@@ -1100,7 +1100,21 @@
     "Working now": "지금 작업 중",
     "Next": "다음",
     "See all {0} in line": "대기 {0}개 모두 보기",
-    "You can leave the page. The work goes on.": "페이지를 나가도 작업은 계속됩니다."
+    "You can leave the page. The work goes on.": "페이지를 나가도 작업은 계속됩니다.",
+    "It didn't go out": "게시되지 않음",
+    "Not published yet": "아직 게시 안 됨",
+    "Account not connected": "계정이 연결되지 않음",
+    "Publishing started.": "게시를 시작했습니다.",
+    "Already published everywhere": "모든 곳에 게시됨",
+    "Choose a platform": "플랫폼을 선택하세요",
+    "Publish everywhere now": "지금 모두 게시",
+    "Publish now on {0}": "지금 게시: {0}",
+    "Publish now on {0} platforms": "지금 {0}개 플랫폼에 게시",
+    "On TikTok and Instagram it is always public.": "TikTok과 Instagram에서는 항상 공개됩니다.",
+    "Publish on every platform": "모든 플랫폼에 게시",
+    "Unmark the ones you don't want now.": "지금 원하지 않는 곳은 선택을 해제하세요.",
+    "One platform needs your attention.": "확인이 필요한 플랫폼이 있습니다.",
+    "All done.": "모두 완료되었습니다."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 파일에 OPENROUTER_API_KEY가 없습니다",
@@ -1253,6 +1267,7 @@
     "Wait for the current test to finish.": "현재 테스트가 끝날 때까지 기다리세요.",
     "The scene this AI made doesn't work. Try again or choose another AI.": "이 AI가 만든 장면이 작동하지 않습니다. 다시 시도하거나 다른 AI를 선택하세요.",
     "This group still has channels, so it can't be deleted.": "이 그룹에는 아직 채널이 있어 삭제할 수 없습니다.",
-    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "이 채널에는 동영상, 계정 또는 출시 키트가 있어 삭제할 수 없습니다. 보관된 상태로 둘 수 있습니다."
+    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "이 채널에는 동영상, 계정 또는 출시 키트가 있어 삭제할 수 없습니다. 보관된 상태로 둘 수 있습니다.",
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube가 이 동영상을 비공개로 유지했습니다. YouTube 스튜디오에서 확인하세요."
   }
 }

@@ -526,3 +526,5 @@ input[type=search] { width: 100%; }
 .holders { margin: 0; padding: 0; list-style: none; } .holder { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.25rem; border-top: 1px solid var(--line); } .who-is { flex: 1; min-width: 0; overflow-wrap: anywhere; } .who-is h3 { margin: 0; font-size: 1.0625rem; } .holder > .options { flex: none; }
 .goes-out { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; margin: .375rem 0 0; color: var(--muted); font-size: .875rem; } .goes-out .badge { font-size: .8125rem; font-weight: 600; padding-block: .0625rem; }
 @media (max-width: 700px) { .holders .holder { flex-wrap: wrap; align-items: flex-start; } .holders .who-is { flex: 1 1 calc(100% - 6rem); } .holders .options { flex-flow: row nowrap; width: 100%; padding-left: 5rem; } .with-photo { margin-bottom: .5rem; } }
+.everywhere { border-top: 1px solid var(--line); } .everywhere .channels { padding: 0; } .everywhere li { padding-inline: 0; } .everywhere li .badge { flex: none; } .everywhere .row > .hint { flex: 1 1 240px; } .everywhere .row > button { flex: none; }
+.everywhere h2.part { padding: 0; }

@@ -47,6 +47,12 @@ test("plan: keeps the last use, resets when the window renews, and adds up what 
   run("INSERT INTO spending VALUES (?,?,?,?,?)", id, "scenes", "openrouter/a/b", .5, ""); run("INSERT INTO spending VALUES (?,?,?,?,?)", id, "scenes", "openrouter/a/b", .25, "");
   const v = await getVideo(id); assert.equal(v.costs[0].usd, .75); assert.equal(v.work.percent, 0); assert.ok(listVideos()[0].work);
 });
+test("plan: an older number that arrives late doesn't count twice", () => {
+  const resets = Math.round(Date.now() / 1000) + 15_000, week = { used: .2, resets: resets + 86400 };
+  for (const used of [.66, .66, .75, .66, .7, .66, .76, .66]) recordPlan("late", { five: { used, resets }, week });
+  const u = planUsedBy("late")!; assert.ok(Math.abs(u.five - .1) < 1e-9); assert.equal(u.week, 0);
+  assert.equal(planNow()!.five!.used, .76);
+});
 test("claude: reads the reply and the plan from the stream", () => {
   const event = { type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour: { utilization: .31, resetsAt: 10 }, seven_day: { utilization: .04, resetsAt: 20 } } } };
   const r = readStream(["not json", JSON.stringify(event), JSON.stringify({ type: "result", result: "ok", is_error: false })].join("\n"));

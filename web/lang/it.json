@@ -1100,7 +1100,21 @@
     "Working now": "Al lavoro ora",
     "Next": "Dopo",
     "See all {0} in line": "Vedi tutti i {0} in coda",
-    "You can leave the page. The work goes on.": "Puoi lasciare la pagina. Il lavoro continua."
+    "You can leave the page. The work goes on.": "Puoi lasciare la pagina. Il lavoro continua.",
+    "It didn't go out": "Non è uscito",
+    "Not published yet": "Non ancora pubblicato",
+    "Account not connected": "Account non collegato",
+    "Publishing started.": "Pubblicazione avviata.",
+    "Already published everywhere": "Già pubblicato ovunque",
+    "Choose a platform": "Scegli una piattaforma",
+    "Publish everywhere now": "Pubblica ora ovunque",
+    "Publish now on {0}": "Pubblica ora: {0}",
+    "Publish now on {0} platforms": "Pubblica ora su {0} piattaforme",
+    "On TikTok and Instagram it is always public.": "Su TikTok e Instagram è sempre pubblico.",
+    "Publish on every platform": "Pubblica su tutte le piattaforme",
+    "Unmark the ones you don't want now.": "Deseleziona quelle che non vuoi ora.",
+    "One platform needs your attention.": "Una piattaforma richiede la tua attenzione.",
+    "All done.": "Tutto fatto."
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Manca OPENROUTER_API_KEY nel file .env",
@@ -1253,6 +1267,7 @@
     "Wait for the current test to finish.": "Aspetta che finisca il test in corso.",
     "The scene this AI made doesn't work. Try again or choose another AI.": "La scena creata da questa IA non funziona. Riprova o scegli un'altra IA.",
     "This group still has channels, so it can't be deleted.": "Questo gruppo ha ancora dei canali, quindi non si può eliminare.",
-    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Questo canale ha video, account o un kit di lancio, quindi non si può eliminare. Può restare archiviato."
+    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Questo canale ha video, account o un kit di lancio, quindi non si può eliminare. Può restare archiviato.",
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube ha lasciato il video privato. Controllalo in YouTube Studio."
   }
 }

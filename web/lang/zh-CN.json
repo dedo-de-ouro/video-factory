@@ -1100,7 +1100,21 @@
     "Working now": "正在进行",
     "Next": "接下来",
     "See all {0} in line": "查看全部 {0} 个排队项",
-    "You can leave the page. The work goes on.": "可以离开此页面，工作会继续。"
+    "You can leave the page. The work goes on.": "可以离开此页面，工作会继续。",
+    "It didn't go out": "未能发布",
+    "Not published yet": "尚未发布",
+    "Account not connected": "账号未连接",
+    "Publishing started.": "已开始发布。",
+    "Already published everywhere": "已在所有平台发布",
+    "Choose a platform": "请选择平台",
+    "Publish everywhere now": "立即全部发布",
+    "Publish now on {0}": "立即发布：{0}",
+    "Publish now on {0} platforms": "立即在 {0} 个平台发布",
+    "On TikTok and Instagram it is always public.": "在 TikTok 和 Instagram 上始终公开。",
+    "Publish on every platform": "在所有平台发布",
+    "Unmark the ones you don't want now.": "取消勾选现在不需要的平台。",
+    "One platform needs your attention.": "有一个平台需要你处理。",
+    "All done.": "全部完成。"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 文件中缺少 OPENROUTER_API_KEY",
@@ -1253,6 +1267,7 @@
     "Wait for the current test to finish.": "请等待当前测试完成。",
     "The scene this AI made doesn't work. Try again or choose another AI.": "这个AI制作的场景无法运行。请重试或选择其他AI。",
     "This group still has channels, so it can't be deleted.": "该分组仍有频道，无法删除。",
-    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "该频道有视频、账号或启动套件，无法删除。可以保持归档状态。"
+    "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "该频道有视频、账号或启动套件，无法删除。可以保持归档状态。",
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube 仍将此视频设为私享。请在 YouTube 工作室中查看。"
   }
 }
