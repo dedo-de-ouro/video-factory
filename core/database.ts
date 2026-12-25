@@ -1,9 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 import { dataFolder } from "./config.ts";
 
-let opened: { file: string; db: DatabaseSync } | undefined;
+let opened: { file: string; db: DatabaseSync; ready: Map<string, StatementSync> } | undefined;
 export function stock(): DatabaseSync {
   const file = path.join(dataFolder(), "factory.db");
   if (opened?.file === file) return opened.db;
@@ -29,13 +29,19 @@ export function stock(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   // The lines of work came later: a database made before gets the columns now.
   const columns = (db.prepare("PRAGMA table_info(videos)").all() as { name: string }[]).map((c) => c.name);
-  for (const [name, type] of [["queued", "INTEGER NOT NULL DEFAULT 0"], ["held", "INTEGER NOT NULL DEFAULT 0"], ["place", "REAL"], ["wait", "TEXT"], ["archived", "INTEGER NOT NULL DEFAULT 0"], ["slot", "TEXT"]]) if (!columns.includes(name)) db.exec(`ALTER TABLE videos ADD COLUMN ${name} ${type}`);
+  for (const [name, type] of [["queued", "INTEGER NOT NULL DEFAULT 0"], ["held", "INTEGER NOT NULL DEFAULT 0"], ["place", "REAL"], ["wait", "TEXT"], ["archived", "INTEGER NOT NULL DEFAULT 0"], ["slot", "TEXT"], ["series", "TEXT"]]) if (!columns.includes(name)) db.exec(`ALTER TABLE videos ADD COLUMN ${name} ${type}`);
   if (!(db.prepare("PRAGMA table_info(posts)").all() as { name: string }[]).some((c) => c.name === "at")) db.exec("ALTER TABLE posts ADD COLUMN at TEXT");
-  opened = { file, db };
+  opened = { file, db, ready: new Map() };
   return db;
 }
 export const closeDatabase = () => { opened?.db.close(); opened = undefined; };
 export const now = () => new Date().toISOString();
-export const all = <T>(sql: string, ...v: (string | number | null)[]) => stock().prepare(sql).all(...v) as T[];
-export const one = <T>(sql: string, ...v: (string | number | null)[]) => stock().prepare(sql).get(...v) as T | undefined;
-export const run = (sql: string, ...v: (string | number | null)[]) => stock().prepare(sql).run(...v);
+/** The lists ask the same questions for every video, so each question is prepared only once. */
+function ask(sql: string): StatementSync {
+  const db = stock(), known = opened!.ready.get(sql);
+  if (known) return known;
+  const s = db.prepare(sql); opened!.ready.set(sql, s); return s;
+}
+export const all = <T>(sql: string, ...v: (string | number | null)[]) => ask(sql).all(...v) as T[];
+export const one = <T>(sql: string, ...v: (string | number | null)[]) => ask(sql).get(...v) as T | undefined;
+export const run = (sql: string, ...v: (string | number | null)[]) => ask(sql).run(...v);

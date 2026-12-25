@@ -2,19 +2,21 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { check, snapshot } from "../composition/hyperframes.ts";
-import { compose, projectFolder } from "../composition/compose.ts";
+import { check } from "../composition/hyperframes.ts";
+import { projectFolder } from "../composition/compose.ts";
 import { providers, separate } from "../providers/index.ts";
+import { review, saveReview, type Review } from "../learning/score.ts";
 import { aiFor } from "./ais.ts";
 import { save, readJson, videoFolder } from "./config.ts";
 import { now, one, run } from "./database.ts";
 import { assertFree, readRequest, rewind, stateOf } from "./factory.ts";
-import { execute, ffmpeg } from "./process.ts";
+import { dropSolo, soloPicture, soloProject } from "./pictures.ts";
+import { assertUnscheduled } from "./publish.ts";
 import { getChannel } from "./registry.ts";
 import { formatsOf, prepareRequest } from "./request.ts";
 import { asRequest, flowOf, readChanges } from "./flow.ts";
 import { checkScript } from "./script.ts";
-import { authorsOf, chosenKey, drawScene, openStudio, problemsFound, readScript, saveAuthors, writeLine, writeScript } from "./steps.ts";
+import { authorsOf, chosenKey, drawScene, openStudio, problemsFound, readScript, saveAuthors, settleDrawings, writeLine, writeScript } from "./steps.ts";
 import { UsageError, type Origin, type ReadyChannel, type Scene, type Script, type Timings, type VideoRequest } from "./types.ts";
 import { inBatches } from "./voice.ts";
 
@@ -36,6 +38,30 @@ export function configure(id: string, x: Record<string, unknown>) {
   const ais = Object.fromEntries(Object.entries(chosen.providers).filter(([r]) => f.ais[r as "script"] !== before.ais[r as "script"]));
   const next = prepareRequest({ ...p, ...chosen, style: f.style, providers: { ...p.providers, ...ais } }, true);
   run("UPDATE videos SET request=?, held=? WHERE id=?", JSON.stringify(next), f.ready === "wait" ? 1 : 0, id);
+}
+/** A new voice or another translation, after the step was done. What comes after is made again where it changed. */
+export function doAgain(id: string, x: Record<string, unknown>) {
+  assertFree(id); assertUnscheduled(id);
+  const p = readRequest(id), before = flowOf(p, isHeld(id)), done = (s: string) => ["done", "waiting"].includes(stateOf(id, s)), step = x.step === "voice" || x.step === "translation" ? x.step : null;
+  if (!step) throw new UsageError("Choose what to do again: voice or translation.");
+  if (!done(step) || (step === "translation" && p.languages.length < 2)) throw new UsageError("This step hasn't been done yet.");
+  let next: VideoRequest;
+  if (step === "voice") {
+    const { voices = {}, pace = before.pace, pause = before.pause } = x, f = readChanges({ voices, pace, pause }, before);
+    if (same([f.voices, f.pace, f.pause], [before.voices, before.pace, before.pause])) throw new UsageError("Choose another voice, pace or pause first.");
+    next = { ...p, voices: f.voices, pace: f.pace, pause: f.pause };
+  } else {
+    const ai = aiFor(String(x.ai ?? "")), reason = isText(x.reason) ? x.reason.trim() : "";
+    if (!ai) throw new UsageError("This AI isn't on the list.");
+    if (reason.length > 4000) throw new UsageError("The correction can have up to 4000 characters.");
+    if (ai.provider === p.providers.translation && !reason) throw new UsageError("Choose another AI, or say what to change.");
+    next = { ...p, providers: { ...p.providers, translation: ai.provider } };
+    if (reason) run("INSERT INTO corrections (video, step, scene, text, timestamp) VALUES (?,'translation',NULL,?,?)", id, reason, now());
+  }
+  run("UPDATE videos SET request=? WHERE id=?", JSON.stringify(prepareRequest(next, true)), id);
+  // It was already sent to be created once, so it goes on without waiting again.
+  if (done("scenes")) run("UPDATE videos SET held=0 WHERE id=?", id);
+  rewind(id, step);
 }
 export const isHeld = (id: string) => Boolean(one<{ held: number }>("SELECT held FROM videos WHERE id=?", id)?.held);
 
@@ -77,6 +103,7 @@ export function saveScript(id: string, x: Record<string, unknown>): { again: boo
   const authors = authorsOf(id), by = (typeof x.authors === "object" && x.authors ? x.authors : {}) as { script?: unknown; scenes?: Record<string, unknown> }, known = (v: unknown) => isText(v) && Object.hasOwn(providers.text, separate(v).provider) && v.length < 200;
   if (known(by.script)) { authors.script = by.script as string; authors.scenes = {}; }
   for (const [k, v] of Object.entries(by.scenes ?? {})) if (known(v) && r.scenes.some((c) => c.id === k)) authors.scenes[k] = v as string;
+  if (drawings.length && !scenes && stateOf(id, "scenes") === "done") settleDrawings(id, p);
   for (const c of drawings) {
     const html = at(id, "scenes", `${c.id}.html`), chosen = readJson<{ ai: string; reason: string }>(tried(id, c.id, "json"));
     learn("scenes", c.id, chosen.reason);
@@ -100,7 +127,7 @@ export function saveScript(id: string, x: Record<string, unknown>): { again: boo
 }
 
 // ---------- Another version, by another AI ----------
-export interface Try { key: string; state: "working" | "ready" | "error"; what: "script" | "line" | "drawing"; scene: string | null; ai: string; name: string; reason: string; base: string; started: string; detail?: string; script?: Script; pictures?: string[] }
+export interface Try { key: string; state: "working" | "ready" | "error"; what: "script" | "line" | "drawing" | "review"; scene: string | null; ai: string; name: string; reason: string; base: string; started: string; detail?: string; script?: Script; pictures?: string[]; review?: Review }
 const working = new Map<string, string>();
 const tried = (id: string, scene: string, kind = "html") => at(id, "try", `${scene}.${kind}`);
 const baseOf = (r: Script) => crypto.createHash("sha256").update(JSON.stringify(r)).digest("hex").slice(0, 16);
@@ -116,60 +143,56 @@ export function dropTry(id: string) { readRequest(id); working.delete(id); fs.rm
 export function startTry(id: string, x: Record<string, unknown>): Promise<void> {
   const p = readRequest(id); hasScript(id);
   const what = x.what as Try["what"], scene = isText(x.scene) && x.scene ? x.scene : null, ai = aiFor(String(x.ai ?? "")), reason = isText(x.reason) ? x.reason.trim() : "";
-  if (!["script", "line", "drawing"].includes(what)) throw new UsageError("Choose what to try again: script, line or drawing.");
+  if (!["script", "line", "drawing", "review"].includes(what)) throw new UsageError("Choose what to try again: script, line, drawing or review.");
   if (!ai) throw new UsageError("This AI isn't on the list.");
   if (reason.length > 4000) throw new UsageError("The correction can have up to 4000 characters.");
   if (getTry(id)?.state === "working") throw new UsageError("Another version is already being made for this video.");
   const channel = getChannel(p.channel, true, p.style), saved = readScript(id, p.languages[0]);
   // The drawings follow the recorded voice, so they start from what is saved.
   let r = saved;
-  if (what !== "drawing" && x.script) try { r = checkScript({ ...(x.script as Script), scenes: complete((x.script as Script).scenes, channel) }, EVERY); } catch (e) { throw new UsageError(`The script can't be saved like this: ${(e as Error).message}`); }
+  if ((what === "script" || what === "line") && x.script) try { r = checkScript({ ...(x.script as Script), scenes: complete((x.script as Script).scenes, channel) }, EVERY); } catch (e) { throw new UsageError(`The script can't be saved like this: ${(e as Error).message}`); }
   if (what === "line" ? !r.scenes.some((c) => c.id === scene) : scene && !r.scenes.some((c) => c.id === scene)) throw new UsageError("This scene isn't in the script any more.");
   const targets = r.scenes.filter((c) => (!scene || c.id === scene) && c.origin === "code" && !(channel.globe && c.globe?.panel !== "drawing"));
   if (what === "drawing") {
     if (!["done", "waiting"].includes(stateOf(id, "scenes"))) throw new UsageError("The scenes of this video haven't been drawn yet.");
     if (!targets.length) throw new UsageError("This scene isn't drawn by an AI.");
   }
-  const key = crypto.randomBytes(4).toString("hex"), mine: VideoRequest = { ...p, providers: { ...p.providers, [what === "drawing" ? "scenes" : "script"]: ai.provider } };
+  if (what === "review" && !["done", "waiting"].includes(stateOf(id, "score"))) throw new UsageError("The final video isn't ready yet.");
+  const role = what === "drawing" ? "scenes" : what === "review" ? "review" : "script", key = crypto.randomBytes(4).toString("hex"), mine: VideoRequest = { ...p, providers: { ...p.providers, [role]: ai.provider }, ...(what === "review" && reason ? { notes: { ...p.notes, review: [p.notes?.review, reason].filter(Boolean).join("\n") } } : {}) };
   const t: Try = { key, state: "working", what, scene, ai: ai.provider, name: ai.name, reason, base: baseOf(saved), started: now() }, note = (y: Partial<Try>) => { if (working.get(id) === key) save(at(id, "try", "try.json"), { ...t, ...y }); };
   working.set(id, key); note({});
   return (async () => {
     try {
       if (what === "script") note({ state: "ready", script: await writeScript(id, mine, reason ? [reason] : [], JSON.stringify(r, null, 2), true) });
       else if (what === "line") note({ state: "ready", script: await writeLine(id, mine, r, scene!, reason) });
+      else if (what === "review") note({ state: "ready", review: await review(id, mine) });
       else {
         const studio = await openStudio(id, mine);
-        await inBatches(targets, 2, async (c) => { if (working.get(id) === key) await tryDrawing(id, mine, studio, c.id, reason, () => working.get(id) === key); });
+        await inBatches(targets, 3, async (c) => { if (working.get(id) === key) await tryDrawing(id, mine, studio, c.id, reason, () => working.get(id) === key); });
         note({ state: "ready", pictures: targets.map((c) => c.id) });
       }
     } catch (e) { note({ state: "error", detail: (e as Error).message }); throw e; } finally { if (working.get(id) === key) working.delete(id); }
   })();
 }
 
+/** The person prefers the other review: it becomes the score of the video, and this AI does the next ones here. */
+export function keepReview(id: string) {
+  assertFree(id);
+  const p = readRequest(id), t = getTry(id);
+  if (t?.what !== "review" || !t.review || !["done", "waiting"].includes(stateOf(id, "score"))) throw new UsageError("The new review isn't here any more. Ask for it again.");
+  saveReview(id, t.ai, t.review); run("UPDATE videos SET request=? WHERE id=?", JSON.stringify({ ...p, providers: { ...p.providers, review: t.ai } }), id); dropTry(id);
+}
+
 /** Draws one scene apart, checks it like in the video, and takes a picture of the two versions. */
 async function tryDrawing(id: string, p: VideoRequest, studio: Awaited<ReturnType<typeof openStudio>>, scene: string, reason: string, wanted: () => boolean) {
-  const i = studio.r.scenes.findIndex((c) => c.id === scene), c = studio.r.scenes[i], { start, end } = studio.t.scenes[i], language = p.languages[0], format = formatsOf(p)[0], seconds = end - start;
+  const i = studio.r.scenes.findIndex((c) => c.id === scene), language = p.languages[0], format = formatsOf(p)[0];
   const now = fs.readFileSync(at(id, "scenes", `${scene}.html`), "utf8"), wish = `\n\nThe person wants another version of this scene. Draw it again in your own way, with another composition.${reason ? ` What they didn't like: ${reason}` : ""}`;
-  /** A project with only this scene, beside the video. */
-  const project = async (name: string, html: string) => {
-    const inner = path.join(id, "try", "work", `${scene}-${name}`), folder = videoFolder(inner);
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-    save(path.join(folder, `script.${language}.json`), { ...studio.r, scenes: [c] });
-    save(path.join(folder, "voice", language, "timings.json"), { language, duration: seconds, scenes: [{ id: scene, start: 0, end: seconds }], captions: studio.t.captions.filter((l) => l.start >= start - 1e-6 && l.start < end - 1e-6).map((l) => ({ ...l, start: l.start - start, end: l.end - start })) } satisfies Timings);
-    await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", seconds.toFixed(3), path.join(folder, "voice", language, "full.wav")]);
-    save(path.join(folder, "scenes", `${scene}.html`), html);
-    await compose(inner, p, language, format);
-    return { inner, folder };
-  };
-  const picture = async ({ inner, folder }: { inner: string; folder: string }, name: string) => {
-    const png = await snapshot(projectFolder(inner, language, format), Number((seconds * .8).toFixed(1)), path.join(folder, "shot"));
-    await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-i", png, "-vf", "scale='min(720,iw)':-2", "-q:v", "4", tried(id, `${scene}-${name}`, "jpg")]);
-  };
+  const project = (name: string, html: string) => soloProject(id, p, studio, i, name, html), picture = (inner: string, name: string) => soloPicture(inner, p, tried(id, `${scene}-${name}`, "jpg"));
   fs.mkdirSync(at(id, "try"), { recursive: true });
   try {
     const [first] = await Promise.all([drawScene(id, p, studio, i, reason ? now : "", wish), project("old", now).then((x) => picture(x, "old"))]);
     if (!wanted()) return;
-    const serious = async (x: { inner: string }) => (await check(projectFolder(x.inner, language, format), format, [scene])).filter((f) => f.serious);
+    const serious = async (inner: string) => (await check(projectFolder(inner, language, format), format, [scene])).filter((f) => f.serious);
     let best = first, made = await project("new", first); const found = await serious(made);
     if (found.length) {
       const second = await drawScene(id, p, studio, i, first, problemsFound(found)), fixed = await project("fixed", second);
@@ -177,5 +200,5 @@ async function tryDrawing(id: string, p: VideoRequest, studio: Awaited<ReturnTyp
     }
     await picture(made, "new");
     if (wanted()) { save(tried(id, scene), best); save(tried(id, scene, "json"), { ai: p.providers.scenes, reason }); }
-  } finally { fs.rmSync(at(id, "try", "work", `${scene}-old`), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); for (const x of ["new", "fixed"]) fs.rmSync(at(id, "try", "work", `${scene}-${x}`), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  } finally { for (const x of ["old", "new", "fixed"]) dropSolo(id, scene, x); }
 }

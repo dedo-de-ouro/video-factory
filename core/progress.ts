@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { PlanUsage } from "../providers/types.ts";
-import { readJson, videoFolder } from "./config.ts";
+import { dataFolder, readJson, videoFolder } from "./config.ts";
 import { all, now, one, run } from "./database.ts";
 import { formatsOf } from "./request.ts";
 import type { Gate, Script, VideoRequest } from "./types.ts";
@@ -19,18 +19,35 @@ export const atOnce = (p: VideoRequest) => (p.providers.scenes.startsWith("openr
 const parts = new Map<string, Part>();
 export const setPart = (id: string, part?: Part) => { if (part) parts.set(id, part); else parts.delete(id); };
 
+const scripts = new Map<string, { version: string; title: string; scenes: number }>();
+/** The title and the number of scenes of a script. It is read again only when the file changes. */
+export function scriptFacts(id: string, language: string) {
+  const file = path.join(videoFolder(id), `script.${language}.json`), at = fs.statSync(file, { throwIfNoEntry: false });
+  if (!at) return null;
+  const version = `${at.mtimeMs}/${at.size}`, known = scripts.get(file);
+  if (known?.version === version) return known;
+  try { const { title, scenes } = readJson<Script>(file), facts = { version, title, scenes: scenes.length }; scripts.set(file, facts); return facts; } catch { return null; /* being written */ }
+}
 function sceneCount(p: VideoRequest, id?: string) {
-  const file = id && path.join(videoFolder(id), `script.${p.languages[0]}.json`);
-  if (file && fs.existsSync(file)) try { return readJson<Script>(file).scenes.length; } catch { /* being written: the guess will do */ }
+  const known = id && scriptFacts(id, p.languages[0]);
+  if (known) return known.scenes;
   return Math.max(1, Math.round(p.duration / SECONDS_PER_SCENE));
 }
 /** What changes the pace of a step. Videos made another way don't enter the average. */
 const kindOf = (step: string, p: VideoRequest) => ({ script: p.providers.script, translation: p.providers.translation, voice: p.providers.voice, scenes: `${p.scenes}/${p.providers[p.scenes === "image" || p.scenes === "video" ? p.scenes : "scenes"]}`, score: p.providers.review }[step] ?? "");
-function unitsOf(p: VideoRequest, id?: string): Record<string, number> {
+function unitsOf(p: VideoRequest, id?: string, scenes = sceneCount(p, id)): Record<string, number> {
   const f = formatsOf(p).length;
-  return { script: 1, translation: p.languages.length - 1, voice: p.duration * p.languages.length, scenes: sceneCount(p, id), preview: p.duration * f, generate: p.duration * f * p.languages.length, score: 1, files: 1 };
+  return { script: 1, translation: p.languages.length - 1, voice: p.duration * p.languages.length, scenes, preview: p.duration * f, generate: p.duration * f * p.languages.length, score: 1, files: 1 };
 }
-function pace(step: string, kind: string) {
+let paces = { version: "", known: new Map<string, number | null>() };
+/** The same for every video made the same way, so it is worked out again only after another step ends. */
+function pace(step: string, kind: string, version: string) {
+  if (paces.version !== version) paces = { version, known: new Map() };
+  const key = `${step} ${kind}`, known = paces.known.get(key);
+  if (known !== undefined) return known;
+  const x = measured(step, kind); paces.known.set(key, x); return x;
+}
+function measured(step: string, kind: string) {
   const l = all<{ x: number }>("SELECT seconds / units x FROM runs WHERE step=? AND kind=? AND whole=1 ORDER BY rowid DESC LIMIT ?", step, kind, ENOUGH).map((r) => r.x).sort((a, b) => a - b);
   return l.length ? (l[(l.length - 1) >> 1] + l[l.length >> 1]) / 2 : null;
 }
@@ -40,16 +57,16 @@ export function recordRun(id: string, p: VideoRequest, step: string, seconds: nu
   run("INSERT INTO runs (video, step, kind, units, seconds, whole, timestamp) VALUES (?,?,?,?,?,?,?)", id, step, kindOf(step, p), units, seconds, whole ? 1 : 0, now());
 }
 /** Seconds each step should take. "learned" is false while the scenes, the longest step, only have the first guess. */
-export function estimate(p: VideoRequest, id?: string) {
-  const units = unitsOf(p, id), learned = pace("scenes", kindOf("scenes", p)) !== null;
-  const seconds = Object.fromEntries(Object.keys(FIRST_GUESS).map((s) => [s, units[s] * (pace(s, kindOf(s, p)) ?? FIRST_GUESS[s])]));
+export function estimate(p: VideoRequest, id?: string, scenes?: number) {
+  const units = unitsOf(p, id, scenes), version = `${dataFolder()} ${one<{ x: number | null }>("SELECT MAX(rowid) x FROM runs")?.x}`, learned = pace("scenes", kindOf("scenes", p), version) !== null;
+  const seconds = Object.fromEntries(Object.keys(FIRST_GUESS).map((s) => [s, units[s] * (pace(s, kindOf(s, p), version) ?? FIRST_GUESS[s])]));
   return { seconds, total: Object.values(seconds).reduce((a, b) => a + b, 0), learned };
 }
 
 export interface Progress { percent: number; left: number; next: number; drawing: number; stops: boolean; learned: boolean; part: Part | null }
 /** "left" is the work that remains; "next" goes only as far as the next stop for the person; "drawing" is how long it holds the line. */
-export function progressOf(id: string, p: VideoRequest, steps: StepState[], active: boolean, clock = Date.now()): Progress {
-  const { seconds, total, learned } = estimate(p, id), part = active ? parts.get(id) ?? null : null, gates: Record<string, Gate> = { script: "script", preview: "preview", score: "publishing" };
+export function progressOf(id: string, p: VideoRequest, steps: StepState[], active: boolean, clock = Date.now(), scenes?: number): Progress {
+  const { seconds, total, learned } = estimate(p, id, scenes), part = active ? parts.get(id) ?? null : null, gates: Record<string, Gate> = { script: "script", preview: "preview", score: "publishing" };
   let worked = 0, left = 0, next = 0, drawing = 0, stops = false;
   for (const { step, state, changed } of steps) {
     const all = seconds[step] ?? 0;

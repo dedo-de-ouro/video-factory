@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { accountOf, platforms } from "../platforms/index.ts";
 import { publishers } from "../platforms/publishers.ts";
-import type { Token, Visibility } from "../platforms/types.ts";
+import { Full, type Outside, type Token, type Visibility } from "../platforms/types.ts";
 import { languages, videoFolder } from "./config.ts";
 import { all, now, one, run } from "./database.ts";
 import { rhythmOf, setSlot, slotOf } from "./calendar.ts";
@@ -28,6 +28,7 @@ function publisher(platform: string) {
 const pending = new Map<string, { channel: string; platform: string; language: string; verifier: string; redirect: string; until: number }>();
 export function startConnection(channel: string, platform: string, language: string, redirect: string) {
   getChannel(channel); const p = publisher(platform);
+  if (!p.authorizeUrl) throw new UsageError(`Connect ${platforms[platform].name} on the Posts screen.`);
   if (!Object.hasOwn(languages(), language)) throw new UsageError(`Language "${language}" doesn't exist.`);
   for (const [k, v] of pending) if (v.until < Date.now()) pending.delete(k);
   const state = crypto.randomBytes(32).toString("base64url"), verifier = crypto.randomBytes(48).toString("base64url");
@@ -41,7 +42,7 @@ export async function finishConnection(state: string, code: string | null): Prom
   if (!c || c.until < Date.now()) return { channel: null, problem: "This connection expired. Start again." };
   if (!code) return { channel: c.channel, problem: "The connection was canceled." };
   try {
-    const { token, name } = await publisher(c.platform).connect({ code, verifier: c.verifier, redirect: c.redirect });
+    const { token, name } = await publisher(c.platform).connect!({ code, verifier: c.verifier, redirect: c.redirect });
     // Another account may have another audience, so the choices only stay when the name is the same.
     run("INSERT INTO accounts (channel, platform, language, name, token) VALUES (?,?,?,?,?) ON CONFLICT DO UPDATE SET kids=CASE WHEN name=excluded.name THEN kids END, auto=CASE WHEN name=excluded.name THEN auto END, name=excluded.name, token=excluded.token", c.channel, c.platform, c.language, name, JSON.stringify(token));
     return { channel: c.channel, problem: null };
@@ -54,12 +55,44 @@ export function accountSettings(channel: string, platform: string, language: str
   if (auto !== null && !VISIBILITY.includes(auto as string)) throw new UsageError("auto accepts null, private, unlisted or public.");
   run("UPDATE accounts SET kids=?, auto=? WHERE channel=? AND platform=? AND language=?", kids ? 1 : 0, auto as string | null, channel, accountOf(platform), language);
 }
+/** Uses an account the person connected in a service such as Buffer. */
+export async function linkAccount(channel: string, platform: string, language: string, chosen: string) {
+  getChannel(channel); const p = publisher(platform);
+  if (!p.outside) throw new UsageError("This platform isn't connected this way.");
+  if (!Object.hasOwn(languages(), language)) throw new UsageError(`Language "${language}" doesn't exist.`);
+  const a = (await p.outside()).find((x) => x.id === chosen && x.platform === platform);
+  if (!a) throw new UsageError("This account isn't in Buffer any more. Check the list again.");
+  if (a.problem) throw new UsageError(a.problem);
+  link(channel, platform, language, a);
+}
+const link = (channel: string, platform: string, language: string, a: Outside) => run("INSERT INTO accounts (channel, platform, language, name, token, kids) VALUES (?,?,?,?,?,0) ON CONFLICT DO UPDATE SET name=excluded.name, token=excluded.token, kids=0", channel, platform, language, a.name, JSON.stringify({ access: "", refresh: "", expires: 0, account: a.id, organization: a.organization, limit: a.limit } satisfies Token));
+/** The languages of the channel's videos. Before the first one, the ones it usually asks for. */
+export function languagesOf(channel: string) {
+  const used = all<{ request: string }>("SELECT request FROM videos WHERE archived=0 AND json_extract(request,'$.channel')=?", channel).flatMap((v) => (JSON.parse(v.request) as VideoRequest).languages);
+  return used.length ? [...new Set(used)] : getChannel(channel, true).fallback.languages;
+}
+/** Tests the key and lists the accounts. With one account of each network and one language there is nothing to choose. */
+export async function testOutside(channel: string) {
+  getChannel(channel); const found = await publishers.tiktok.outside!(), [language, more] = languagesOf(channel);
+  if (!more) for (const platform of ["tiktok", "instagram"]) { const l = found.filter((a) => a.platform === platform); if (l.length === 1 && !l[0].problem && !account(channel, platform, language)) link(channel, platform, language, l[0]); }
+  return found.map(({ id, platform, name, problem }) => ({ id, platform, name, problem }));
+}
+/** The accounts reached through a service, with how many posts wait there. */
+export const outsideAccounts = (channel: string) => all<Account>("SELECT * FROM accounts WHERE channel=?", channel).filter((a) => publishers[a.platform]?.outside).map((a) => ({ platform: a.platform, language: a.language, name: a.name, waiting: inThere(a.platform, a.token), limit: (JSON.parse(a.token) as Token).limit ?? 10 }));
+const inThere = (platform: string, token: string) => { const id = (JSON.parse(token) as Token).account ?? ""; return one<{ n: number }>("SELECT COUNT(*) n FROM posts p JOIN videos v ON v.id=p.video JOIN accounts a ON a.channel=json_extract(v.request,'$.channel') AND a.platform=p.platform AND a.language=p.language WHERE p.platform=? AND p.state='done' AND p.at>? AND json_extract(a.token,'$.account')=?", platform, now(), id)!.n; };
+/** When a service said it was full. It is left alone for some hours. */
+const fullUntil = new Map<string, number>();
+function hasRoom(a: Account) {
+  if (!publisher(a.platform).outside) return true;
+  const t = JSON.parse(a.token) as Token;
+  return (fullUntil.get(t.account!) ?? 0) < Date.now() && inThere(a.platform, a.token) < (t.limit ?? 10);
+}
 /** Never includes the tokens. */
 export function listAccounts(channel: string) {
   const c = getChannel(channel, true), connected = all<Account>("SELECT * FROM accounts WHERE channel=?", channel);
   const used = all<{ request: string }>("SELECT request FROM videos").map((v) => JSON.parse(v.request) as VideoRequest).filter((p) => p.channel === channel).flatMap((p) => p.languages);
   const list = [...new Set([...c.fallback.languages, ...used, ...connected.map((a) => a.language)])];
-  return { id: channel, name: c.name, platforms: Object.entries(publishers).map(([platform, p]) => ({ platform, missing: p.ready(), accounts: list.map((language) => { const a = connected.find((x) => x.platform === platform && x.language === language); return { language, name: a?.name ?? null, kids: a?.kids == null ? null : Boolean(a.kids), auto: a?.auto ?? null }; }) })) };
+  return { id: channel, name: c.name, platforms: Object.entries(publishers).filter(([, p]) => p.authorizeUrl).map(([platform, p]) => ({ platform, missing: p.ready(), accounts: list.map((language) => { const a = connected.find((x) => x.platform === platform && x.language === language); return { language, name: a?.name ?? null, kids: a?.kids == null ? null : Boolean(a.kids), auto: a?.auto ?? null }; }) })) };
 }
 
 // ---------- Posts ----------
@@ -68,9 +101,12 @@ const looksReal = (id: string, p: VideoRequest) => { try { return readScript(id,
 /** With the calendar on, the videos open to everyone on their dates, unless this one has another choice. */
 const onCalendar = (p: VideoRequest) => rhythmOf(p.channel).on && (!p.visibility || p.visibility === "public");
 export function listPosts(id: string, p: VideoRequest, active: boolean) {
-  return p.platforms.filter((d) => Object.hasOwn(publishers, accountOf(d))).flatMap((platform) => p.languages.map((language) => {
-    const a = account(p.channel, platform, language), x = post(id, platform, language), lost = x?.state === "sending" && !active;
-    return { platform, language, account: a?.name ?? null, configured: a?.kids != null, auto: a && p.visibility === "none" ? null : a && onCalendar(p) ? "public" as const : (a && p.visibility as Visibility) || a?.auto || null, looksReal: looksReal(id, p), state: lost ? "error" : x?.state ?? null, detail: lost ? "The upload was interrupted. Try again to continue." : x?.detail ?? null, visibility: x?.visibility ?? null, url: x?.url ?? null, at: x?.at ?? null, planned: onCalendar(p), started: Boolean(x?.session || x?.external_id), timestamp: x?.timestamp ?? null };
+  return p.platforms.filter((d) => Object.hasOwn(publishers, accountOf(d))).flatMap((platform) => p.languages.flatMap((language) => {
+    const a = account(p.channel, platform, language), x = post(id, platform, language), { outside, onlyPublic = false } = publishers[accountOf(platform)];
+    // Without an account there, these are posted by hand.
+    if (outside && (x?.external_id === HAND || !a && !x)) return [];
+    const planned = onCalendar(p), lost = x?.state === "sending" && !active;
+    return [{ platform, language, onlyPublic, account: a?.name ?? null, configured: a?.kids != null, auto: a && p.visibility === "none" ? null : a && planned ? "public" as const : onlyPublic ? null : (a && p.visibility as Visibility) || a?.auto || null, looksReal: looksReal(id, p), state: lost ? "error" : x?.state ?? null, detail: lost ? "The upload was interrupted. Try again to continue." : x?.detail ?? null, visibility: x?.visibility ?? null, url: x?.url ?? null, at: x?.at ?? null, planned, started: Boolean(x?.session || x?.external_id), timestamp: x?.timestamp ?? null }];
   }));
 }
 export interface PublishOptions { visibility?: string; ai?: boolean; again?: boolean; at?: string | null }
@@ -86,6 +122,7 @@ export function preparePost(id: string, p: VideoRequest, platform: string, langu
   if (x?.state === "done" && !o.again) throw new UsageError(`This video is already on ${name}.`);
   if (x && (o.again || !(x.session || x.external_id))) { run("DELETE FROM posts WHERE video=? AND platform=? AND language=?", id, platform, language); x = undefined; }
   if (!x) {
+    if (target.onlyPublic) o = { ...o, visibility: "public" };
     if (!VISIBILITY.includes(o.visibility ?? "")) throw new UsageError("Choose who can watch: private, unlisted or public.");
     run("INSERT INTO posts (video, platform, language, state, visibility, ai, at, timestamp) VALUES (?,?,?,?,?,?,?,?)", id, platform, language, "sending", o.visibility!, (o.ai ?? looksReal(id, p)) ? 1 : 0, o.at ?? null, now());
   } else set({ state: "sending", detail: null });
@@ -101,7 +138,10 @@ export function preparePost(id: string, p: VideoRequest, platform: string, langu
         session: x.session, saveSession: (session) => set({ session }), videoId: x.external_id, saveVideo: (external_id, url, visibility) => set({ external_id, url, visibility }), notify,
       });
       set({ state: "done", session: null, detail: null });
-    } catch (e) { set({ state: "error", detail: (e as Error).message }); throw e; }
+    } catch (e) {
+      if (e instanceof Full) { fullUntil.set((JSON.parse(a.token) as Token).account!, Date.now() + 6 * 3_600_000); run("DELETE FROM posts WHERE video=? AND platform=? AND language=?", id, platform, language); throw e; }
+      set({ state: "error", detail: (e as Error).message }); throw e;
+    }
   };
 }
 // ---------- Dates and posts by hand ----------
@@ -143,9 +183,19 @@ export function settlePosts(id: string) {
 /** After approval, publishes where the person turned it on. A failure stays on the post and doesn't stop the others. */
 export async function publishAutomatically(id: string, p: VideoRequest, notify: (m: string) => void) {
   for (const x of listPosts(id, p, true)) {
-    if (!x.auto || !x.configured || x.state) continue;
+    if (!x.auto || !x.configured || x.state || !hasRoom(account(p.channel, x.platform, x.language)!)) continue;
     const where = `${platforms[x.platform].name}, ${x.language}`;
     try { await preparePost(id, p, x.platform, x.language, { visibility: x.auto, at: x.planned ? slotOf(id) : null })((m) => notify(`${where}: ${m}`)); notify(`${where}: published`); }
     catch (e) { notify(`${where}: ${(e as Error).message}`); }
+  }
+}
+/** What the services did with the posts whose date came: the link of the ones that went out and the reason of the ones that didn't. */
+export async function lookAtPosts() {
+  const names = Object.keys(publishers).filter((d) => publishers[d].look), since = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  for (const x of all<Post & { video: string }>(`SELECT * FROM posts WHERE platform IN (${names.map(() => "?").join(",")}) AND state='done' AND external_id<>? AND session IS NULL AND url IS NULL AND COALESCE(at, timestamp) BETWEEN ? AND ?`, ...names, HAND, since, now())) {
+    const where = [x.video, x.platform, x.language], seen = await publishers[x.platform].look!(x.external_id!);
+    if (seen.state === "sent") run("UPDATE posts SET url=?, session='seen' WHERE video=? AND platform=? AND language=?", seen.url, ...where);
+    else if (seen.state === "error") run("UPDATE posts SET state='error', external_id=NULL, detail=? WHERE video=? AND platform=? AND language=?", seen.detail, ...where);
+    else if (seen.state === "gone") run("DELETE FROM posts WHERE video=? AND platform=? AND language=?", ...where);
   }
 }

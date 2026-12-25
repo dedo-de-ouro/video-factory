@@ -8,7 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "factory-publish-"));
-Object.assign(process.env, { FACTORY_DATA: data, YOUTUBE_CLIENT_ID: "id-test", YOUTUBE_CLIENT_SECRET: "secret-test" });
+// Without a Buffer key, whatever the .env file of this computer has.
+Object.assign(process.env, { BUFFER_API_KEY: "", BUFFER_API_ORIGIN: "http://127.0.0.1:9", FACTORY_DATA: data, YOUTUBE_CLIENT_ID: "id-test", YOUTUBE_CLIENT_SECRET: "secret-test" });
 const SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl", MB = 1024 * 1024;
 
 interface Sent { route: string; auth: string; body: Record<string, any> }
@@ -77,7 +78,7 @@ test("publishing: requires approval, an account, the audience and who can watch"
   assert.throws(() => f.publish(id, "youtube", "en-US", { visibility: "private" }), /Connect the YouTube account/);
   await connect(null); assert.throws(() => f.publish(id, "youtube", "en-US", { visibility: "private" }), /made for kids/);
   accountSettings("curiosities", "youtube", "en-US", false, null);
-  assert.throws(() => f.publish(id, "youtube", "en-US", {}), /who can watch/); assert.throws(() => f.publish(id, "tiktok", "en-US", { visibility: "private" }), /can't publish to TikTok/);
+  assert.throws(() => f.publish(id, "youtube", "en-US", {}), /who can watch/); assert.throws(() => f.publish(id, "tiktok", "en-US", { visibility: "private" }), /BUFFER_API_KEY is missing/);
   run("UPDATE steps SET state='waiting' WHERE video=? AND step='score'", id); assert.throws(() => f.publish(id, "youtube", "en-US", { visibility: "private" }), /approve the video/);
   assert.equal(yt.sent.length, 0);
 });
@@ -123,8 +124,8 @@ test("automatic: goes from approval to YouTube, and a redo only sends again what
 });
 test("calendar: one video a day, private on YouTube until its date", async () => {
   await connect(false, "private"); const add = finished;
-  assert.throws(() => setRhythm("curiosities", { days: [] }), /day of the week/); assert.throws(() => setRhythm("curiosities", { time: "25:00" }), /18:00/); assert.throws(() => setRhythm("nobody", { on: true }));
-  setRhythm("curiosities", { on: true, days: [1, 3], time: "09:30" });
+  assert.throws(() => setRhythm("curiosities", { days: [] }), /day of the week/); assert.throws(() => setRhythm("curiosities", { times: ["25:00"] }), /18:00/); assert.throws(() => setRhythm("nobody", { on: true }));
+  setRhythm("curiosities", { on: true, days: [1, 3], times: ["09:30"], ahead: 0 });
   try {
     // Wednesday, 23 December 2026, at 10:00: today's time is gone, so it starts on Monday.
     const clock = new Date(2026, 11, 23, 10).getTime(), first = freeSlot("curiosities", clock); assert.equal(first, new Date(2026, 11, 28, 9, 30).toISOString());

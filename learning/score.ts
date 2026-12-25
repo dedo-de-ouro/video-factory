@@ -37,13 +37,12 @@ export async function technicalGate(id: string, p: VideoRequest): Promise<string
   return failures;
 }
 
-export async function evaluate(id: string, p: VideoRequest, notify: (m: string) => void): Promise<string> {
-  const failures = await technicalGate(id, p);
-  if (failures.length) throw new Error(`Failed the technical gate: ${failures.join("; ")}`);
+export interface Review { score: number; criteria: Record<string, number>; comment: string }
+/** Shows moments of the final video to the AI of the review. Nothing is saved here. */
+export async function review(id: string, p: VideoRequest): Promise<Review> {
   const i = p.languages[0], f = formatsOf(p)[0], r = readScript(id, i), t = readJson<Timings>(path.join(videoFolder(id), "voice", i, "timings.json"));
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "factory-frames-"));
   try {
-    notify("evaluating the quality");
     // More frames in the hook, then one per scene, up to 12.
     const stride = Math.max(1, Math.ceil(t.scenes.length / 9)), moments = [0.8, 1.8, 3, ...t.scenes.filter((_, k) => k % stride === 0).map((c) => c.start + (c.end - c.start) * 0.7)].filter((x) => x < t.duration - 0.1).slice(0, 12), images: string[] = [];
     for (const [k, s] of moments.entries()) { const a = path.join(folder, `${k}.jpg`); await execute(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-ss", s.toFixed(2), "-i", finalFile(id, i, f), "-frames:v", "1", "-vf", "scale='min(960,iw)':-2", "-q:v", "4", a]); images.push(a); }
@@ -56,10 +55,16 @@ export async function evaluate(id: string, p: VideoRequest, notify: (m: string) 
       if (!Array.isArray(j.problems)) throw new Error("problems must be a list");
       return j as Record<string, number> & { problems: string[] };
     });
-    const total = weightedAverage(n, WEIGHTS)!;
-    run("INSERT INTO scores (video, author, score, criteria, comment, timestamp) VALUES (?,?,?,?,?,?)", id, p.providers.review, total, JSON.stringify(Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, n[k]]))), n.problems.map(String).join("\n").slice(0, 4000), now());
-    return `score ${total}${p.providers.review === p.providers.scenes ? " (same AI that made it; use another one in providers.review for an independent opinion)" : ""}`;
+    return { score: weightedAverage(n, WEIGHTS)!, criteria: Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, n[k]])), comment: n.problems.map(String).join("\n").slice(0, 4000) };
   } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+}
+export const saveReview = (id: string, author: string, r: Review) => run("INSERT INTO scores (video, author, score, criteria, comment, timestamp) VALUES (?,?,?,?,?,?)", id, author, r.score, JSON.stringify(r.criteria), r.comment, now());
+export async function evaluate(id: string, p: VideoRequest, notify: (m: string) => void): Promise<string> {
+  const failures = await technicalGate(id, p);
+  if (failures.length) throw new Error(`Failed the technical gate: ${failures.join("; ")}`);
+  notify("evaluating the quality");
+  const r = await review(id, p); saveReview(id, p.providers.review, r);
+  return `score ${r.score}${p.providers.review === p.providers.scenes ? " (same AI that made it; use another one in providers.review for an independent opinion)" : ""}`;
 }
 export function canSkipPerson(id: string, p: VideoRequest) { return (one<{ score: number }>("SELECT score FROM scores WHERE video=? AND author<>'person' ORDER BY id DESC LIMIT 1", id)?.score ?? 0) >= p.min_score; }
 

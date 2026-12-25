@@ -10,7 +10,7 @@ import { getChannel } from "./registry.ts";
 import { readJson, videoFolder } from "./config.ts";
 import { findStep, estimateMedia, keepDrawings, steps, writeFiles } from "./steps.ts";
 import { allowance, spent } from "./ai.ts";
-import { planNow, planUsedBy, progressOf, recordRun, setPart, workedOn } from "./progress.ts";
+import { planNow, planUsedBy, progressOf, recordRun, scriptFacts, setPart, workedOn } from "./progress.ts";
 import { assertUnscheduled, hasToPost, listPosts, preparePost, publishAutomatically, setDate, settlePosts, type PublishOptions } from "./publish.ts";
 import { prepareRequest } from "./request.ts";
 import { alsoFits } from "../platforms/index.ts";
@@ -36,7 +36,8 @@ export function readRequest(id: string): VideoRequest {
   return JSON.parse(v.request) as VideoRequest;
 }
 export const stateOf = (id: string, step: string) => status(id).find((e) => e.step === step)!.state;
-const status = (id: string) => { const l = all<StepRow>("SELECT step, state, detail, changed FROM steps WHERE video=?", id); return steps.map((e) => l.find((x) => x.step === e.name) ?? { step: e.name, state: "pending" as State, detail: null, changed: null }); };
+const inOrder = (l: StepRow[]) => steps.map((e) => l.find((x) => x.step === e.name) ?? { step: e.name, state: "pending" as State, detail: null, changed: null });
+const status = (id: string) => inOrder(all<StepRow>("SELECT step, state, detail, changed FROM steps WHERE video=?", id));
 
 export async function getVideo(id: string) {
   const request = readRequest(id), list = status(id), current = list.find((e) => e.state !== "done");
@@ -52,11 +53,13 @@ export async function estimateVideo(name: string, duration: number, formats: num
   return clip === null ? null : clip * Math.ceil(duration / 8) * formats;
 }
 /** The name the script gave the video, once there is one. */
-function titleOf(id: string, language: string): string | null {
-  const file = path.join(videoFolder(id), `script.${language}.json`);
-  try { return fs.existsSync(file) ? readJson<{ title: string }>(file).title : null; } catch { return null; }
+/** Every video, asked of the database at once: with hundreds of them, one question each made the screens slow. */
+export function listVideos(discarded = false) {
+  const away = discarded ? 1 : 0, names = new Map<string, string>(), done = new Map<string, StepRow[]>();
+  for (const { video, ...s } of all<StepRow & { video: string }>("SELECT video, step, state, detail, changed FROM steps WHERE video IN (SELECT id FROM videos WHERE archived=?)", away)) { const l = done.get(video); if (l) l.push(s); else done.set(video, [s]); }
+  const nameOf = (id: string) => { if (!names.has(id)) names.set(id, getChannel(id, true).name); return names.get(id)!; };
+  return all<{ id: string; created: string; request: string; series: string | null; slot: string | null }>("SELECT id, created, request, series, slot FROM videos WHERE archived=? ORDER BY created DESC", away).map(({ request, ...v }) => { const p = JSON.parse(request) as VideoRequest, l = inOrder(done.get(v.id) ?? []), facts = scriptFacts(v.id, p.languages[0]), active = inProgress(v.id), a = l.find((e) => e.state !== "done"); return { ...v, topic: p.topic, title: facts?.title ?? null, channel: nameOf(p.channel), channelId: p.channel, style: p.style, duration: p.duration, language: p.languages[0], active, step: a?.step ?? null, status: a?.state ?? "ready", detail: a?.detail ?? null, work: a ? progressOf(v.id, p, l, active, Date.now(), facts?.scenes) : null }; });
 }
-export const listVideos = (discarded = false) => all<{ id: string; created: string; request: string }>("SELECT id, created, request FROM videos WHERE archived=? ORDER BY created DESC", discarded ? 1 : 0).map(({ request, ...v }) => { const p = JSON.parse(request) as VideoRequest, l = status(v.id), a = l.find((e) => e.state !== "done"); return { ...v, topic: p.topic, title: titleOf(v.id, p.languages[0]), channel: getChannel(p.channel, true).name, style: p.style, duration: p.duration, language: p.languages[0], active: inProgress(v.id), step: a?.step ?? null, status: a?.state ?? "ready", detail: a?.detail ?? null, work: a ? progressOf(v.id, p, l, inProgress(v.id)) : null }; });
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 const inUse = new Set<string>();
@@ -134,6 +137,18 @@ export async function schedule(id: string, at: unknown, notify: (m: string) => v
   // What wasn't sent yet goes now and waits there for its date.
   return { sending: (date && rhythmOf(p.channel).on ? publishAutomatically(id, p, notify) : Promise.resolve()).finally(() => release(id)) };
 }
+/** Sends what is still missing of a video that has a date, such as when a service gets room for it. */
+export async function sendDated(id: string, notify: (m: string) => void = () => {}) {
+  const p = readRequest(id); assertFree(id); claim(id);
+  try { await publishAutomatically(id, p, notify); } finally { release(id); }
+}
+/** Two videos with a date change places. If the second one can't move, the first goes back. */
+export async function swapDates(a: string, b: string, notify: (id: string, m: string) => void = () => {}) {
+  const from = slotOf(a), to = slotOf(b);
+  if (!from || !to) throw new UsageError("Only videos of the same kind change places: both with a date, or both still to be made.");
+  const first = await schedule(a, to, (m) => notify(a, m)); await first.sending;
+  try { await (await schedule(b, from, (m) => notify(b, m))).sending; } catch (e) { await (await schedule(a, from)).sending; throw e; }
+}
 /** Prepares a finished video for one more platform that takes the same file. It never publishes. */
 export function addPlatform(id: string, platform: string) {
   const p = readRequest(id); assertFree(id);
@@ -173,10 +188,12 @@ export function rewind(id: string, from: string | string[]) {
   for (const e of list) if (stateOf(id, e) !== "pending") mark(id, e, "pending");
   settlePosts(id);
 }
-/** Gives the step that waits for a free AI to one that uses a plan. What is ready stays. False when there is nobody to do it. */
-export function passOn(id: string): boolean {
+/** The step each AI does, by the name of the step. */
+export const ROLE_OF: Record<string, "script" | "translation" | "scenes" | "review" | undefined> = { script: "script", translation: "translation", scenes: "scenes", score: "review" };
+/** Gives the step that is waiting or stopped to another AI: the chosen one, or one that uses a plan. What is ready stays. False when there is nobody to do it. */
+export function passOn(id: string, a: { provider: string } | null = standIn()): boolean {
   assertFree(id);
-  const p = readRequest(id), step = status(id).find((e) => e.state !== "done")?.step ?? "", role = ({ script: "script", translation: "translation", scenes: "scenes", score: "review" } as Record<string, "script" | "translation" | "scenes" | "review">)[step], a = standIn();
+  const p = readRequest(id), role = ROLE_OF[status(id).find((e) => e.state !== "done")?.step ?? ""];
   if (!role || !a || p.providers[role] === a.provider) return false;
   if (role === "scenes") keepDrawings(id, p);
   run("UPDATE videos SET request=? WHERE id=?", JSON.stringify({ ...p, providers: { ...p.providers, [role]: a.provider } }), id);

@@ -500,9 +500,10 @@ let openStep = null;
 /**
  * One row per step: who does it and what it does. "flow" is what counts now, "usual" what it goes back to.
  * "send" saves a change right away. In a video, "languages" are only its own.
+ * "bare" shows only the choices of these steps, without who does them: a video has a place of its own for that. "gate preview" is the stop for approval at one point.
  */
-function stepsCard({ title, hint, keys, flow, usual, send, languages, video = false, back, always = [], done = [], fixedStyle = false }) {
-  const list = el("ul", { className: "flow" }), role = (k) => Object.hasOwn(USUAL_NOTES, k);
+function stepsCard({ title, hint, keys, flow, usual, send, languages, video = false, back, always = [], fixedStyle = false, bare = false, saved = true }) {
+  const list = el(bare ? "div" : "ul", { className: bare ? "choices" : "flow" }), role = (k) => Object.hasOwn(USUAL_NOTES, k);
   const part = (k, f) => (role(k) ? { ais: { [k]: f.ais[k] }, notes: { [k]: f.notes[k] ?? "" }, ...(k === "scenes" ? { style: f.style } : {}) } : k === "voice" ? { voices: Object.fromEntries(languages.map((l) => [l, f.voices[l] ?? ""])), pace: f.pace, pause: f.pause } : { [k]: f[k] });
   const changed = (k) => JSON.stringify(part(k, flow)) !== JSON.stringify(part(k, usual));
   const voiceIn = (l) => flow.voices[l] ?? options.languages[l].voice;
@@ -521,12 +522,13 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
     const was = structuredClone(flow); merge(x); if (redraw) draw(); else refresh();
     try { await send(x); } catch (e) { flow = was; draw(); notify(e.message); }
   };
-  const refresh = () => { const k = openStep, row = list.querySelector(`[data-step="${k}"]`); if (!row) return; row.querySelector(".what").textContent = what(k); const u = list.querySelector(".under"); u.firstChild.textContent = stateText(k); u.lastChild.hidden = !changed(k); };
+  const refresh = () => { if (bare) return void list.querySelector(".under")?.replaceWith(under()); const k = openStep, row = list.querySelector(`[data-step="${k}"]`); if (!row) return; row.querySelector(".what").textContent = what(k); const u = list.querySelector(".under"); u.firstChild.textContent = stateText(k); u.lastChild.hidden = !changed(k); };
   const stateText = (k) => (video ? changed(k) ? T`Only for this video. Saved.` : T`Same as the other videos.` : changed(k) ? T`Saved. Counts for the next videos.` : T`This is the default.`);
-  function panel(k) {
-    if (done.includes(k)) return el("div", { className: "panel" }, el("p", { className: "hint" }, k === "script" || k === "scenes" ? T`Already done in this video. To redo it, use Try another AI, on the Script tab.` : T`Already done in this video.`));
+  const gate = ([g, name, text]) => el("label", { className: "switch" }, el("span", {}, name, el("small", {}, always.includes(g) ? T`The channel's group always requires it` : text)), el("input", { type: "checkbox", role: "switch", "data-key": `gate ${g}`, checked: flow.approve.includes(g) || always.includes(g), disabled: always.includes(g), onchange: (e) => change({ approve: STOPS.map((x) => x[0]).filter((x) => (x === g ? e.target.checked : flow.approve.includes(x))) }) }));
+  function nodesFor(k) {
     const nodes = [];
-    if (role(k)) nodes.push(aiCards(T`Who does it`, flow.ais[k], (id) => change({ ais: { [k]: id } }), { role: k, hint: (a) => [aiHint(a), a.isDefault && T`default`].filter(Boolean).join(" · "), here: async (id) => { openStep = k; await back({ ais: { [k]: id } }); } }), modelCards(flow.ais[k], (id) => change({ ais: { [k]: id } })));
+    if (k.startsWith("gate ")) { const [g, , text] = STOPS.find(([x]) => k === `gate ${x}`); nodes.push(gate([g, T`Stop here for me to approve`, text])); }
+    if (role(k) && !bare) nodes.push(aiCards(T`Who does it`, flow.ais[k], (id) => change({ ais: { [k]: id } }), { role: k, hint: (a) => [aiHint(a), a.isDefault && T`default`].filter(Boolean).join(" · "), here: async (id) => { openStep = k; await back({ ais: { [k]: id } }); } }), modelCards(flow.ais[k], (id) => change({ ais: { [k]: id } })));
     if (k === "scenes" && !fixedStyle) {
       const styles = options.styles.filter((s) => !s.archived || s.id === flow.style), first = video ? !usual.style && { value: "", name: T`Same as the channel` } : { value: "", name: T`Style of each channel`, hint: T`Set in Channels` };
       nodes.push(cards(T`Style`, [...(first ? [first] : []), ...styles.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s) }))], flow.style, (style) => change({ style }), { pictures: true }));
@@ -535,7 +537,7 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
       for (const l of languages) nodes.push(cards(languages.length > 1 ? T`Who narrates in ${languageName(l)}` : T`Who narrates`, Object.entries(options.languages[l].voices).map(([v, g]) => ({ value: v, name: voiceName(v), hint: g === "male" ? T`Male voice` : T`Female voice` })), voiceIn(l), (v) => change({ voices: { [l]: v === options.languages[l].voice ? "" : v } })));
       nodes.push(el("div", { className: "twin" }, cards(T`Pace`, Object.entries(PACE).map(([value, name]) => ({ value, name })), flow.pace, (pace) => change({ pace })), cards(T`Pause between scenes`, Object.entries(PAUSE).map(([value, name]) => ({ value, name })), flow.pause, (pause) => change({ pause }))));
     }
-    if (k === "approve") nodes.push(cards(T`How much you want to check`, [{ value: "script,preview,publishing", name: T`Everything`, hint: T`Script, preview and final video` }, { value: "preview", name: T`Only the preview`, hint: T`The rest goes on by itself if the score is good` }, { value: "", name: T`Nothing`, hint: T`It only stops if the score is low` }], flow.approve.join(), (v) => change({ approve: v ? v.split(",") : [] })), el("div", {}, STOPS.map(([g, name, text]) => el("label", { className: "switch" }, el("span", {}, name, el("small", {}, always.includes(g) ? T`The channel's group always requires it` : text)), el("input", { type: "checkbox", role: "switch", "data-key": `gate ${g}`, checked: flow.approve.includes(g) || always.includes(g), disabled: always.includes(g), onchange: (e) => change({ approve: STOPS.map((x) => x[0]).filter((x) => (x === g ? e.target.checked : flow.approve.includes(x))) }) })))));
+    if (k === "approve") nodes.push(cards(T`How much you want to check`, [{ value: "script,preview,publishing", name: T`Everything`, hint: T`Script, preview and final video` }, { value: "preview", name: T`Only the preview`, hint: T`The rest goes on by itself if the score is good` }, { value: "", name: T`Nothing`, hint: T`It only stops if the score is low` }], flow.approve.join(), (v) => change({ approve: v ? v.split(",") : [] })), el("div", {}, STOPS.map(gate)));
     if (k === "ready") nodes.push(cards(T`What happens after the narration`, [{ value: "wait", name: T`Wait for me`, hint: T`You choose which ones to create` }, { value: "create", name: T`Create by itself`, hint: T`It goes to the end of the line` }], flow.ready, (ready) => change({ ready })), !video && el("p", { className: "hint" }, T`For the topics you add here. A video made in New video goes on by itself.`));
     if (k === "visibility") nodes.push(cards(T`Who can watch on YouTube`, WATCH.map(([value, name, h]) => ({ value, name, hint: h })), flow.visibility, (visibility) => change({ visibility })), el("p", { className: "hint" }, T`Only for channels with a connected account. The others give you the files.`));
     if (role(k)) {
@@ -544,18 +546,28 @@ function stepsCard({ title, hint, keys, flow, usual, send, languages, video = fa
       text.addEventListener("input", () => { clearTimeout(wait); wait = setTimeout(save, 700); }); text.addEventListener("change", save);
       nodes.push(field(T`What it does`, text));
     }
+    return nodes;
+  }
+  /** Whether these choices are only of this video, and the way back. */
+  function under() {
+    const own = keys.filter((k) => !k.startsWith("gate ") && changed(k)), gates = keys.filter((k) => k.startsWith("gate ")).map((k) => k.slice(5)), other = own.length || gates.some((g) => flow.approve.includes(g) !== usual.approve.includes(g));
+    const reset = el("button", { type: "button", className: "quiet", hidden: !own.length, onclick: () => change(Object.assign({}, ...own.map((k) => part(k, usual)))) }, T`Use the general choice`);
+    return el("div", { className: "under" }, el("span", { className: "hint", role: "status" }, other ? T`Only for this video. Saved.` : T`Same as the other videos.`), reset);
+  }
+  function panel(k) {
     const reset = el("button", { type: "button", className: "quiet", hidden: !changed(k), onclick: async () => { const was = part(k, flow); await change(part(k, usual)); notify(video ? T`${FLOW[k].name}: same as the other videos.` : T`${FLOW[k].name}: back to the default.`, () => change(was)); } }, video ? T`Use the general choice` : T`Back to the default`);
-    return el("div", { className: "panel", id: `step-${k}` }, nodes, el("div", { className: "under" }, el("span", { className: "hint", role: "status" }, stateText(k)), reset));
+    return el("div", { className: "panel", id: `step-${k}` }, nodesFor(k), el("div", { className: "under" }, el("span", { className: "hint", role: "status" }, stateText(k)), reset));
   }
   function draw() {
     const f = document.activeElement, inside = list.contains(f), value = inside && f.type === "radio" ? f.value : null, legend = value !== null && f.closest("fieldset").querySelector("legend").textContent, key = inside && f.dataset.key, step = inside && f.dataset.step;
-    list.replaceChildren(...keys.map((k) => el("li", {}, el("button", { type: "button", className: "head", "data-step": k, ariaExpanded: String(openStep === k), onclick: () => { openStep = openStep === k ? null : k; draw(); if (openStep) list.querySelector(".panel")?.scrollIntoView({ block: "nearest" }); } },
-      el("span", { className: "ic" }, drawIcon(FLOW[k].icon)), el("span", {}, el("b", {}, FLOW[k].name), el("span", { className: "what" }, what(k))), who(k), iconOf("down")), openStep === k && panel(k))));
+    list.replaceChildren(...(bare ? [...keys.flatMap(nodesFor), saved && under()].filter(Boolean) : keys.map((k) => el("li", {}, el("button", { type: "button", className: "head", "data-step": k, ariaExpanded: String(openStep === k), onclick: () => { openStep = openStep === k ? null : k; draw(); if (openStep) list.querySelector(".panel")?.scrollIntoView({ block: "nearest" }); } },
+      el("span", { className: "ic" }, drawIcon(FLOW[k].icon)), el("span", {}, el("b", {}, FLOW[k].name), el("span", { className: "what" }, what(k))), who(k), iconOf("down")), openStep === k && panel(k)))));
     if (step) list.querySelector(`[data-step="${step}"]`)?.focus();
     else if (key) list.querySelector(`[data-key="${key}"]`)?.focus();
     else if (value !== null) for (const s of list.querySelectorAll("fieldset")) if (s.querySelector("legend").textContent === legend) s.querySelector(`input[value="${CSS.escape(value)}"]`)?.focus();
   }
   draw();
+  if (bare) return list;
   return el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, title), el("p", { className: "hint" }, hint))), list);
 }
 /** The choices that count for every new video. */
@@ -571,23 +583,32 @@ const generalSteps = (keys, sent = () => {}) => {
 const drafts = new Map();
 const SCREEN_NAMES = { t1: T`On the board`, t2: T`Then`, title: T`Title`, country: T`Country`, countryNote: T`Note`, place: T`Place`, note: T`Note`, river1: T`River`, river2: T`River`, city1: T`City`, city2: T`City`, city3: T`City`, name: T`Name`, date: T`Date`, tag: T`Label`, keys: T`Big words`, number: T`Number`, unit: T`Unit`, from: T`From`, to: T`To` };
 const seconds = (text) => text.trim().split(/\s+/).filter(Boolean).length / 2.4;
-const isDirty = (d) => JSON.stringify(d.script) !== d.was || d.drawings.length > 0;
+const isDirty = (d) => JSON.stringify(d.script) !== d.was;
 const anyDirty = () => [...drafts.values()].some(isDirty);
 function draftOf(id, script) {
   const was = JSON.stringify(script), d = drafts.get(id);
   if (d?.was === was) return d;
-  const fresh = { script: JSON.parse(was), was, authors: { scenes: {} }, drawings: [], reasons: [], form: null }; drafts.set(id, fresh); return fresh;
+  const fresh = { script: JSON.parse(was), was, authors: { scenes: {} }, reasons: [], form: null }; drafts.set(id, fresh); return fresh;
 }
-/** The script as a page to write on, with other versions by other AIs. "again" reads the video once more. */
-function scriptEditor(v, script, { did, file, again, approve, after, watch }) {
+/** Another version, by another AI: being made, stopped, or side by side with the current one. "drop" forgets it. */
+function versionsBox(o, { old, show, drop, closed, retry, use, waiting, drawn = false }) {
+  const problem = el("p", { className: "error", role: "alert" }), act = (text, cssClass, fn) => { const b = el("button", { type: "button", className: cssClass, onclick: () => busy(b, problem, fn) }, text); return b; };
+  const close = act(T`Cancel`, "", async () => { await drop(); closed(); });
+  if (o.state === "working") return el("div", { className: "try", role: "status" }, el("div", { className: "wait" }, el("span", { className: "spin", ariaHidden: "true" }), el("span", {}, el("strong", {}, T`${o.name} is making another version`), el("br"), el("span", { className: "hint" }, waiting))), problem, el("div", { className: "foot" }, close));
+  if (o.state === "error") return el("div", { className: "try" }, el("p", { className: "error", role: "alert" }, known(o.detail)), problem, el("div", { className: "foot" }, close, act(T`Try again`, "primary", async () => { await drop(); retry(o.reason); })));
+  const side = (provider, title, fresh, button) => el("section", { className: `ver${fresh ? " new" : ""}` }, el("header", {}, aiChip(provider), el("span", { className: "hint" }, title)), el("div", { className: "shown" }, show(fresh)), button);
+  return el("div", { className: "try" }, el("h3", { tabIndex: -1 }, T`Which one is better?`), el("div", { className: `duo${drawn ? " drawn" : ""}` }, side(old, T`Current`, false, act(T`Keep the current one`, "", async () => { await drop(); closed(); })), side(o.ai, T`New`, true, act(T`Use the new one`, "primary", use))), problem, el("div", { className: "foot" }, act(T`Try another AI again`, "link", async () => { await drop(); retry(""); })));
+}
+/** The script as a page to write on, with other versions by other AIs. "again" reads the video once more; "head" says who wrote it. */
+function scriptEditor(v, script, { did, again, approve, after, watch, head }) {
   const d = draftOf(v.id, script), route = `videos/${encodeURIComponent(v.id)}`, hand = Boolean(styleOf(v.request.style)?.handwritten), locked = v.active, drawn = did("scenes");
-  const box = el("section", { className: "card" }), info = el("p", { role: "status" }), error = el("p", { className: "error", role: "alert" });
+  const box = el("div", { className: "editor" }), info = el("p", { role: "status" }), error = el("p", { className: "error", role: "alert" });
   const undoTo = () => { const was = structuredClone(d); return () => { Object.assign(d, was); draw(); }; };
   const authorOf = (scene) => (scene ? d.authors.scenes[scene] ?? (d.authors.script ? d.authors.script : v.authors.scenes[scene]) : null) ?? d.authors.script ?? v.authors.script ?? v.request.providers.script;
   const grow = (attributes) => el("textarea", { rows: 1, readOnly: locked, ...attributes });
   const discard = el("button", { type: "button", className: "quiet", onclick: () => { const back = undoTo(); drafts.delete(v.id); Object.assign(d, draftOf(v.id, script)); drafts.set(v.id, d); draw(); notify(T`Changes discarded.`, back); } }, T`Discard`);
   const save = async () => {
-    const r = await api(`${route}/script`, { script: d.script, authors: d.authors, drawings: d.drawings, reasons: d.reasons }); drafts.delete(v.id); return r;
+    const r = await api(`${route}/script`, { script: d.script, authors: d.authors, reasons: d.reasons }); drafts.delete(v.id); return r;
   };
   const go = el("button", { type: "button", className: "primary", onclick: () => busy(go, error, async () => {
     if (approve) { if (isDirty(d)) await save(); await approve(); return; }
@@ -596,59 +617,53 @@ function scriptEditor(v, script, { did, file, again, approve, after, watch }) {
 
   function bottom() {
     const old = JSON.parse(d.was).scenes, now = d.script.scenes, dirty = isDirty(d), sameScene = (c) => JSON.stringify(old.find((x) => x.id === c.id)) === JSON.stringify(c);
-    const voice = old.length !== now.length || now.some((c, i) => old[i]?.id !== c.id || old.find((x) => x.id === c.id)?.line !== c.line), images = now.filter((c) => !sameScene(c) || d.drawings.includes(c.id)).length, t = Math.round(now.reduce((n, c) => n + seconds(c.line), 0));
+    const voice = old.length !== now.length || now.some((c, i) => old[i]?.id !== c.id || old.find((x) => x.id === c.id)?.line !== c.line), images = now.filter((c) => !sameScene(c)).length, t = Math.round(now.reduce((n, c) => n + seconds(c.line), 0));
     const redo = [voice && T`the narration`, drawn && images && (images === 1 ? T`1 drawing` : T`${images} drawings`)].filter(Boolean);
     info.replaceChildren(el("strong", {}, `${now.length === 1 ? T`1 scene` : T`${now.length} scenes`} · ${t < 60 ? `${t} s` : `${Math.floor(t / 60)} min ${t % 60} s`}`), el("br"), el("span", { className: "hint" }, locked ? T`You can edit when the current step finishes.` : approve ? after : !dirty ? T`Everything is saved.` : redo.length ? T`Redoes ${listOf(redo)}. The rest stays as it is.` : T`Only the texts change. The video stays as it is.`));
     discard.hidden = !dirty; go.hidden = !approve && !dirty; go.disabled = locked; go.textContent = approve ? T`Approve script` : did("voice") || v.status === "error" ? T`Save and redo` : T`Save`;
   }
 
   // ----- Another version -----
-  const target = (scene) => (v.other ? (v.other.scene ?? null) === scene : d.form?.scene === scene);
+  /** What is being tried on another station doesn't show up here. */
+  const other = () => (["script", "line"].includes(v.other?.what) ? v.other : null);
+  const target = (scene) => (other() ? (other().scene ?? null) === scene : d.form?.scene === scene);
   const drop = async () => { await api(`${route}/drop-try`, {}); v.other = null; };
   const openForm = (scene, more = {}) => {
     const now = authorOf(scene), others = options.ais.filter((a) => !unableTo(a));
-    d.form = { scene, what: scene ? "line" : "script", ai: (others.find((a) => a.provider !== now) ?? others[0] ?? options.ais[0]).id, reason: "", ...more }; draw();
+    d.form = { scene, ai: (others.find((a) => a.provider !== now) ?? others[0] ?? options.ais[0]).id, reason: "", ...more }; draw();
     const t = box.querySelector(".try"); t.scrollIntoView({ block: "nearest" }); t.querySelector("input:checked, button")?.focus({ preventScroll: true });
   };
-  const tryButton = (scene) => (locked || target(scene) ? null : el("button", { type: "button", className: "link", "data-key": `try ${scene ?? ""}`, disabled: v.other?.state === "working", onclick: () => openForm(scene) }, T`Try another AI`));
+  const tryButton = (scene, cssClass = "link") => (locked || target(scene) ? null : el("button", { type: "button", className: cssClass, "data-key": `try ${scene ?? ""}`, disabled: Boolean(v.other), onclick: () => openForm(scene) }, T`Try another AI`));
   function tryBox(scene) {
-    const problem = el("p", { className: "error", role: "alert" }), o = v.other, act = (text, cssClass, fn) => { const b = el("button", { type: "button", className: cssClass, onclick: () => busy(b, problem, fn) }, text); return b; };
-    const close = act(T`Cancel`, "", async () => { if (v.other) await drop(); d.form = null; draw(); box.querySelector(`[data-key="try ${scene ?? ""}"]`)?.focus(); });
-    if (o?.state === "working") return el("div", { className: "try", role: "status" }, el("div", { className: "wait" }, el("span", { className: "spin", ariaHidden: "true" }), el("span", {}, el("strong", {}, T`${o.name} is making another version`), el("br"), el("span", { className: "hint" }, o.what === "drawing" ? T`A drawing takes a few minutes. The current one stays, and you can leave this page.` : T`The current one stays, and you can leave this page.`))), problem, el("div", { className: "foot" }, close));
-    if (o?.state === "error") return el("div", { className: "try" }, el("p", { className: "error", role: "alert" }, known(o.detail)), problem, el("div", { className: "foot" }, close, act(T`Try again`, "primary", async () => { await drop(); openForm(scene, { what: o.what, reason: o.reason }); })));
-    if (o) {
-      const old = o.what === "drawing" ? (scene && v.authors.drawings[scene]) || v.request.providers.scenes : authorOf(scene);
-      const show = (fresh) => (o.what === "drawing" ? o.pictures.map((c) => el("img", { src: `${file("try", `${c}-${fresh ? "new" : "old"}.jpg`)}?v=${o.key}`, alt: fresh ? T`New drawing` : T`Current drawing` })) : o.what === "line" ? el("p", {}, (fresh ? o.script : d.script).scenes.find((c) => c.id === scene)?.line ?? "") : el("ol", {}, (fresh ? o.script : d.script).scenes.map((c) => el("li", {}, c.line))));
-      const use = async () => {
+    const o = other(), closed = () => { d.form = null; draw(); box.querySelector(`[data-key="try ${scene ?? ""}"]`)?.focus(); };
+    if (o) return versionsBox(o, {
+      old: authorOf(scene), drop, closed, waiting: T`The current one stays, and you can leave this page.`, retry: (reason) => openForm(scene, { reason }),
+      show: (fresh) => { const s = (fresh ? o.script : d.script).scenes; return o.what === "line" ? el("p", {}, s.find((c) => c.id === scene)?.line ?? "") : el("ol", {}, s.map((c) => el("li", {}, c.line))); },
+      use: async () => {
         const back = undoTo(); await drop();
-        if (o.what === "drawing") d.drawings = [...new Set([...d.drawings, ...o.pictures])];
-        else {
-          if (o.what === "script") { d.script = o.script; d.authors = { script: o.ai, scenes: {} }; }
-          else { const c = d.script.scenes.find((x) => x.id === scene), n = o.script.scenes.find((x) => x.id === scene); if (c) Object.assign(c, { line: n.line, screen: n.screen }); d.authors.scenes[scene] = o.ai; }
-          if (o.reason) d.reasons.push({ scene, text: o.reason });
-        }
+        if (o.what === "script") { d.script = o.script; d.authors = { script: o.ai, scenes: {} }; }
+        else { const c = d.script.scenes.find((x) => x.id === scene), n = o.script.scenes.find((x) => x.id === scene); if (c) Object.assign(c, { line: n.line, screen: n.screen }); d.authors.scenes[scene] = o.ai; }
+        if (o.reason) d.reasons.push({ scene, text: o.reason });
         d.form = null; draw(); notify(T`The version by ${o.name} was chosen. Save to keep it.`, back);
-      };
-      const side = (provider, title, fresh, button) => el("section", { className: `ver${fresh ? " new" : ""}` }, el("header", {}, aiChip(provider), el("span", { className: "hint" }, title)), el("div", { className: "shown" }, show(fresh)), button);
-      return el("div", { className: "try" }, el("h3", {}, T`Which one is better?`), el("div", { className: `duo${o.what === "drawing" ? " drawn" : ""}` }, side(old, T`Current`, false, act(T`Keep the current one`, "", async () => { await drop(); d.form = null; draw(); })), side(o.ai, T`New`, true, act(T`Use the new one`, "primary", use))), problem, el("div", { className: "foot" }, act(T`Try another AI again`, "link", async () => { await drop(); openForm(scene, { what: o.what }); })));
-    }
-    const f = d.form, c = scene && d.script.scenes.find((x) => x.id === scene), canDraw = drawn && (c ? c.origin === "code" && !(c.globe && c.globe.panel !== "drawing") && JSON.parse(d.was).scenes.some((x) => x.id === scene) : d.script.scenes.some((x) => x.origin === "code"));
-    const reason = el("textarea", { rows: 2, maxLength: 4000, value: f.reason, placeholder: T`It is rushed and hard to follow`, oninput: () => { f.reason = reason.value; } }), now = f.what === "drawing" ? (scene && v.authors.drawings[scene]) || v.request.providers.scenes : authorOf(scene);
-    return el("div", { className: "try" }, canDraw && cards(T`What to do again`, scene ? [{ value: "line", name: T`The line`, hint: T`What is said in this scene` }, { value: "drawing", name: T`The drawing`, hint: T`The picture of this scene` }] : [{ value: "script", name: T`The whole script`, hint: T`Every line` }, { value: "drawing", name: T`Every drawing`, hint: T`The lines stay` }], f.what, (x) => { f.what = x; draw(); box.querySelector(`.try input[value="${x}"]`)?.focus(); }),
-      aiCards(T`Which AI tries now`, f.ai, (id) => { f.ai = id; draw(); box.querySelector(`.try input[value="${CSS.escape(id)}"]`)?.focus(); }, { hint: (a) => (a.provider === now ? T`Made the current version` : aiHint(a)), here: (id) => { f.ai = id; } }), modelCards(f.ai, (id) => { f.ai = id; draw(); box.querySelector(`.try .model input[value="${CSS.escape(id)}"]`)?.focus(); }),
-      field(T`What didn't you like?`, reason, T`Optional.`), problem, el("div", { className: "foot" }, close, act(T`Make another version`, "primary", async () => { await api(`${route}/try`, { what: f.what, scene, ai: f.ai, reason: f.reason, script: d.script }); v.other = (await api(route)).other; draw(); watch(); })));
+      },
+    });
+    const f = d.form, problem = el("p", { className: "error", role: "alert" }), now = authorOf(scene), focus = (s) => { draw(); box.querySelector(`.try ${s}`)?.focus(); };
+    const reason = el("textarea", { rows: 2, maxLength: 4000, value: f.reason, placeholder: T`It is rushed and hard to follow`, oninput: () => { f.reason = reason.value; } });
+    const go = el("button", { type: "button", className: "primary", onclick: () => busy(go, problem, async () => { await api(`${route}/try`, { what: scene ? "line" : "script", scene, ai: f.ai, reason: f.reason, script: d.script }); v.other = (await api(route)).other; draw(); watch(); }) }, T`Make another version`);
+    return el("div", { className: "try" }, aiCards(T`Which AI tries now`, f.ai, (id) => { f.ai = id; focus(`input[value="${CSS.escape(id)}"]`); }, { hint: (a) => (a.provider === now ? T`Made the current version` : aiHint(a)), here: (id) => { f.ai = id; } }), modelCards(f.ai, (id) => { f.ai = id; focus(`.model input[value="${CSS.escape(id)}"]`); }),
+      field(T`What didn't you like?`, reason, T`Optional.`), problem, el("div", { className: "foot" }, el("button", { type: "button", onclick: closed }, T`Cancel`), go));
   }
 
   function sceneRow(c, i) {
     const n = i + 1, all = d.script.scenes, move = (to, text) => { all.splice(i, 1); if (to !== null) all.splice(to, 0, c); d.form = null; draw(); if (text) return; box.querySelectorAll(".scene")[to].querySelector(`.do button:not(:disabled)`)?.focus(); };
     const text = (k) => { const x = grow({ value: c.screen[k] ?? "", maxLength: hand && /^t\d$/.test(k) ? 50 : 120, onkeydown: (e) => { if (e.key === "Enter") e.preventDefault(); }, oninput: () => { c.screen[k] = x.value.replace(/\s*\n\s*/g, " "); bottom(); } }); x.dataset.key = `text ${c.id} ${k}`; return el("label", { className: "tx" }, el("span", {}, SCREEN_NAMES[k] ?? (/^t\d$/.test(k) ? SCREEN_NAMES.t2 : k)), x); };
-    const outside = Object.keys(c.screen).filter((k) => /^t\d$/.test(k)), inside = Object.keys(c.screen).filter((k) => !/^t\d$/.test(k)), author = authorOf(c.id), artist = d.drawings.includes(c.id);
+    const outside = Object.keys(c.screen).filter((k) => /^t\d$/.test(k)), inside = Object.keys(c.screen).filter((k) => !/^t\d$/.test(k)), author = authorOf(c.id);
     const icon = (name, label, onclick, disabled) => el("button", { type: "button", className: "icon", ariaLabel: label, title: label, disabled: disabled || locked, onclick }, iconOf(name));
     const line = grow({ className: "say", "data-key": `line ${c.id}`, value: c.line, maxLength: 1500, ariaLabel: T`What is said in scene ${n}`, placeholder: T`Write what is said in this scene`, oninput: () => { c.line = line.value; bottom(); } }), visual = grow({ "data-key": `visual ${c.id}`, value: c.visual, rows: 2, maxLength: 3000, placeholder: T`Optional. Without it, the AI draws what is said.`, oninput: () => { c.visual = visual.value; bottom(); } });
     return el("div", { className: "scene doc", role: "group", ariaLabel: T`Scene ${n}` }, el("span", { className: "no", ariaHidden: "true" }, String(n)),
       el("div", { className: "mid" }, line, outside.map((k) => text(k)), el("div", { className: "links" },
         el("details", { "data-key": `more ${c.id}` }, el("summary", {}, inside.length ? T`Drawing and texts` : T`Drawing`), el("div", {}, inside.map((k) => text(k)), el("label", { className: "tx" }, el("span", {}, T`Shows`), visual))),
-        tryButton(c.id), (author !== authorOf(null) || artist) && el("span", { className: "made" }, face(author), artist ? T`New drawing chosen` : faceOf(author).name)), target(c.id) && tryBox(c.id)),
+        tryButton(c.id), author !== authorOf(null) && el("span", { className: "made" }, face(author), faceOf(author).name)), target(c.id) && tryBox(c.id)),
       el("div", { className: "do" }, icon("up", T`Move scene ${n} up`, () => move(i - 1), !i), icon("down", T`Move scene ${n} down`, () => move(i + 1), i === all.length - 1), icon("out", T`Take out scene ${n}`, () => { const back = undoTo(); move(null, true); notify(T`Scene ${n} was taken out.`, back); }, all.length === 1)));
   }
   function add() {
@@ -660,8 +675,7 @@ function scriptEditor(v, script, { did, file, again, approve, after, watch }) {
   function draw() {
     const f = document.activeElement, key = box.contains(f) && f.dataset.key, caret = key && f.selectionStart, opened = [...box.querySelectorAll("details[open]")].map((x) => x.dataset.key);
     const s = d.script, title = grow({ className: "t", "data-key": "title", value: s.title, maxLength: 100, ariaLabel: T`Title`, oninput: () => { s.title = title.value; bottom(); } }), text = grow({ className: "d", "data-key": "description", rows: 2, value: s.description, maxLength: 5000, ariaLabel: T`Description`, oninput: () => { s.description = text.value; bottom(); } });
-    const author = authorOf(null);
-    box.replaceChildren(el("div", { className: "doc" }, title, text, hand && el("p", { className: "hint" }, T`On the board, the words between *asterisks* are highlighted.`), el("div", { className: "links" }, tryButton(null), el("span", { className: "made" }, face(author), T`Made by ${faceOf(author).name}`)), target(null) && tryBox(null)),
+    box.replaceChildren(head(authorOf(null), tryButton(null, "")), ...(target(null) ? [el("div", { className: "choosing" }, tryBox(null))] : []), el("div", { className: "doc" }, title, text, hand && el("p", { className: "hint" }, T`On the board, the words between *asterisks* are highlighted.`)),
       ...s.scenes.map(sceneRow),
       el("div", { className: "after-scenes" }, el("button", { type: "button", className: "quiet", disabled: locked || s.scenes.length >= 80, onclick: add }, T`Add scene`),
         el("details", { "data-key": "sources" }, el("summary", {}, T`Sources`, " ", el("span", { className: "hint" }, number(s.sources.length))), s.sources.length ? el("ul", { className: "sources" }, s.sources.map((f) => el("li", {}, `${f.claim}: `, sourceLink(f.url)))) : el("p", { className: "error" }, T`No sources. Check the facts before approving.`))),
@@ -846,13 +860,13 @@ async function accountsScreen(id) {
     }) }, T`Save`);
     const off = el("button", { type: "button", className: "quiet", ariaLabel: T`Disconnect ${a.name}`, onclick: () => { if (confirm(T`Disconnect ${a.name}? Published videos stay on ${name}.`)) busy(off, error, async () => { await api(`${route}/disconnect`, where); await redraw(T`${a.name} was disconnected.`); }); } }, T`Disconnect`);
     return el("section", { className: "account" }, el("div", { className: "row" }, el("div", {}, el("h3", {}, language), el("p", { className: "hint" }, T`Connected to ${a.name}`)), el("div", { className: "options" }, connect, off)),
-      kids, field(T`When a video is approved`, auto, onCalendar ? T`The calendar on Today is on: the videos go up private and open to everyone on their dates.` : T`If you skip the publishing approval in a request, this happens without asking you.`), error, el("div", {}, saveIt));
+      kids, field(T`When a video is approved`, auto, onCalendar ? T`The plan in Posts is on: the videos go up private and open to everyone on their dates.` : T`If you skip the publishing approval in a request, this happens without asking you.`), error, el("div", {}, saveIt));
   };
   const { rhythms } = await api("agenda"), onCalendar = rhythms.some((r) => r.channel === id && r.on), byHand = Object.entries(options.platforms).filter(([k, d]) => !c.platforms.some((p) => p.platform === (d.account ?? k))).map(([, d]) => d.name);
   screen.replaceChildren(el("div", {}, el("a", { className: "back", href: "#channels" }, T`Back to channels`), el("h1", {}, T`Publishing: ${c.name}`), el("p", { className: "hint" }, T`Each language can go to its own account.`)),
     ...(c.problem ? [el("p", { className: "error card body", role: "alert" }, known(c.problem))] : []),
     ...c.platforms.map((p) => { const name = options.platforms[p.platform].name; return el("section", { className: "card" }, el("h2", { className: "part" }, listOf(Object.entries(options.platforms).filter(([k, d]) => (d.account ?? k) === p.platform).map(([, d]) => d.name))), p.missing && el("p", { className: "account" }, T`Needs setup: ${known(p.missing)}. The steps are in the README, under "Publish on ${name}".`), p.accounts.map((a) => row(p, name, a))); }),
-    el("section", { className: "card body" }, el("h2", {}, listOf(byHand)), el("p", {}, T`Upload these by hand. Each finished video has the file, captions and texts ready to download.`)));
+    el("section", { className: "card body" }, el("h2", {}, listOf(byHand)), el("p", {}, T`TikTok and Instagram connect on the Posts screen. Without that, upload by hand: each finished video has the file and the texts ready to download.`), el("div", {}, el("a", { className: "button", href: `#posts/${encodeURIComponent(id)}` }, T`Open Posts`))));
 }
 
 // ---------- Launch kit ----------
@@ -983,7 +997,7 @@ async function videosScreen() {
 /** On a phone, what is set up once stays behind one button of the menu. */
 function settingsScreen() {
   const item = (hash, name, text) => { const icon = document.querySelector(`nav a[href="#${hash}"] svg`).cloneNode(true); return el("li", { className: "linked" }, el("span", { className: "ic" }, icon), el("div", {}, el("h3", {}, el("a", { href: `#${hash}` }, name)), el("p", { className: "hint" }, text))); };
-  screen.replaceChildren(el("h1", {}, T`Settings`), el("section", { className: "card" }, el("ul", { className: "channels setup-list" }, item("channels", T`Channels`, T`The channels, their languages and accounts`), item("styles", T`Styles`, T`How the videos are drawn`), item("ais", T`AIs`, T`Who writes, draws and reviews`))));
+  screen.replaceChildren(el("h1", {}, T`Settings`), el("section", { className: "card" }, el("ul", { className: "channels setup-list" }, item("posts", T`Posts`, T`What goes out on each day`), item("channels", T`Channels`, T`The channels, their languages and accounts`), item("styles", T`Styles`, T`How the videos are drawn`), item("ais", T`AIs`, T`Who writes, draws and reviews`))));
 }
 
 // ---------- Queue ----------
@@ -1200,6 +1214,8 @@ async function queueScreen(tab) {
     const tell = () => { const n = lines().length; count.textContent = n === 1 ? T`1 topic` : T`${n} topics`; submit.textContent = n === 1 ? T`Prepare 1 script` : T`Prepare ${n} scripts`; };
     topics.addEventListener("input", tell); tell(); topics.focus();
   }
+  /** Files such as rome-01-roads.json are of one subject, which the plan uses to mix them. */
+  const subjectOf = (name) => { const s = /^(.+?)[-_ ]+\d+(?!\d)/.exec(name)?.[1].replace(/[-_]+/g, " ").trim() ?? ""; return s && (s[0].toUpperCase() + s.slice(1)).slice(0, 60); };
   /** Scripts written outside the factory. They are checked when the files arrive, and again when the style changes. */
   function scriptsDialog() {
     const groups = activeOnes().filter((g) => g.channels.length), channels = groups.flatMap((g) => g.channels);
@@ -1271,7 +1287,7 @@ async function queueScreen(tab) {
     openDialog(T`Bring ready scripts`, [drop, asIs, list, where], async () => {
       const l = chosenOnes();
       if (!networks.read().length) refuse(networks.boxes[0], T`Choose at least one platform.`);
-      await api("scripts", { ...choices(), approved: approved.checked, scripts: l.map((f) => f.script) });
+      await api("scripts", { ...choices(), approved: approved.checked, scripts: l.map((f) => f.script), series: l.map((f) => subjectOf(f.name)) });
       queueTab = approved.checked ? "preparing" : "approve"; now = await api("queue");
       return l.length === 1 ? T`1 script came in.` : T`${l.length} scripts came in.`;
     }, null, redrawQueue);
@@ -1283,13 +1299,10 @@ async function queueScreen(tab) {
   draw(); updateCount(now.videos); watch();
 }
 
-/** Everything about making one video: how far it is, how long it takes and what it uses. */
+/** How far a video is, how long it takes and what it uses. */
 function production(v, alive) {
   const ready = v.status === "ready", working = isWorking(v), b = bar(T`Progress`, "big"), number = el("strong", { className: "number" }), left = el("p", { className: "left" }), then = el("p", { className: "hint" });
-  const stateName = { done: T`done`, running: v.active ? T`working` : T`stopped`, waiting: T`waiting for you`, error: T`stopped`, pending: "" };
-  const list = el("ol", { className: "steps", ariaLabel: T`Steps` }, v.steps.map((e) => el("li", { className: e.state }, el("span", {}, STEPS[e.step], el("small", {}, [stateName[e.state], v.took[e.step] > 0 && span(v.took[e.step])].filter(Boolean).join(", "))))));
-
-  const p = v.request, text = [p.providers.script, p.providers.review, ...(["code", "auto", "satellite"].includes(p.scenes) ? [p.providers.scenes] : []), ...(p.languages.length > 1 ? [p.providers.translation] : [])], plan = el("section", { className: "card tile" }), money = el("section", { className: "card tile" });
+  const p = v.request, text = [p.providers.script, p.providers.review, ...(["code", "auto", "satellite"].includes(p.scenes) ? [p.providers.scenes] : []), ...(p.languages.length > 1 ? [p.providers.translation] : [])], plan = el("section", { className: "tile" }), money = el("section", { className: "tile" });
   const drawPlan = (x) => {
     const limit = (name, w) => { if (!w) return null; const m = bar(name); m.set(w.used); return el("div", {}, el("div", { className: "row" }, el("span", {}, name), el("strong", {}, percent(w.used))), m.node, w.resets && el("p", { className: "hint" }, T`Renews ${formatDate(w.resets * 1000)}`)); };
     const rise = (n) => (n < .01 ? T`less than 1%` : percent(n));
@@ -1313,99 +1326,257 @@ function production(v, alive) {
   };
   set(v);
   const took = Object.values(v.took).reduce((a, x) => a + x, 0);
-  const node = el("section", { className: `card body production${v.active ? " live" : ""}` },
-    ready ? el("div", {}, el("h2", {}, T`How it was made`), took > 0 && el("p", { className: "hint" }, T`${span(took)} of work`))
-      : el("div", { className: "headline" }, number, el("div", {}, left, then)),
-    !ready && b.node, list,
-    working && !v.waiting && el("div", {}, el("p", {}, v.active ? T`You can leave this page. The work continues while the factory is open in the terminal.` : T`It is in line. Choose the order on the Queue screen.`), alive));
-  return { node, use: el("div", { className: "tiles" }, plan.childNodes.length > 0 && plan, money), set };
+  return {
+    node: ready ? null : el("section", { className: `card body production${v.active ? " live" : ""}` }, el("div", { className: "headline" }, number, el("div", {}, left, then)), b.node,
+      working && !v.waiting && el("div", {}, el("p", { className: "hint" }, v.active ? T`You can leave this page. The work continues while the factory is open in the terminal.` : T`It is in line. Choose the order on the Queue screen.`), alive)),
+    use: el("details", { className: "card fold" }, el("summary", {}, T`Time and costs`, " ", took > 0 && el("span", { className: "hint" }, T`${span(took)} of work`)), el("div", { className: "tiles" }, plan.childNodes.length > 0 && plan, money)), set };
 }
 
-/** "tab" is film, script or who. Without one, it opens where there is something to do. */
+/** The way of a video: one station for each part of the work, with everything about it. "role" is what an AI does there. */
+const STATIONS = {
+  script: { name: T`Script`, icon: FLOW.script.icon, steps: ["script"], role: "script" },
+  translation: { name: T`Translation`, icon: FLOW.translation.icon, steps: ["translation"], role: "translation" },
+  voice: { name: T`Narration`, icon: FLOW.voice.icon, steps: ["voice"] },
+  scenes: { name: T`Scenes`, icon: FLOW.scenes.icon, steps: ["scenes"], role: "scenes" },
+  preview: { name: T`Preview`, icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 8.500l5 3.500-5 3.500z", steps: ["preview"] },
+  review: { name: T`Review`, icon: FLOW.review.icon, steps: ["generate", "score"], role: "review" },
+  publish: { name: T`Publish`, icon: FLOW.visibility.icon, steps: ["files"] },
+};
+const TRIED_AT = { script: "script", line: "script", drawing: "scenes", review: "review" };
+const stationOf = (step) => Object.keys(STATIONS).find((k) => STATIONS[k].steps.includes(step));
+/** In one word, how a station is. The color never says it alone. */
+function stationState(v, k) {
+  const states = STATIONS[k].steps.map((s) => v.steps.find((e) => e.step === s).state), here = STATIONS[k].steps.includes(v.step), o = TRIED_AT[v.other?.what] === k ? v.other : null;
+  if (o) return { working: { kind: "run", text: T`working` }, ready: { kind: "turn", text: T`compare` }, error: { kind: "stop", text: T`stopped` } }[o.state];
+  if (k === "publish" && v.status === "ready" && v.posts.length) return v.posts.some((x) => x.state === "error") ? { kind: "stop", text: T`stopped` } : v.posts.some((x) => x.state === "sending") ? { kind: "run", text: T`working` } : v.posts.every((x) => x.state === "done") ? { kind: "done", text: T`done` } : { kind: "turn", text: T`to post` };
+  if (states.includes("error")) return { kind: "stop", text: T`stopped` };
+  if (states.every((s) => s === "done")) return { kind: "done", text: T`done` };
+  if (states.includes("waiting") || (here && (v.stage === "ready" || v.waiting?.retry === null))) return { kind: "turn", text: T`your turn` };
+  if (here && v.waiting) return { kind: "run", text: T`waiting` };
+  if (here && v.active) return { kind: "run", text: T`working` };
+  if (here) return v.queued ? { kind: "run", text: lower(T`In line`) } : { kind: "stop", text: T`stopped` };
+  return { kind: "", text: T`later` };
+}
+/** The AI being chosen in each video. It survives a redraw, and going out to register another one. */
+const picks = new Map();
+
+/** "tab" is a station. Without one, it opens where there is something to do. */
 async function videoScreen(id, tab) {
   const v0 = visit, route = `videos/${encodeURIComponent(id)}`, v = await api(route);
   const { file, did } = judged(v);
   const read = async (...p) => { const r = await fetch(file(...p)); if (!r.ok) throw new Error(T`A file from this video wasn't found.`); return r; };
   const script = did("script") ? await (await read(`script.${v.request.languages[0]}.json`)).json() : null;
-  const ready = v.status === "ready", waitingOnes = v.status === "waiting";
-  const texts = ready ? await Promise.all(v.request.platforms.flatMap((d) => v.request.languages.map(async (i) => ({ d, i, title: await (await read("publish", d, i, "title.txt")).text(), description: await (await read("publish", d, i, "description.txt")).text(), notices: rows(await (await read("publish", d, i, "before-publishing.txt")).text()) })))) : [];
+  const ready = v.status === "ready", p = v.request, home = `#video/${encodeURIComponent(id)}`;
+  const texts = ready ? await Promise.all(p.platforms.flatMap((d) => p.languages.map(async (i) => ({ d, i, title: await (await read("publish", d, i, "title.txt")).text(), description: await (await read("publish", d, i, "description.txt")).text(), notices: rows(await (await read("publish", d, i, "before-publishing.txt")).text()) })))) : [];
   if (v0 !== visit) return;
-  const now = ["film", "script", "who"].includes(tab) ? tab : waitingOnes && v.step === "script" ? "script" : "film";
+  const keys = Object.keys(STATIONS).filter((k) => k !== "translation" || p.languages.length > 1), current = v.step ? stationOf(v.step) : "publish";
+  let now = keys.includes(tab) ? tab : tab === "film" ? (did("generate") ? "review" : did("preview") ? "preview" : current) : TRIED_AT[v.other?.what] ?? current, editor = null, pictures = null;
+  const over = (k) => STATIONS[k].steps.every(did), here = (k) => k === current && !ready, blocked = (k) => here(k) && (v.status === "error" || Boolean(v.waiting));
 
-  const error = el("p", { className: "error", role: "alert" });
-  const act = (button, body, action) => busy(button, error, async () => { await body(); if (v0 !== visit) return; notify(action); await videoScreen(id, tab); screen.focus(); });
-  const button = (text, action, notice, cssClass = "") => { const b = el("button", { type: "button", className: cssClass, onclick: () => act(b, action, notice) }, text); return b; };
+  const error = el("p", { className: "error", role: "alert" }), alive = el("p", { className: "hint" }, known(v.progress)), made = production(v, alive);
+  /** Reads the video again. Without a station, goes to where there is something to do. */
+  const reopen = async (k) => { if (v0 !== visit) return; history.replaceState(null, "", k ? `${home}/${k}` : home); address = location.href; await videoScreen(id, k); };
+  const button = (text, action, notice, cssClass = "", to = undefined) => { const b = el("button", { type: "button", className: cssClass, onclick: () => busy(b, error, async () => { await action(); await reopen(to); if (v0 !== visit) return; notify(notice); screen.querySelector("[role=tab][aria-selected=true]")?.focus(); }) }, text); return b; };
   const { films, score: scoreView, change, next } = judged(v, script);
+  const goTo = (k, text) => el("button", { type: "button", onclick: () => select(k, true) }, text);
   function changeForm() { const c = change(); c.node.append(el("div", {}, button(T`Ask for a change`, c.send, T`Change requested.`))); return el("details", {}, el("summary", {}, T`Ask for a change`), c.node); }
+
+  // ----- The line -----
+  const lastReview = () => v.scores.filter((x) => x.author !== "person").at(-1);
+  /** Who did it, or who will. Most of the scenes decide who drew them. */
+  function doneBy(k) {
+    if (k === "script") return v.authors.script ?? p.providers.script;
+    if (k === "review") return (over(k) && lastReview()?.author) || p.providers.review;
+    if (k !== "scenes" || !over(k)) return p.providers[STATIONS[k].role];
+    const count = new Map(); for (const c of v.scenes) if (c.drawn) count.set(c.ai, (count.get(c.ai) ?? 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? p.providers.scenes;
+  }
+  const voiceIn = (l) => v.flow.voices[l] ?? options.languages[l].voice;
+  function whoAt(k) {
+    if (STATIONS[k].role) return [face(doneBy(k)), el("span", {}, faceOf(doneBy(k)).name)];
+    const names = k === "voice" ? p.languages.map((l) => voiceName(voiceIn(l))) : k === "publish" ? p.platforms.map((d) => options.platforms[d].name) : [T`This computer`];
+    return [el("span", {}, `${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}`)];
+  }
+  const track = el("div", { className: "track", role: "tablist", ariaLabel: T`Parts of the video`, onkeydown: (e) => {
+    const i = keys.indexOf(now), to = { ArrowRight: (i + 1) % keys.length, ArrowLeft: (i + keys.length - 1) % keys.length, Home: 0, End: keys.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); select(keys[to], true); }
+  } });
+  track.style.setProperty("--n", keys.length);
+  function drawTrack() {
+    const held = track.contains(document.activeElement);
+    track.replaceChildren(...keys.map((k) => { const s = stationState(v, k); return el("div", { className: `stop-at ${s.kind}`, role: "presentation" }, el("button", { type: "button", role: "tab", id: `tab-${k}`, "aria-selected": String(k === now), "aria-controls": "station", tabIndex: k === now ? 0 : -1, onclick: () => select(k, true) },
+      el("span", { className: "ball" }, s.kind === "done" ? iconOf("check") : s.kind === "stop" ? drawIcon("M12 6v7M12 17.500h.010") : drawIcon(STATIONS[k].icon)), el("b", {}, STATIONS[k].name), el("span", { className: "how" }, s.text), el("span", { className: "by" }, whoAt(k)))); }));
+    if (held) track.querySelector("[aria-selected=true]").focus();
+  }
+  const station = el("section", { className: "card station", id: "station", role: "tabpanel" });
+  function select(k, focus) {
+    now = k; history.replaceState(null, "", `${home}/${k}`); address = location.href; error.textContent = "";
+    drawTrack(); drawStation(); if (focus) track.querySelector("[aria-selected=true]").focus();
+  }
+  function drawStation() {
+    station.setAttribute("aria-labelledby", `tab-${now}`); editor = null;
+    station.replaceChildren(...PANELS[now]().filter(Boolean));
+  }
+
+  // ----- Changing the AI -----
+  const pick = () => (picks.get(id)?.k === now ? picks.get(id) : null);
+  const nowBy = (k, scene) => (scene ? v.scenes.find((c) => c.id === scene)?.ai : doneBy(k));
+  function openPick(k, scene = null, reason = "") {
+    const by = nowBy(k, scene), able = options.ais.filter((a) => !unableTo(a, STATIONS[k].role));
+    picks.set(id, { k, scene, reason, ai: (able.find((a) => a.provider !== by) ?? able[0] ?? options.ais[0]).id }); drawStation(); showChoice();
+  }
+  /** While the person chooses, that is the only button to stand out. */
+  const choosingHere = () => Boolean(pick()) || TRIED_AT[v.other?.what] === now;
+  const showChoice = () => { const h = station.querySelector(".try"); h?.scrollIntoView({ block: "nearest" }); h?.querySelector("h3[tabindex]")?.focus({ preventScroll: true }); };
+  const closePick = () => { const { k, scene } = picks.get(id) ?? {}; picks.delete(id); drawStation(); station.querySelector(`[data-key="${CSS.escape(`try ${scene ?? k ?? ""}`)}"]`)?.focus(); };
+  const tryButton = (k, text, { scene = null, label, cssClass = "" } = {}) => el("button", { type: "button", className: cssClass, ariaLabel: label, "data-key": `try ${scene ?? k}`, ariaExpanded: String(Boolean(pick() && pick().scene === scene)), disabled: Boolean(v.other) || v.discarded, onclick: () => (pick()?.scene === scene ? closePick() : openPick(k, scene)) }, text);
+  /** Which AI, which model and what to change. It says what happens to what is already there. */
+  function chooser() {
+    const f = pick(), { k, scene } = f, { role } = STATIONS[k], by = nowBy(k, scene), way = !over(k) ? (blocked(k) ? "pass" : "swap") : k === "translation" ? "again" : "try", n = v.scenes.findIndex((c) => c.id === scene) + 1, all = v.scenes.filter((c) => c.drawn).length;
+    const problem = el("p", { className: "error", role: "alert" }), focus = (s) => { drawStation(); station.querySelector(`.try ${s}`)?.focus(); }, set = (ai) => { f.ai = ai; };
+    const title = way === "swap" ? T`Which AI will do it?` : way === "pass" ? T`Which AI goes on from here?` : k === "translation" ? T`Which AI translates it again?` : k === "review" ? T`Which AI reviews it again?` : scene ? T`Which AI redoes scene ${n}?` : T`Which AI redoes all the scenes?`;
+    const about = way === "swap" ? T`Only for this video.` : way === "pass" ? T`What is ready stays.` : way === "again" ? T`The new translation takes the place of this one, and what comes after is made again.` : k === "scenes" && !scene ? T`Takes about ${ahead(Math.ceil(all / 3) * 200)}. The current version stays.` : k === "scenes" ? T`Takes a few minutes. The current version stays.` : T`Takes about ${ahead(60)}. The current version stays.`;
+    const reason = el("textarea", { rows: 2, maxLength: 4000, value: f.reason, placeholder: k === "scenes" ? T`Make the number bigger and keep it on screen longer` : k === "review" ? T`Look closely at the opening` : T`Keep the sentences shorter`, oninput: () => { f.reason = reason.value; } });
+    const go = el("button", { type: "button", className: "primary", onclick: () => busy(go, problem, async () => {
+      if (way === "try") { await api(`${route}/try`, { what: k === "scenes" ? "drawing" : "review", scene, ai: f.ai, reason: f.reason }); picks.delete(id); v.other = (await api(route)).other; if (v0 !== visit) return; drawTrack(); drawStation(); repeatLater(2000, refresh); return; }
+      if (way === "swap") await api(`${route}/setup`, { ais: { [role]: f.ai } }); else if (way === "pass") await api(`${route}/pass`, { ai: f.ai }); else await api(`${route}/again`, { step: k, ai: f.ai, reason: f.reason });
+      picks.delete(id); await reopen(k); notify(way === "swap" ? T`AI changed, only for this video.` : T`Resuming from where it stopped.`);
+    }) }, way === "swap" ? T`Use this AI` : way === "pass" ? T`Go on with this AI` : way === "again" ? T`Translate again` : T`Make another version`);
+    return el("div", { className: "choosing" }, el("div", { className: "try" }, el("h3", { tabIndex: -1 }, title),
+      aiCards(T`AI`, f.ai, (ai) => { set(ai); focus(`input[value="${CSS.escape(ai)}"]`); }, { role, hint: (a) => (a.provider === by && way !== "swap" ? T`Made the current version` : aiHint(a)), here: set }), modelCards(f.ai, (ai) => { set(ai); focus(`.model input[value="${CSS.escape(ai)}"]`); }),
+      (way === "try" || way === "again") && field(T`What to change`, reason, T`Optional.`), problem, el("div", { className: "foot" }, el("p", { className: "hint left-side" }, about), el("button", { type: "button", onclick: closePick }, T`Cancel`), go)));
+  }
+  /** The other version of this station, or the choice of who makes it. */
+  function choosing(k) {
+    const o = TRIED_AT[v.other?.what] === k ? v.other : null;
+    if (!o) return pick() && chooser();
+    const drawing = o.what === "drawing", old = lastReview();
+    return el("div", { className: "choosing" }, versionsBox(o, {
+      old: drawing ? nowBy(k, o.scene) : old?.author ?? p.providers.review, drawn: drawing, waiting: drawing ? T`A drawing takes a few minutes. The current one stays, and you can leave this page.` : T`The current one stays, and you can leave this page.`,
+      drop: async () => { await api(`${route}/drop-try`, {}); v.other = null; drawTrack(); }, closed: () => { drawStation(); station.querySelector(`[data-key="${CSS.escape(`try ${o.scene ?? k}`)}"]`)?.focus(); }, retry: (reason) => openPick(k, o.scene, reason),
+      show: (fresh) => (drawing ? o.pictures.map((c) => el("img", { src: `${file("try", `${c}-${fresh ? "new" : "old"}.jpg`)}?v=${o.key}`, alt: fresh ? T`New drawing` : T`Current drawing` })) : reviewText(fresh ? o.review : old)),
+      use: async () => {
+        if (drawing) { await api(`${route}/script`, { script, drawings: o.pictures }); await reopen(k); notify(T`Saved. Only what changed is being made again.`); }
+        else { await api(`${route}/keep-review`, {}); await reopen(k); notify(T`Saved.`); }
+      },
+    }));
+  }
+  const reviewText = (r) => r && [el("p", { className: "score" }, el("strong", {}, r.score.toLocaleString(FORMATS)), " ", T`out of 100`), r.comment && el("ul", { className: "sources" }, rows(r.comment).map((x) => el("li", {}, x)))];
+
+  // ----- The parts of a station -----
+  const foot = (hint, ...buttons) => el("div", { className: "footer fixed" }, el("p", { className: "hint" }, hint), error, el("div", { className: "options" }, buttons));
+  const part = (...x) => el("div", { className: "part-of" }, ...x);
+  /** Who did it and the way to change that. */
+  function head(k, text, { by = doneBy(k), action } = {}) {
+    const { name } = faceOf(by), busyHere = here(k) && v.active;
+    return el("div", { className: "by-whom" }, face(by), el("div", {}, el("b", {}, over(k) ? T`Made by ${name}` : busyHere ? T`${name} is working on it` : T`Who will do it: ${name}`), el("p", { className: "hint" }, text)),
+      action !== undefined ? action : busyHere || (blocked(k) && !v.waiting) ? null : tryButton(k, !over(k) ? T`Change the AI` : k === "scenes" ? T`Redo all with another AI` : T`Try another AI`));
+  }
+  const usual = () => { const { chosen: _, ...f } = options.flow, group = options.groups.find((g) => g.channels.some((c) => c.id === p.channel)); return { usual: { ...structuredClone(f), style: f.style || group?.channels.find((c) => c.id === p.channel)?.style || "" }, always: group?.alwaysApprove ?? [] }; };
+  const choices = (list, more = {}) => stepsCard({ bare: true, video: true, keys: list, languages: p.languages, fixedStyle: over("script"), flow: structuredClone(v.flow), send: async (x) => { await api(`${route}/setup`, x); v.flow = (await api(route)).flow; drawTrack(); }, ...usual(), ...more });
+  const settings = (list) => list.length > 0 && !v.discarded && el("details", { className: "part-of" }, el("summary", {}, T`Settings of this step`), choices(list));
+  /** Why it stopped, and who can go on. What is ready never gets lost. */
+  function stopped(k) {
+    if (!here(k) || v.discarded) return null;
+    if (v.waiting) return part(waitingBox(v, async (go) => { await go(); await reopen(); }));
+    if (isWorking(v) || v.status === "waiting" || v.stage === "ready") return null;
+    const { role } = STATIONS[k], failed = v.status === "error", detail = v.steps.find((e) => e.step === v.step).detail ?? "", noBudget = failed && /in the limit/.test(detail), text = known(detail.replace(/ Raise it with: .*/, ""));
+    const ceiling = el("input", { type: "number", min: 0, max: 1000, step: 1, value: Math.max(1, p.limit_usd) }), resume = (cssClass, name = T`Try again`) => button(name, async () => { if (noBudget) await api(`${route}/limit`, { usd: Number(ceiling.value.replace(",", ".")) }); await api(`${route}/resume`, {}); }, T`Resuming from where it stopped.`, cssClass);
+    const { name } = faceOf(p.providers[role] ?? ""), left = v.scenes.filter((c) => c.drawn && !c.ready).length, some = k === "scenes" && left > 0 && left < v.scenes.length, then = role && !noBudget && v.then && aiById(v.then)?.provider !== p.providers[role] ? aiById(v.then) : null;
+    return el("div", { className: "part-of stopped", role: "alert" }, el("div", {}, el("h2", {}, !failed ? T`Stopped` : !role ? T`Stopped at ${lower(STEPS[v.step])}` : some && left === 1 ? T`${name} couldn't draw 1 of the ${v.scenes.length} scenes` : some ? T`${name} couldn't draw ${left} of the ${v.scenes.length} scenes` : T`${name} couldn't finish this step`), some && failed && el("p", {}, T`The scenes that are ready stay.`), el("p", { className: failed ? "hint" : "" }, failed ? text : T`This video stopped halfway. What was already done is saved.`)),
+      noBudget && field(T`New spending limit, in dollars`, ceiling, T`This is the total for this video, including what was already spent.`), error,
+      el("div", { className: "foot" }, /AIs screen/.test(detail) && (noBudget || !role) && el("a", { className: "button quiet", href: "#ais" }, T`Open AIs`), failed && role && !noBudget && tryButton(k, T`Choose another AI`), !failed ? resume("primary", T`Resume`) : noBudget ? resume("primary", T`Change the limit and resume`) : then ? [resume(""), button(some ? T`Hand the ${left} left to ${aiName(then)}` : T`Hand it to ${aiName(then)}`, () => api(`${route}/pass`, { ai: then.id }), T`Resuming from where it stopped.`, "primary")] : resume("primary")));
+  }
+  const soon = (text) => part(el("p", {}, text));
+
+  /** The scenes to look at, each with who drew it. */
+  function sceneList() {
+    const s = stationState(v, "scenes").kind, tall = options.platforms[p.platforms[0]].format === "9:16", shown = over("preview") || (here("scenes") && v.status === "error");
+    const list = el("ul", { className: `shots${tall && shown ? " tall" : ""}${shown ? "" : " unseen"}` }, v.scenes.map((c, i) => {
+      const lost = !c.ready && s === "stop" && !v.other, chosen = (pick()?.scene ?? v.other?.scene) === c.id;
+      return el("li", { className: chosen ? "on" : "" }, el("div", { className: `shot${lost ? " lost" : ""}`, "data-scene": c.id }, el("span", {}, lost ? T`Not ready` : c.ready ? T`Ready` : T`Not drawn yet`)), el("p", {}, `${i + 1}. ${/^.+?[.?!…。？！](?=\s|$|[^\s.?!…])/u.exec(c.line)?.[0] ?? c.line}`),
+        el("div", { className: "shot-foot" }, el("span", { className: "by" }, c.drawn ? [face(c.ai), el("span", {}, faceOf(c.ai).name)] : el("span", {}, T`Without AI`)), c.drawn && over("scenes") && tryButton("scenes", T`Another AI`, { scene: c.id, label: T`Try scene ${i + 1} with another AI`, cssClass: "link" })));
+    }));
+    const fill = () => { for (const box of list.querySelectorAll("[data-scene]")) { const name = pictures[box.dataset.scene]; if (name) box.replaceChildren(el("img", { src: file("pictures", name), alt: "", loading: "lazy" })); } };
+    if (pictures) fill(); else if (shown) api(`${route}/pictures`).then((x) => { if (v0 !== visit) return; pictures = x; fill(); }, () => {});
+    return list;
+  }
+
   /** Publishing one version. Without a connected account, says where to connect. */
   function postView(x) {
     const name = options.platforms[x.platform].name, version = `${name}, ${languageName(x.language)}`;
     if (x.state === "sending") return el("p", { className: "post" }, el("span", { className: "badge" }, T`Publishing now`), " ", alive);
     const watch = x.url && el("a", { href: x.url, target: "_blank", rel: "noreferrer", ariaLabel: T`Watch ${version}` }, T`Watch on ${name}`);
-    const send = (body, text, cssClass) => { const problem = el("p", { className: "error", role: "alert" }), b = el("button", { type: "button", className: cssClass, ariaLabel: `${text}: ${version}`, onclick: () => busy(b, problem, async () => { await api(`${route}/publish`, { platform: x.platform, language: x.language, ...body() }); if (v0 !== visit) return; await videoScreen(id, tab); notify(T`Publishing on ${name}.`); screen.focus(); }) }, text); return [b, problem]; };
+    const send = (body, text, cssClass) => { const problem = el("p", { className: "error", role: "alert" }), b = el("button", { type: "button", className: cssClass, ariaLabel: `${text}: ${version}`, onclick: () => busy(b, problem, async () => { await api(`${route}/publish`, { platform: x.platform, language: x.language, ...body() }); await reopen("publish"); notify(T`Publishing on ${name}.`); }) }, text); return [b, problem]; };
     const form = (again) => {
       const who = el("select", {}, Object.entries(VISIBILITY).map(([k, t]) => el("option", { value: k }, t))), ai = el("input", { type: "checkbox", checked: x.looksReal });
-      return el("details", {}, el("summary", { ariaLabel: `${again ? T`Publish again` : T`Publish`}: ${version}` }, again ? T`Publish again` : T`Publish on ${name}`), el("div", { className: "fields" }, el("p", { className: "hint" }, [T`Goes to ${x.account}.`, again && T`This creates a second video; the first one stays there.`].filter(Boolean).join(" ")), field(T`Who can watch`, who), el("label", { className: "check" }, ai, T`Tell viewers it has AI scenes that look real`), el("div", {}, send(() => ({ visibility: who.value, ai: ai.checked, again }), T`Publish now`, "primary"))));
+      return el("details", {}, el("summary", { ariaLabel: `${again ? T`Publish again` : T`Publish`}: ${version}` }, again ? T`Publish again` : T`Publish on ${name}`), el("div", { className: "fields" }, el("p", { className: "hint" }, [T`Goes to ${x.account}.`, x.onlyPublic && T`It opens to everyone right away.`, again && T`This creates a second video; the first one stays there.`].filter(Boolean).join(" ")), !x.onlyPublic && field(T`Who can watch`, who), el("label", { className: "check" }, ai, T`Tell viewers it has AI scenes that look real`), el("div", {}, send(() => ({ visibility: who.value, ai: ai.checked, again }), T`Publish now`, "primary"))));
     };
     const later = x.at && Date.parse(x.at) > Date.now();
     if (x.state === "done") return el("div", { className: "post" }, el("p", {}, el("span", { className: "badge good" }, later ? T`Opens to everyone: ${lower(dayText(x.at))}` : T`Published: ${lower(SHORT[x.visibility] ?? x.visibility)}`), " ", watch), later && el("p", { className: "hint" }, T`To change the date, use Today.`), x.detail && el("p", { className: "hint" }, known(x.detail)), x.account && x.configured && form(true));
-    const setup = (text) => el("p", { className: "post" }, el("a", { href: `#accounts/${encodeURIComponent(v.request.channel)}` }, text));
+    const setup = (text) => el("p", { className: "post" }, el("a", { href: `#accounts/${encodeURIComponent(p.channel)}` }, text));
     const problem = x.state === "error" && el("p", { className: "error", role: "alert" }, known(x.detail));
     if (!x.account) return el("div", { className: "post" }, problem, setup(T`Connect ${options.platforms[options.platforms[x.platform].account ?? x.platform].name} to publish from here`));
     if (!x.configured) return setup(T`Finish the account settings to publish from here`);
     return el("div", { className: "post" }, watch, problem, x.started ? el("div", {}, send(() => ({}), T`Try again`, "primary")) : form(false));
   }
-
-  const home = `#video/${encodeURIComponent(id)}`, parts = [], alive = el("p", { className: "hint" }, known(v.progress)), made = production(v, alive);
-  const putAway = (on) => async () => { if (on) return discardVideo({ id, title: script?.title ?? v.request.topic }, async () => { if (v0 !== visit) return; await videoScreen(id, tab); screen.scrollIntoView({ block: "start" }); }); await api(`${route}/discard`, { on }); };
-  if (v.discarded) parts.push(el("section", { className: "card body" }, el("h2", {}, T`Discarded video`), el("p", {}, T`This video is out of the lists. Nothing was erased.`), error, el("div", {}, button(T`Bring it back`, putAway(false), T`The video is back.`, "primary"))));
-  else if (v.waiting) parts.push(el("section", { className: "card body" }, waitingBox(v, async (go) => { await go(); if (v0 !== visit) return; await videoScreen(id, tab); screen.focus(); })));
-  else if (waitingOnes && v.step === "script") parts.push(el("section", { className: "card body" }, el("h2", {}, ASKS.script), el("p", {}, T`Read it, change what you want and approve.`), el("div", {}, el("a", { className: "button", href: `${home}/script` }, T`Read script`))));
-  else if (waitingOnes) {
-    const pre = v.forecast, name = { preview: T`Approve preview`, score: T`Approve video` }[v.step];
-    parts.push(el("section", { className: "card" }, el("div", { className: "body" }, el("h2", {}, ASKS[v.step]), films(), v.step === "score" && scoreView(), changeForm(),
-      pre?.paidCount > 0 && el("p", {}, [T`Paid scenes to generate: ${pre.paidCount}, about ${dollars(pre.usd)}.`, pre.unknown > 0 && T`Scenes with no price known in advance: ${pre.unknown}.`, T`Your spending limit is ${dollars(v.request.limit_usd)}.`].filter(Boolean).join(" ")), error),
-      el("div", { className: "footer fixed" }, el("p", { className: "hint" }, next()), button(name, () => api(`${route}/approve`, { step: v.step }), T`Approved.`, "primary"))));
-  } else if (ready) {
-    const copy = (caption, text) => { const b = el("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(text); notify(T`Copied: ${lower(caption)}.`); } catch { notify(T`Couldn't copy. Download the text file.`); } } }, T`Copy ${lower(caption)}`); return b; };
-    const score = el("input", { type: "range", min: 0, max: 100, step: 5, value: v.scores.filter((x) => x.author === "person").at(-1)?.score ?? 70, oninput: () => { value.textContent = score.value; } }), value = el("span", {}, score.value), comment = el("input", { type: "text", maxLength: 4000, placeholder: T`The start was gripping, the ending ran long` });
-    score.id = "score";
-    const unfit = el("p", { className: "error", role: "alert" });
-    parts.push(el("section", { className: "card body" }, el("h2", {}, T`Finished videos`), films(), changeForm(), error),
-      el("section", { className: "card" }, el("h2", { className: "part" }, T`Files to publish`), el("ul", { className: "channels" }, texts.map((t) => { const posts = v.posts.filter((x) => x.platform === t.d && x.language === t.i), byHand = !posts.some((x) => x.configured || x.state === "done"), name = `${id}-${t.d}-${t.i}`; return el("li", {}, el("div", {}, el("h3", {}, `${options.platforms[t.d].name}, ${languageName(t.i)}`), el("p", {}, t.title), byHand && t.notices.map((x) => el("p", { className: "hint" }, known(x))), posts.map(postView)), el("div", { className: "options" }, el("a", { className: "button", href: file("publish", t.d, t.i, "video.mp4"), download: `${name}.mp4` }, T`Download video`), el("a", { className: "button", href: file("publish", t.d, t.i, "captions.srt"), download: `${name}.srt` }, T`Download captions`), copy(T`Title`, t.title), copy(T`Description text`, t.description))); })),
-        v.fits.length > 0 && el("div", { className: "fits" }, el("p", {}, T`The same video also works on:`), el("div", { className: "options" }, v.fits.map((d) => { const n = options.platforms[d].name, b = el("button", { type: "button", ariaLabel: T`Prepare the files for ${n}`, onclick: () => busy(b, unfit, async () => { await api(`${route}/platforms`, { platform: d }); if (v0 !== visit) return; await videoScreen(id, tab); notify(T`The files for ${n} are ready.`); screen.focus(); }) }, n); return b; })), unfit)),
-      el("section", { className: "card body" }, el("h2", {}, T`Scores`), scoreView(), el("div", {}, el("label", { className: "label", htmlFor: "score" }, T`Your score:`, " ", value), score), field(T`Comment`, comment, T`Optional. The score helps the factory learn what works on this channel.`), el("div", {}, button(T`Save score`, () => api(`${route}/score`, { score: Number(score.value), comment: comment.value }), T`Score saved.`))));
-  } else if (v.stage === "ready") {
-    parts.push(el("section", { className: "card body" }, el("h2", {}, T`Ready to create`), el("p", {}, T`Script approved and narration recorded. Nothing is drawn until you send it.`), error, el("div", {}, button(T`Send to the line`, () => api("queue/send", { ids: [v.id] }), T`1 video went to the end of the line.`, "primary"))));
-  } else if (!isWorking(v)) {
-    const fail = v.steps.find((e) => e.step === v.step), noBudget = v.status === "error" && /in the limit/.test(fail.detail ?? "");
-    const ceiling = el("input", { type: "number", min: 0, max: 1000, step: 1, value: Math.max(1, v.request.limit_usd) });
-    parts.push(el("section", { className: "card body" }, el("h2", {}, v.status === "error" ? T`Stopped at ${lower(STEPS[v.step])}` : T`Stopped`), el("p", {}, v.status === "error" ? known((fail.detail ?? "").replace(/ Raise it with: .*/, "")) : T`This video stopped halfway. What was already done is saved.`), noBudget && field(T`New spending limit, in dollars`, ceiling, T`This is the total for this video, including what was already spent.`), error,
-      el("div", {}, button(noBudget ? T`Change the limit and resume` : v.status === "error" ? T`Try again` : T`Resume`, async () => { if (noBudget) await api(`${route}/limit`, { usd: Number(ceiling.value.replace(",", ".")) }); await api(`${route}/resume`, {}); }, T`Resuming from where it stopped.`, "primary"), /AIs screen/.test(fail.detail ?? "") && el("a", { className: "button quiet", href: "#ais" }, T`Open AIs`))));
+  function filesView() {
+    const copy = (caption, text) => { const b = el("button", { type: "button", onclick: async () => { try { await navigator.clipboard.writeText(text); notify(T`Copied: ${lower(caption)}.`); } catch { notify(T`Couldn't copy. Download the text file.`); } } }, T`Copy ${lower(caption)}`); return b; }, unfit = el("p", { className: "error", role: "alert" });
+    return el("div", { className: "part-of flat" }, el("h2", { className: "part" }, T`Files to publish`), el("ul", { className: "channels" }, texts.map((t) => { const posts = v.posts.filter((x) => x.platform === t.d && x.language === t.i), byHand = !posts.some((x) => x.configured || x.state === "done"), name = `${id}-${t.d}-${t.i}`; return el("li", {}, el("div", {}, el("h3", {}, `${options.platforms[t.d].name}, ${languageName(t.i)}`), el("p", {}, t.title), byHand && t.notices.map((x) => el("p", { className: "hint" }, known(x))), posts.map(postView)), el("div", { className: "options" }, el("a", { className: "button", href: file("publish", t.d, t.i, "video.mp4"), download: `${name}.mp4` }, T`Download video`), el("a", { className: "button", href: file("publish", t.d, t.i, "captions.srt"), download: `${name}.srt` }, T`Download captions`), copy(T`Title`, t.title), copy(T`Description text`, t.description))); })),
+      v.fits.length > 0 && el("div", { className: "fits" }, el("p", {}, T`The same video also works on:`), el("div", { className: "options" }, v.fits.map((d) => { const n = options.platforms[d].name, b = el("button", { type: "button", ariaLabel: T`Prepare the files for ${n}`, onclick: () => busy(b, unfit, async () => { await api(`${route}/platforms`, { platform: d }); await reopen("publish"); notify(T`The files for ${n} are ready.`); }) }, n); return b; })), unfit));
+  }
+  function ownScore() {
+    const score = el("input", { type: "range", id: "score", min: 0, max: 100, step: 5, value: v.scores.filter((x) => x.author === "person").at(-1)?.score ?? 70, oninput: () => { value.textContent = score.value; } }), value = el("span", {}, score.value), comment = el("input", { type: "text", maxLength: 4000, placeholder: T`The start was gripping, the ending ran long` });
+    return el("details", { className: "part-of" }, el("summary", {}, T`Give your score`), el("div", { className: "choices" }, el("div", {}, el("label", { className: "label", htmlFor: "score" }, T`Your score:`, " ", value), score), field(T`Comment`, comment, T`Optional. The score helps the factory learn what works on this channel.`), el("div", {}, button(T`Save score`, () => api(`${route}/score`, { score: Number(score.value), comment: comment.value }), T`Score saved.`, "", "review"))));
   }
 
-  let editor = null;
-  function scriptTab() {
-    if (!script) return [el("section", { className: "card body" }, el("p", {}, T`The script shows up here as soon as it is written.`), alive)];
-    const mine = waitingOnes && v.step === "script";
-    editor = scriptEditor(v, script, {
-      did, file, again: () => videoScreen(id, tab), watch: () => repeatLater(2000, refresh),
-      after: next(),
-      approve: mine ? async () => { await api(`${route}/approve`, { step: "script" }); if (v0 !== visit) return; notify(T`Approved.`); await videoScreen(id, "film"); history.replaceState(null, "", home); address = location.href; screen.focus(); } : null,
-    });
-    return [editor, mine && el("section", { className: "card fold" }, changeForm(), error)].filter(Boolean);
-  }
-  function whoTab() {
-    const over = (name) => !["pending", "error"].includes(v.steps.find((e) => e.step === name).state), group = options.groups.find((g) => g.channels.some((c) => c.id === v.request.channel)), channel = group?.channels.find((c) => c.id === v.request.channel), { chosen: _, ...usual } = options.flow;
-    const send = async (x) => { await api(`${route}/setup`, x); };
-    return stepsCard({ title: T`Who does what`, hint: T`Only for this video. It starts the same as the others.`, video: true, languages: v.request.languages, always: group?.alwaysApprove ?? [], fixedStyle: over("script"), send, back: send,
-      keys: ["script", ...(v.request.languages.length > 1 ? ["translation"] : []), "voice", ...(over("scenes") ? [] : ["ready"]), "scenes", "review", "approve", "visibility"], done: ["script", "translation", "voice", "scenes"].filter(over).concat(over("score") ? ["review"] : []),
-      flow: { ...structuredClone(v.flow), names: v.request.providers }, usual: { ...structuredClone(usual), style: usual.style || channel?.style || "" } });
-  }
+  // ----- The stations -----
+  const PANELS = {
+    script() {
+      if (!script) return [head("script", T`Researches the topic and writes every line`), choosing("script"), stopped("script"), !blocked("script") && soon(T`The script shows up here as soon as it is written.`), settings(["script", "gate script"])];
+      const mine = v.step === "script" && v.status === "waiting" && !v.discarded, pre = v.forecast;
+      editor = scriptEditor(v, script, {
+        did, again: () => reopen(), watch: () => { drawTrack(); repeatLater(2000, refresh); }, after: next(),
+        head: (by, action) => head("script", T`Scenes: ${script.scenes.length} · Sources: ${script.sources.length}`, { by, action }),
+        approve: mine ? async () => { await api(`${route}/approve`, { step: "script" }); await reopen(); if (v0 !== visit) return; notify(T`Approved.`); track.querySelector("[aria-selected=true]")?.focus(); } : null,
+      });
+      return [editor, mine && pre?.paidCount > 0 && soon([T`Paid scenes to generate: ${pre.paidCount}, about ${dollars(pre.usd)}.`, pre.unknown > 0 && T`Scenes with no price known in advance: ${pre.unknown}.`, T`Your spending limit is ${dollars(p.limit_usd)}.`].filter(Boolean).join(" ")), mine && part(changeForm(), error)];
+    },
+    translation: () => [head("translation", listOf(p.languages.slice(1).map(languageName))), choosing("translation"), stopped("translation"), !over("translation") && !blocked("translation") && soon(T`The other languages are written after the script is approved.`), !over("translation") && settings(["translation"])],
+    voice() {
+      const players = did("voice") && p.languages.map((l) => el("figure", { className: "listen" }, el("figcaption", {}, p.languages.length > 1 ? T`Listen in ${languageName(l)}` : T`Listen to the narration`), el("audio", { controls: true, preload: "none", src: `${file("voice", l, "full.wav")}?v=${encodeURIComponent(v.steps.find((e) => e.step === "voice").changed)}` })));
+      if (!players) return [stopped("voice"), part(el("p", { className: "hint" }, T`Recorded on this computer after the script is approved, without using AI from your plan.`), choices(["voice"]))];
+      // Already recorded: the choices only count when the person asks for it again.
+      const wish = { voices: {} }, bar = el("div", { className: "choices", hidden: true }, el("p", { className: "hint" }, T`The narration is recorded again. The time of each line changes, so the scenes are drawn again too.`), button(T`Record again`, () => api(`${route}/again`, { step: "voice", ...wish }), T`Recording the narration again.`, "primary", "voice"), error);
+      bar.querySelector("button").style.justifySelf = "start";
+      return [stopped("voice"), part(...players, !v.discarded && choices(["voice"], { saved: false, send: async (x) => { Object.assign(wish, x, { voices: { ...wish.voices, ...x.voices } }); bar.hidden = false; } }), bar)];
+    },
+    scenes() {
+      const send = here("scenes") && v.stage === "ready" && !v.discarded, style = styleOf(p.style)?.name;
+      return [stopped("scenes"), !(blocked("scenes") && !v.waiting) && head("scenes", over("scenes") || script ? (style ? T`${v.scenes.length} scenes, in the ${style} style` : T`${v.scenes.length} scenes`) : T`Draws and animates each scene`), choosing("scenes"),
+        v.scenes.length > 0 ? part(sceneList()) : soon(T`The scenes show up here after the script.`), !over("scenes") && settings(["scenes", ...(send || (here("scenes") && !blocked("scenes")) ? [] : ["ready"])]),
+        send && !choosingHere() && foot(T`Script approved and narration recorded. Nothing is drawn until you send it.`, button(T`Send to the line`, () => api("queue/send", { ids: [v.id] }), T`1 video went to the end of the line.`, "primary"))];
+    },
+    preview() {
+      if (!over("preview")) return [stopped("preview"), soon(T`The preview shows up here when the scenes are ready. It is put together on this computer, without AI.`), settings(["gate preview"])];
+      const mine = v.step === "preview" && v.status === "waiting" && !v.discarded;
+      return [part(films("preview"), el("p", { className: "hint" }, T`Put together on this computer, without AI. If a scene isn't good, change only that one on the Scenes station.`), mine && changeForm()), mine && foot(next(), goTo("scenes", T`See the scenes`), button(T`Approve preview`, () => api(`${route}/approve`, { step: "preview" }), T`Approved.`, "primary"))];
+    },
+    review() {
+      const mine = v.step === "score" && v.status === "waiting" && !v.discarded;
+      return [head("review", T`Watches the final video, gives a score and says what to improve`), choosing("review"), stopped("review"),
+        did("generate") ? part(films("final"), over("review") && scoreView(), over("review") && !v.discarded && changeForm(), !mine && error) : !blocked("review") && soon(T`The final video and its score show up here after the preview is approved.`),
+        ready && !v.discarded && ownScore(), !over("review") && settings(["review", "gate publishing"]), mine && !choosingHere() && foot(next(), goTo("scenes", T`Fix a scene`), button(T`Approve video`, () => api(`${route}/approve`, { step: "score" }), T`Approved.`, "primary"))];
+    },
+    publish: () => (ready ? [part(films("final")), filesView()] : [stopped("publish"), part(choices(["visibility"])), soon(T`After you approve the final video, the files and texts for each platform show up here.`)]),
+  };
+
+  const putAway = (on) => async () => { if (on) return discardVideo({ id, title: script?.title ?? p.topic }, async () => { if (v0 !== visit) return; await videoScreen(id, tab); screen.scrollIntoView({ block: "start" }); }); await api(`${route}/discard`, { on }); };
   const wrong = el("p", { className: "error", role: "alert" }), drop = el("button", { type: "button", className: "quiet", onclick: () => busy(drop, wrong, putAway(true)) }, T`Discard this video`), away = el("div", {}, drop, wrong);
-  screen.replaceChildren(el("div", {}, el("a", { className: "back", href: "#videos" }, T`Back to videos`), el("div", { className: "row" }, el("h1", {}, script?.title ?? v.request.topic), badge(v)), el("p", { className: "hint" }, `${v.channel} · ${v.request.languages.map(languageName).join(", ")} · ${v.request.platforms.map((d) => options.platforms[d].name).join(", ")}`), script && script.title !== v.request.topic && el("details", { className: "asked" }, el("summary", {}, T`What you asked for`), el("p", {}, v.request.topic))),
-    el("div", { className: "seg", role: "navigation", ariaLabel: T`Parts of the video` }, [["film", T`Video`], ["script", T`Script`], ["who", T`Who does what`]].map(([k, name]) => el("a", { href: `${home}/${k}`, "aria-current": k === now ? "page" : null }, name))),
-    ...(now === "script" ? scriptTab() : now === "who" ? [whoTab()] : [...(ready || v.discarded ? [...parts, made.node] : [made.node, ...parts]), made.use, !v.discarded && !v.active && away].filter(Boolean)));
+  drawTrack(); drawStation();
+  screen.replaceChildren(...[el("div", {}, el("a", { className: "back", href: "#videos" }, T`Back to videos`), el("div", { className: "row" }, el("h1", {}, script?.title ?? p.topic), badge(v)), el("p", { className: "hint" }, `${v.channel} · ${p.languages.map(languageName).join(", ")} · ${p.platforms.map((d) => options.platforms[d].name).join(", ")}`), script && script.title !== p.topic && el("details", { className: "asked" }, el("summary", {}, T`What you asked for`), el("p", {}, p.topic))),
+    v.discarded ? el("section", { className: "card body" }, el("h2", {}, T`Discarded video`), el("p", {}, T`This video is out of the lists. Nothing was erased.`), el("div", {}, button(T`Bring it back`, putAway(false), T`The video is back.`, "primary"))) : made.node,
+    el("div", { className: "stations" }, track, station), made.use, !v.discarded && !v.active && away].filter(Boolean));
 
   // While it works, only the progress changes; the whole page is redrawn when the step changes.
   const signature = (x) => [x.step, x.status, x.active, x.queued, JSON.stringify(x.waiting)].join(), trying = (x) => x.other?.state === "working";
@@ -1413,8 +1584,16 @@ async function videoScreen(id, tab) {
     try {
       const n = await api(route);
       if (v0 !== visit) return;
-      if (signature(n) !== signature(v)) { await videoScreen(id, tab); if (n.status === "waiting" || n.status === "ready") notify(n.status === "ready" ? T`The video is ready.` : `${ASKS[n.step]}.`); return; }
-      if (trying(v) && !trying(n)) { if (editor) editor.update(n); else v.other = n.other; if (n.other?.state === "ready") notify(T`The other version is ready to compare.`); }
+      if (signature(n) !== signature(v)) {
+        // Follows the work to the next station, unless the person is choosing something here.
+        const follow = now === current && !picks.has(id); if (follow) await reopen(); else await videoScreen(id, now);
+        if (n.status === "waiting" || n.status === "ready") notify(n.status === "ready" ? T`The video is ready.` : `${ASKS[n.step]}.`); return;
+      }
+      if (trying(v) && !trying(n)) {
+        v.other = n.other; v.authors = n.authors; drawTrack();
+        if (now === TRIED_AT[n.other?.what]) { if (editor) editor.update(n); else drawStation(); }
+        if (n.other?.state === "ready") notify(T`The other version is ready to compare.`);
+      } else if (JSON.stringify(n.scenes) !== JSON.stringify(v.scenes)) { v.scenes = n.scenes; if (now === "scenes" && !pick()) station.querySelector(".shots")?.replaceWith(sceneList()); }
       alive.textContent = known(n.progress) ?? ""; made.set(n);
     } catch (e) { if (v0 !== visit) return; alive.textContent = e.message; }
     if (isWorking(v) || trying(v)) repeatLater(3000, refresh);
@@ -1430,9 +1609,9 @@ function judged(v, script) {
   const did = (name) => ["done", "waiting"].includes(v.steps.find((e) => e.step === name).state), formats = [...new Set(v.request.platforms.map((d) => options.platforms[d].format))];
   // The version in the address keeps the browser from showing the old preview after a redo.
   const film = (caption, f, step, ...p) => el("figure", { className: f === "9:16" ? "film tall" : "film" }, el("video", { controls: true, preload: "metadata", playsInline: true, src: `${file(...p)}?v=${encodeURIComponent(v.steps.find((e) => e.step === step).changed)}`, ariaLabel: caption }), el("figcaption", {}, caption));
-  const films = () => {
-    if (did("generate")) return el("div", { className: "films" }, v.request.languages.flatMap((i) => formats.map((f) => film(`${languageName(i)}, ${FORMAT[f]}`, f, "generate", "final", `${i}-${f.replace(":", "x")}.mp4`))));
-    if (did("preview")) return el("div", { className: "films" }, formats.map((f) => film(T`Preview, ${FORMAT[f]}`, f, "preview", "preview", `${f.replace(":", "x")}.mp4`)));
+  const films = (which = "last") => {
+    if (which !== "preview" && did("generate")) return el("div", { className: "films" }, v.request.languages.flatMap((i) => formats.map((f) => film(`${languageName(i)}, ${FORMAT[f]}`, f, "generate", "final", `${i}-${f.replace(":", "x")}.mp4`))));
+    if (which !== "final" && did("preview")) return el("div", { className: "films" }, formats.map((f) => film(T`Preview, ${FORMAT[f]}`, f, "preview", "preview", `${f.replace(":", "x")}.mp4`)));
     return null;
   };
   const notes = (t) => el("ul", { className: "sources" }, rows(t).map((x) => el("li", {}, x)));
@@ -1480,7 +1659,7 @@ const later = new Set();
 /** One place for the day: what waits for a decision, what is being made and what goes out. */
 async function todayScreen() {
   const v0 = visit;
-  let [now, plan] = await Promise.all([api("queue"), api("agenda")]), before = "", shown = "", live = () => {}, opened = false, started = false;
+  let [now, plan] = await Promise.all([api("queue"), api("agenda")]), before = "", shown = "", live = () => {}, started = false;
   if (v0 !== visit) return;
   const deck = el("div"), making = el("div", { className: "at-work" }), posting = el("div"), ORDER = ["score", "preview", "script"];
   screen.replaceChildren(el("div", {}, el("h1", {}, T`Today`), el("p", { className: "hint" }, new Date().toLocaleDateString(FORMATS, { weekday: "long", day: "numeric", month: "long" }))), deck, making, posting);
@@ -1571,22 +1750,15 @@ async function todayScreen() {
         v.slot ? el("details", { className: "move" }, el("summary", {}, T`Change the date`), el("div", { className: "options" }, date, act(T`Save date`, () => { if (!date.value) refuse(date, T`Choose a date and time from now on.`); return { at: new Date(date.value).toISOString() }; }, T`Date saved.`, ""), act(T`Take off the calendar`, () => ({ at: null }), T`It has no date now.`)))
           : rhythm?.on && el("div", {}, act(T`Put on the next free day`, () => ({}), T`It is on the calendar.`, ""), v.posts.some((x) => x.done && x.visibility === "private") && el("p", { className: "hint" }, T`On that day, the private video on YouTube opens to everyone.`)), error)));
   }
-  /** The days and the time of each channel. */
-  function rhythmCard(r) {
-    const error = el("p", { className: "error", role: "alert" }), send = async (x) => { error.textContent = ""; try { plan = await api(`agenda/${encodeURIComponent(r.channel)}`, x); } catch (e) { error.textContent = e.message; return; } if (v0 === visit) drawPosting(); };
-    const days = choice(T`Days`, [0, 1, 2, 3, 4, 5, 6].map((d) => ({ value: d, name: weekday(d) })), r.days, { multiple: true, changed: (l) => { if (!l.length) { error.textContent = T`Choose at least one day of the week.`; return; } send({ days: l.map(Number) }); } }), time = el("input", { type: "time", value: r.time, required: true, onchange: () => time.value && send({ time: time.value }) });
-    return el("div", { className: "rhythm" }, el("label", { className: "switch" }, el("span", {}, el("b", {}, r.name), el("small", {}, T`One finished video on each of these days`)), el("input", { type: "checkbox", role: "switch", "data-key": `rhythm ${r.channel}`, checked: r.on, onchange: (e) => send({ on: e.target.checked }) })),
-      r.on && el("div", { className: "rhythm-in" }, days, field(T`Time of day`, time)), r.on && el("p", { className: "hint" }, r.automatic.length ? T`YouTube: with the account connected, each video goes up private and opens to everyone at this time, even with the computer off. The others show up here on the day, ready to post.` : T`On the day, the video shows up here, ready to post.`), error);
-  }
-  const rhythmText = (r) => (r.on ? T`${r.name}: ${r.days.length === 7 ? T`every day` : listOf(r.days.map((d) => weekday(d)))}, at ${hour(new Date(`2026-01-01T${r.time}`))}` : "");
+  const rhythmText = (r) => (r.on ? T`${r.name}: ${r.days.length === 7 ? T`every day` : listOf(r.days.map((d) => weekday(d)))}, at ${listOf(r.times.map((t) => hour(new Date(`2026-01-01T${t}`))))}` : "");
   function drawPosting() {
     const f = document.activeElement, focus = posting.contains(f) && f.dataset.key;
     const end = new Date().setHours(23, 59, 59, 999), due = plan.items.filter((v) => v.slot && Date.parse(v.slot) <= end), next = plan.items.filter((v) => v.slot && Date.parse(v.slot) > end), dateless = plan.items.filter((v) => !v.slot), on = plan.rhythms.filter((r) => r.on);
     const group = (title, l) => (l.length ? [el("h3", { className: "sub" }, title), el("ul", { className: "outgoing" }, l.map(goingVideo))] : []);
     if (!started) { started = true; for (const v of due.length ? due.slice(0, 2) : dateless.slice(0, 1)) openOnes.add(v.id); }
     if (!plan.items.length && !plan.rhythms.length) return posting.replaceChildren();
-    posting.replaceChildren(el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, T`To post`), el("p", { className: "hint" }, on.length ? on.map(rhythmText).join(" · ") : T`Without a calendar, each finished video waits here for you to post it.`)), plan.rhythms.length > 0 && el("button", { type: "button", "data-key": "calendar", ariaExpanded: String(opened), onclick: () => { opened = !opened; drawPosting(); } }, T`Calendar`)),
-      opened && el("div", { className: "rhythms" }, plan.rhythms.map(rhythmCard)), group(T`For today`, due), group(T`Next days`, next), group(T`Finished, without a date`, dateless), !plan.items.length && el("p", { className: "hint none" }, T`Finished videos show up here, ready to post.`)));
+    posting.replaceChildren(el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, T`To post`), el("p", { className: "hint" }, on.length ? on.map(rhythmText).join(" · ") : T`Without a calendar, each finished video waits here for you to post it.`)), plan.rhythms.length > 0 && el("a", { className: "button", "data-key": "calendar", href: "#posts" }, T`See the plan`)),
+      group(T`For today`, due), group(T`Next days`, next), group(T`Finished, without a date`, dateless), !plan.items.length && el("p", { className: "hint none" }, T`Finished videos show up here, ready to post.`)));
     if (focus) posting.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
   }
 
@@ -1604,6 +1776,117 @@ async function todayScreen() {
   const watch = () => repeatLater(5000, () => refresh().catch((e) => notify(e.message)).finally(() => { if (v0 === visit) watch(); }));
   draw(); drawPosting(); updateCount(now.videos); await drawDeck(); if (v0 === visit) watch();
 }
+// ---------- Posts ----------
+/** The plan of a channel: what goes out on each day, how many videos stay ready and where they are posted. */
+const PLAN_CHANNEL = "factory-plan-channel", TIMES = ["18:00", "12:00", "21:00"], NETWORKS = ["tiktok", "instagram"];
+async function postsScreen(wanted) {
+  const v0 = visit, { rhythms } = await api("agenda");
+  if (v0 !== visit) return;
+  const head = el("div", {}, el("h1", {}, T`Posts`));
+  if (!rhythms.length) return screen.replaceChildren(head, el("section", { className: "card body" }, el("p", {}, T`When a channel has videos, their dates show up here.`), el("div", {}, el("a", { className: "button primary", href: "#new" }, T`New video`))));
+  let last = null; try { last = localStorage.getItem(PLAN_CHANNEL); } catch { /* it opens the first one */ }
+  const id = [wanted, last].find((x) => rhythms.some((r) => r.channel === x)) ?? rhythms[0].channel, route = `plan/${encodeURIComponent(id)}`;
+  try { localStorage.setItem(PLAN_CHANNEL, id); } catch { /* no space: it isn't remembered */ }
+  let p = await api(route), found = null, all = false, before = "";
+  if (v0 !== visit) return;
+  const switcher = rhythms.length > 1 ? el("select", { ariaLabel: T`Channel`, onchange: (e) => { location.hash = `posts/${encodeURIComponent(e.target.value)}`; } }, rhythms.map((r) => el("option", { value: r.channel, selected: r.channel === id }, r.name))) : el("p", { className: "hint" }, p.name);
+  head.append(switcher);
+  const setup = el("div"), summary = el("div"), next = el("div"), plan = el("div"), accounts = el("div"), parts = [setup, summary, next, plan, accounts];
+  screen.replaceChildren(head, ...parts);
+  const problem = () => el("p", { className: "error", role: "alert" });
+  const clock = (t) => hour(new Date(`2026-01-01T${t}`)), day = (iso) => new Date(iso).toLocaleDateString(FORMATS, { weekday: "long", day: "numeric", month: "long" });
+  const wide = (x) => `${options.platforms[x.platform].name}${p.languages.length > 1 ? `, ${languageName(x.language)}` : ""}`;
+
+  /** Redraws without losing the place of the keyboard. */
+  function draw() {
+    const f = document.activeElement, key = screen.contains(f) && f.dataset.key;
+    before = JSON.stringify(p);
+    setup.replaceChildren(...(p.missing ? [connectCard()] : [])); summary.replaceChildren(summaryCard()); next.replaceChildren(nextCard()); plan.replaceChildren(planCard()); accounts.replaceChildren(accountsCard());
+    for (const x of parts) x.hidden = !x.firstChild;
+    if (key) screen.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  }
+  const change = async (x, error, notice) => { error.textContent = ""; try { p = await api(route, x); } catch (e) { error.textContent = e.message; return; } if (v0 !== visit) return; draw(); if (notice) notify(notice); };
+
+  // ----- Connecting -----
+  async function test() {
+    const r = await api(`${route}/test`, {}); if (v0 !== visit) return;
+    found = r.found; p = r.plan; draw();
+    notify(p.outside.length ? T`Connected: ${listOf(p.outside.map(wide))}.` : found.length ? T`The key works. Choose the accounts below.` : T`The key works, but there is no TikTok or Instagram in Buffer yet.`);
+  }
+  function connectCard() {
+    const error = problem(), go = el("button", { type: "button", className: "primary", "data-key": "test", onclick: () => busy(go, error, test) }, T`I pasted it, test`);
+    return el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, T`Connect TikTok and Instagram`), el("p", { className: "hint" }, T`Free for up to 3 accounts, through Buffer, a scheduling service. YouTube stays direct.`))),
+      el("ol", { className: "numbered" },
+        el("li", {}, el("div", {}, el("b", {}, T`Create your account in Buffer`), el("p", { className: "hint" }, T`Choose the free plan.`), el("div", { className: "options" }, el("a", { className: "button", href: "https://buffer.com/", target: "_blank", rel: "noreferrer" }, T`Open Buffer`)))),
+        el("li", {}, el("div", {}, el("b", {}, T`Connect TikTok and Instagram there`), el("p", { className: "hint" }, T`Instagram must be a professional account.`))),
+        el("li", {}, el("div", {}, el("b", {}, T`Create the key and paste it in the .env file`), el("p", { className: "hint" }, T`In Buffer, open Settings, API, and mark the permissions for posts and assets.`), el("p", { className: "hint" }, T`Paste it in the line below. The key stays only on your computer.`, " ", el("code", {}, "BUFFER_API_KEY=")), el("div", { className: "options" }, el("a", { className: "button", href: "https://publish.buffer.com/settings/api", target: "_blank", rel: "noreferrer" }, T`Open the keys page`), go), error))));
+  }
+  function accountsCard() {
+    const error = problem(), badge = (on) => el("span", { className: `badge ${on ? "good" : ""}` }, on ? T`Connected` : T`Not connected`);
+    const outside = p.missing ? [] : NETWORKS.flatMap((platform) => p.languages.map((language) => {
+      const a = p.outside.find((x) => x.platform === platform && x.language === language), l = found?.filter((x) => x.platform === platform), label = wide({ platform, language });
+      const pick = l?.length > 0 && el("select", { ariaLabel: T`Account for ${label}`, "data-key": `pick ${label}`, onchange: async (e) => {
+        const chosen = e.target.value; error.textContent = "";
+        try { p = chosen ? await api(`accounts/${encodeURIComponent(id)}/link`, { platform, language, account: chosen }) : (await api(`accounts/${encodeURIComponent(id)}/disconnect`, { platform, language }), await api(route)); } catch (x) { error.textContent = x.message; return; }
+        if (v0 !== visit) return; draw(); notify(chosen ? T`${label} is connected.` : T`${label} was disconnected.`);
+      } }, el("option", { value: "" }, T`None`), l.map((x) => el("option", { value: x.id, selected: a?.name === x.name, disabled: Boolean(x.problem) }, x.name)));
+      return el("li", {}, el("div", {}, el("b", {}, label), el("p", { className: "hint" }, a ? T`${a.name}, through Buffer. ${number(a.waiting)} of ${number(a.limit)} places used.` : T`Through Buffer`), l?.filter((x) => x.problem).map((x) => el("p", { className: "error" }, `${x.name}: ${known(x.problem)}`)), found && !l.length && el("p", { className: "hint" }, T`This network isn't in Buffer yet.`)), pick, badge(a));
+    }));
+    const tube = el("li", {}, el("div", {}, el("b", {}, "YouTube"), el("p", { className: "hint" }, p.youtube.accounts.length ? T`${listOf(p.youtube.accounts.map((a) => a.name))}, directly from here` : T`Directly from here`)), !p.youtube.accounts.length && el("a", { className: "button", href: `#accounts/${encodeURIComponent(id)}` }, T`Connect YouTube`), badge(p.youtube.accounts.length));
+    const look = el("button", { type: "button", "data-key": "look", onclick: () => busy(look, error, test) }, T`Choose accounts`);
+    return el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, T`Accounts`)), !p.missing && look), el("ul", { className: "nets" }, outside, tube), error,
+      !p.missing && el("div", { className: "footer" }, el("p", { className: "hint" }, T`When a video goes out, the next one takes its place. On TikTok it goes with the AI label.`)));
+  }
+
+  // ----- The summary -----
+  function summaryCard() {
+    const r = p.rhythm, error = problem(), total = p.items.length + p.undated.length, days = r.days.length === 7 ? T`every day` : listOf(r.days.map((d) => weekday(d)));
+    const figure = (value, text, small) => el("div", {}, el("strong", { className: small ? "small" : "" }, value), el("span", {}, text));
+    const names = [...p.outside.map((a) => options.platforms[a.platform].name), ...(p.youtube.accounts.length ? ["YouTube"] : [])];
+    const warn = (title, text, action) => el("div", { className: "notice-row" }, el("div", {}, el("b", {}, title), text && el("p", { className: "hint" }, text)), action);
+    return el("section", { className: "card" }, el("div", { className: "body" }, el("label", { className: "switch" }, el("span", {}, el("b", {}, T`Post by itself`), el("small", {}, r.on ? [T`${days}, at ${listOf(r.times.map(clock))}`, names.length && listOf([...new Set(names)])].filter(Boolean).join(" · ") : r.ahead ? T`Turn it on to give dates to the finished videos and make the next ones by themselves.` : T`Turn it on to give dates to the finished videos.`)), el("input", { type: "checkbox", role: "switch", "data-key": "on", checked: r.on, onchange: (e) => change({ on: e.target.checked }, error, e.target.checked ? T`Posting by itself is on.` : T`It is off. What already has a date still goes out.`) })), error),
+      el("div", { className: "figures" }, figure(number(total), total === 1 ? T`video to post` : T`videos to post`), figure(number(r.days.length * r.times.length), T`a week`), figure(p.until ? new Date(p.until).toLocaleDateString(FORMATS, { day: "numeric", month: "short", year: "numeric" }) : "–", T`is how far they last`, true)),
+      p.halted && warn(T`The factory stopped making videos`, T`${number(p.stopped.length)} videos stopped with an error. See what happened before going on.`, el("a", { className: "button", href: `#video/${encodeURIComponent(p.stopped[0].id)}` }, T`See the first one`)),
+      p.waiting > 0 && warn(p.waiting === 1 ? T`1 video waits for you` : T`${number(p.waiting)} videos wait for you`, p.empty && T`If you don't approve them, the first day without a video is ${day(p.empty)}.`, el("a", { className: `button ${p.missing ? "" : "primary"}`, href: "#today" }, T`Approve now`)));
+  }
+
+  // ----- What goes out -----
+  const STATES = { ready: [T`Ready`, "good"], waiting: [T`Needs your approval`, "waiting"], making: [T`Being made`, ""], later: [T`Will be made`, ""], stopped: [T`Stopped`, "bad"] };
+  function nextCard() {
+    const error = problem(), shown = all ? p.items : p.items.slice(0, 8), rest = p.items.length - shown.length;
+    const row = (v) => {
+      const [text, cssClass] = STATES[v.stopped ? "stopped" : v.state];
+      const swap = v.swap && el("button", { type: "button", className: "quiet", "data-key": `swap ${v.id}`, ariaLabel: T`Swap places: ${v.title}`, onclick: () => busy(swap, error, async () => { const other = p.items.find((x) => x.id === v.swap); p = await api(`${route}/swap`, { a: v.id, b: v.swap }); if (v0 !== visit) return; draw(); notify(T`It changed places with "${other.title}".`); }) }, T`Swap`);
+      return el("li", {}, el("time", { dateTime: v.slot }, dayText(v.slot)), el("div", {}, el("a", { href: `#video/${encodeURIComponent(v.id)}` }, v.title), v.series && el("p", { className: "hint" }, v.series)), el("div", { className: "end" }, el("span", { className: `badge ${cssClass}` }, text), swap));
+    };
+    const place = (v) => { const b = el("button", { type: "button", "data-key": `place ${v.id}`, ariaLabel: `${T`Put on the next free day`}: ${v.title}`, onclick: () => busy(b, error, async () => { await api(`videos/${encodeURIComponent(v.id)}/schedule`, {}); p = await api(route); if (v0 !== visit) return; draw(); notify(T`It is on the calendar.`); }) }, T`Put on the next free day`); return el("li", { className: "no-date" }, el("div", {}, el("a", { href: `#video/${encodeURIComponent(v.id)}` }, v.title), v.series && el("p", { className: "hint" }, v.series), v.opens && el("p", { className: "hint" }, T`On that day, the private video on YouTube opens to everyone.`)), el("div", { className: "end" }, b)); };
+    return el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, T`Next posts`), el("p", { className: "hint" }, p.rhythm.on ? T`Only what you approved goes out.` : T`This is how it will be when you turn it on.`))),
+      p.items.length ? el("ul", { className: "days" }, shown.map(row)) : el("p", { className: "hint none" }, T`No videos to post. Create some and they show up here with a date.`), error,
+      (rest > 0 || all && p.items.length > 8) && el("div", { className: "footer" }, el("p", { className: "hint" }, rest > 0 ? T`And ${number(rest)} more after these.` : ""), el("button", { type: "button", "data-key": "all", ariaExpanded: String(all), onclick: () => { all = !all; draw(); } }, all ? T`Show less` : T`See all`)),
+      p.undated.length > 0 && [el("h3", { className: "sub" }, T`Finished, without a date`), el("ul", { className: "days" }, p.undated.map(place))]);
+  }
+
+  // ----- The plan -----
+  function planCard() {
+    const r = p.rhythm, error = problem(), set = (x) => change(x, error);
+    const keyed = (box, name) => { box.querySelectorAll("input").forEach((i) => { i.dataset.key = `${name} ${i.value}`; }); return box; };
+    const howMany = choice(T`Videos a day`, [1, 2, 3].map((n) => ({ value: n, name: number(n) })), [r.times.length], { changed: ([n]) => set({ times: [...r.times, ...TIMES.filter((t) => !r.times.includes(t))].slice(0, Number(n)) }) });
+    const times = el("fieldset", {}, el("legend", {}, r.times.length > 1 ? T`Times` : T`Time of day`), el("div", { className: "options" }, r.times.map((t, i) => el("input", { type: "time", value: t, required: true, "data-key": `time ${i}`, ariaLabel: T`Time of video ${i + 1}`, onchange: (e) => e.target.value && set({ times: r.times.map((x, k) => (k === i ? e.target.value : x)) }) }))));
+    const days = choice(T`Days`, [0, 1, 2, 3, 4, 5, 6].map((d) => ({ value: d, name: weekday(d) })), r.days, { multiple: true, changed: (l) => { if (!l.length) { draw(); plan.querySelector(".error").textContent = T`Choose at least one day of the week.`; return; } set({ days: l.map(Number) }); } });
+    const order = choice(T`Order`, [{ value: "mix", name: T`Mix the subjects`, hint: T`Never two of the same in a row, while there are others` }, { value: "series", name: T`One series at a time`, hint: T`Finishes a subject and goes to the next` }], [r.order], { frames: true, changed: ([x]) => set({ order: x }) });
+    const stock = choice(T`How many days to keep ready`, [...[3, 7, 14].map((n) => ({ value: n, name: T`${number(n)} days` })), { value: 0, name: T`I send them myself` }], [r.ahead], { changed: ([n]) => set({ ahead: Number(n) }) });
+    return el("section", { className: "card" }, el("div", { className: "row part-row" }, el("div", {}, el("h2", {}, T`Plan of the channel`), el("p", { className: "hint" }, T`Change it whenever you want. What isn't finished gets new dates right away.`))),
+      el("div", { className: "plan" }, keyed(howMany, "many"), times, keyed(days, "day"), keyed(order, "order"), el("div", {}, keyed(stock, "ahead"), el("p", { className: "hint" }, r.ahead ? T`The factory makes only what is missing to have ${number(r.ahead)} days ready. The others wait, without using your AI plan.` : T`Nothing is made by itself. You send the videos on the Queue screen.`), r.ahead > 0 && p.work > 0 && el("p", { className: "hint" }, T`AI work: about ${ahead(p.work * r.times.length)} a day.`)), error));
+  }
+
+  draw();
+  const watch = () => repeatLater(8000, async () => {
+    try { const x = await api(route); if (v0 === visit && JSON.stringify(x) !== before && !screen.contains(document.activeElement?.closest("input[type=time], select"))) { p = x; draw(); } } catch (e) { notify(e.message); }
+    if (v0 === visit) watch();
+  });
+  watch();
+}
+
 /** A change being written on Today isn't lost by leaving. */
 let touchedDeck = false;
 
@@ -1625,15 +1908,15 @@ appearancePanel();
 
 // ---------- Navigation ----------
 // The fixed texts of index.html.
-document.querySelectorAll("nav a").forEach((a) => { a.querySelector("span").textContent = { "#today": T`Today`, "#settings": T`Settings`, "#new": T`New video`, "#queue": T`Queue`, "#videos": T`Videos`, "#channels": T`Channels`, "#styles": T`Styles`, "#ais": T`AIs` }[a.hash]; });
+document.querySelectorAll("nav a").forEach((a) => { a.querySelector("span").textContent = { "#today": T`Today`, "#settings": T`Settings`, "#new": T`New video`, "#queue": T`Queue`, "#videos": T`Videos`, "#posts": T`Posts`, "#channels": T`Channels`, "#styles": T`Styles`, "#ais": T`AIs` }[a.hash]; });
 document.querySelector("nav").ariaLabel = T`Screens`;
 document.querySelector(".header button").textContent = document.getElementById("appearance").ariaLabel = T`Theme`;
 document.getElementById("language").ariaLabel = T`Language of the screens`;
 async function open(moveFocus = true) {
-  const [which, id, extra] = (/^#(today|new|settings|channels|styles|ais(?:\/test)?|queue(?:\/\w+)?|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "today").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
-  const current = [`#${menu}`, ["channels", "styles", "ais"].includes(menu) && "#settings"];
+  const [which, id, extra] = (/^#(today|new|settings|channels|styles|ais(?:\/test)?|queue(?:\/\w+)?|posts(?:\/.+)?|videos|video\/(.+)|accounts\/(.+)|kit\/(.+))$/.exec(location.hash)?.[1] ?? "today").split("/"), menu = { video: "videos", accounts: "channels", kit: "channels" }[which] ?? which, v = ++visit;
+  const current = [`#${menu}`, ["posts", "channels", "styles", "ais"].includes(menu) && "#settings"];
   document.querySelectorAll("nav a").forEach((a) => (current.includes(a.hash) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  document.title = `${{ today: T`Today`, settings: T`Settings`, channels: T`Channels`, styles: T`Styles`, ais: T`AIs`, queue: T`Queue`, videos: T`Videos`, video: T`Video`, accounts: T`Publishing`, kit: T`Launch kit`, new: T`New video` }[which]} · Video Factory`;
+  document.title = `${{ today: T`Today`, settings: T`Settings`, channels: T`Channels`, styles: T`Styles`, ais: T`AIs`, queue: T`Queue`, videos: T`Videos`, posts: T`Posts`, video: T`Video`, accounts: T`Publishing`, kit: T`Launch kit`, new: T`New video` }[which]} · Video Factory`;
   
   document.body.dataset.screen = menu;
   if (dialog.open) dialog.close();
@@ -1641,7 +1924,7 @@ async function open(moveFocus = true) {
   try {
     await reload();
     if (v !== visit) return;
-    if (which === "video") await videoScreen(decodeURIComponent(id), extra); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else if (which === "queue") await queueScreen(id); else await { channels: channelsScreen, styles: stylesScreen, ais: aisScreen, videos: videosScreen, new: newVideo, today: todayScreen, settings: settingsScreen }[which](id);
+    if (which === "video") await videoScreen(decodeURIComponent(id), extra); else if (which === "accounts") await accountsScreen(decodeURIComponent(id)); else if (which === "kit") await kitScreen(decodeURIComponent(id), extra); else if (which === "queue") await queueScreen(id); else if (which === "posts") await postsScreen(id && decodeURIComponent(id)); else await { channels: channelsScreen, styles: stylesScreen, ais: aisScreen, videos: videosScreen, new: newVideo, today: todayScreen, settings: settingsScreen }[which](id);
     if (!["videos", "today", "queue"].includes(menu)) api("videos").then(updateCount, () => {});
   }
   catch (e) { screen.replaceChildren(el("p", { className: "error", role: "alert" }, e.message), el("div", {}, el("button", { type: "button", onclick: () => open() }, T`Try again`))); }

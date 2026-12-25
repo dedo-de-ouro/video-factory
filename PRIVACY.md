@@ -25,6 +25,8 @@ Video Factory's use of information received from Google APIs follows the [Google
 
 To make a video, the topic, the script and your channel's settings go to the services you choose for each part, such as Claude Code, Codex, OpenRouter, the Edge voice or Pexels. Satellite scenes download maps from NASA and GitHub, and museum scenes download pictures from the Cleveland Museum of Art: these services only see which place or object was asked for. Each one follows its own privacy policy.
 
+If you connect Buffer to post on TikTok and Instagram, the finished videos, their texts and dates go to it. Its key stays in the `.env` file, and the names of the accounts stay in the `data/` folder.
+
 ## Removing your data
 
 - In **Channels**, open **Publishing** and choose **Disconnect** to delete the connection from your computer.

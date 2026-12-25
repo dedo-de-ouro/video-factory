@@ -33,7 +33,7 @@ before(async () => {
   execFileSync(ffmpeg("ffmpeg"), ["-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=220:duration=1.2", path.join(data, "v.mp3")]);
   await listen(fake); process.env.OPENROUTER_API_ORIGIN = `http://127.0.0.1:${portOf(fake)}`; await listen(api);
 });
-after(async () => { for (const s of [api, fake]) { s.closeAllConnections(); await new Promise((r) => s.close(r)); } closeDatabase(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+after(async () => { for (const s of [api, fake]) { s.closeAllConnections(); await new Promise((r) => s.close(r)); } /* What was being made still writes its last line. */ await new Promise((r) => setTimeout(r, 1500)); closeDatabase(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 
 test("queue: prepares many topics, waits for the person and follows the order", { timeout: 60_000 }, async () => {
   const old = create({ ...request, topic: "Made in the terminal" });

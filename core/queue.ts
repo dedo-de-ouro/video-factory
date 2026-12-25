@@ -1,7 +1,7 @@
 // The three lines of work, which move at the same time: scripts and narrations, drawings, and renders with what comes after. So a video that was approved never waits for the drawing of another.
 import { all, one, run, stock } from "./database.ts";
-import { standIn } from "./ais.ts";
-import { advance, listVideos, passOn, PREPARE, readRequest } from "./factory.ts";
+import { aiFor, standIn } from "./ais.ts";
+import { advance, listVideos, passOn, PREPARE, readRequest, ROLE_OF } from "./factory.ts";
 import { Busy, PlanLimit, UsageError } from "./types.ts";
 
 /** Where a video is on the queue screen. Null once it is finished. */
@@ -102,10 +102,15 @@ export function createQueue(say: (id: string, message: string | null) => void) {
     const w = waitingOf(id); if (w) setWaiting(id, { ...w, retry: 0 });
     run("UPDATE videos SET queued=1 WHERE id=?", id); pump();
   }
-  /** The person doesn't want to wait for a free AI any more. */
-  function pass(id: string) {
-    if (!listQueue().find((v) => v.id === id)?.waiting) throw new UsageError("This video isn't waiting for a free AI any more.");
-    if (!passOn(id)) throw new UsageError("There is no other AI to do this step. Register Claude or Codex on the AIs screen.");
+  /** The person doesn't want to wait for a free AI any more, or gives a step that stopped to another one. */
+  function pass(id: string, ai = "") {
+    const v = listQueue().find((x) => x.id === id), chosen = ai ? aiFor(ai) : null;
+    if (ai && !chosen) throw new UsageError("This AI isn't on the list.");
+    if (!v?.waiting && v?.status !== "error") throw new UsageError("This video isn't waiting for a free AI any more.");
+    const role = ROLE_OF[v.step ?? ""];
+    // The same AI only tries again.
+    if (chosen && role && readRequest(id).providers[role] === chosen.provider) return enqueue(id);
+    if (!passOn(id, chosen ?? undefined)) throw new UsageError("There is no other AI to do this step. Register Claude or Codex on the AIs screen.");
     setWaiting(id, null); enqueue(id);
   }
   const idsOf = (x: unknown) => { if (!Array.isArray(x) || !x.length || x.some((i) => typeof i !== "string") || new Set(x).size !== x.length) throw new UsageError("Send ids, a list of videos without repeats."); return x as string[]; };

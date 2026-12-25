@@ -192,15 +192,55 @@ function sceneKey(id: string, p: VideoRequest, { channel, r, t }: Drawn, i: numb
   const { hook: _, ...names } = c.screen;
   return keyOf(c.origin, c.visual, c.origin === "satellite" ? names : c.screen, c.origin === "code" ? [c.line, end - start, p.providers.scenes, channel.visual, channel.guide, channel.colors, channel.character, ...(p.notes?.scenes ? [p.notes.scenes] : []), ...(channel.handwritten ? [true] : []), ...(c.globe ? [c.globe.panel, i ? placeBefore(r, i) : null, c.globe] : [])] : isReal(c.origin) ? [c.place, c.piece] : c.origin === "stock" ? "" : p.providers[c.origin as "image" | "video"], correctionsFor(id, "scenes", c.id));
 }
-/** Keeps the scenes already drawn when another AI takes over the rest. */
+/** The opening drawn before a satellite scene, which has a stamp of its own. */
+const openingKey = (id: string, p: VideoRequest, { channel, r, t }: Drawn, i: number) => { const c = r.scenes[i]; return keyOf("object", c.object, c.screen.hook ?? "", c.line, t.scenes[i].end - t.scenes[i].start, p.providers.scenes, channel.visual, channel.guide, channel.colors, p.notes?.scenes ?? "", correctionsFor(id, "scenes", c.id)); };
+const openingChosen = (id: string, c: Script["scenes"][number]) => keyOf("chosen", c.object, c.screen.hook ?? "", c.line, correctionsFor(id, "scenes", c.id));
+interface Stamp { key: string; chosen?: string }
+const stampOf = (id: string, name: string) => { const f = fileOf(id, "scenes", `${name}.key.json`); return fs.existsSync(f) ? readJson<Stamp>(f) : null; };
+export const drawnFor = (id: string, p: VideoRequest): Drawn => ({ channel: getChannel(p.channel, true, p.style), r: readScript(id, p.languages[0]), t: readJson<Timings>(fileOf(id, "voice", p.languages[0], "timings.json")) });
+/** Small slips are only warnings; these stop the video. */
+const isBroken = (x: { serious: boolean; code: string }) => x.serious && !/overlap|occluded|overflow|contrast|safe_zone/.test(x.code);
+/** The ids of the scenes that stopped the video in the last check. */
+function brokenScenes(id: string): Set<string> {
+  const f = fileOf(id, "check.json");
+  return new Set(fs.existsSync(f) ? readJson<{ scene?: string; serious: boolean; code: string }[]>(f).filter(isBroken).map((x) => x.scene ?? "") : []);
+}
+export interface SceneState { id: string; line: string; ready: boolean; drawn: boolean; ai: string }
+/** Each scene with what it already has. "drawn" ones come from an AI, so another one can draw them. "over" is when the step is done, and a style changed since then doesn't undo it. */
+export function sceneStates(id: string, p: VideoRequest, over: boolean): SceneState[] {
+  const first = fileOf(id, `script.${p.languages[0]}.json`); if (!fs.existsSync(first)) return [];
+  const { scenes: list } = readJson<Script>(first), authors = authorsOf(id), broken = brokenScenes(id);
+  let studio: Drawn | null = null; try { studio = drawnFor(id, p); } catch { /* not narrated yet */ }
+  return list.map((c, i) => {
+    const drawn = c.origin === "code" && !(studio?.channel.globe && c.globe?.panel !== "drawing"), last = stampOf(id, c.id);
+    // A script that was changed leaves the times of the old one until the voice is recorded again.
+    const same = Boolean(studio && studio.t.scenes[i]?.id === c.id && last && (last.key === sceneKey(id, p, studio, i) || last.chosen === chosenKey(id, c)));
+    const ready = drawn ? same && fs.existsSync(fileOf(id, "scenes", `${c.id}.html`)) : c.origin === "code" ? Boolean(studio) : same;
+    return { id: c.id, line: c.line, ready: over || (ready && !broken.has(c.id) && !broken.has(`${c.id}-object`)), drawn, ai: authors.drawings[c.id] ?? p.providers.scenes };
+  });
+}
+/** Keeps the scenes already drawn when another AI takes over the rest. The ones that broke the video are drawn again. */
 export function keepDrawings(id: string, p: VideoRequest) {
-  const language = p.languages[0], studio: Drawn = { channel: getChannel(p.channel, true, p.style), r: readScript(id, language), t: readJson<Timings>(fileOf(id, "voice", language, "timings.json")) }, authors = authorsOf(id);
+  const studio = drawnFor(id, p), authors = authorsOf(id), broken = brokenScenes(id);
   studio.r.scenes.forEach((c, i) => {
+    const opening = c.object ? stampOf(id, `${c.id}-object`) : null;
+    if (opening && !broken.has(`${c.id}-object`) && fs.existsSync(objectFile(id, c.id)) && opening.key === openingKey(id, p, studio, i)) save(fileOf(id, "scenes", `${c.id}-object.key.json`), { key: opening.key, chosen: openingChosen(id, c) });
+    if (broken.has(c.id)) { fs.rmSync(fileOf(id, "scenes", `${c.id}.key.json`), { force: true }); return; }
     const stamp = fileOf(id, "scenes", `${c.id}.key.json`), key = sceneKey(id, p, studio, i);
     if (c.origin !== "code" || !fs.existsSync(stamp) || !fs.existsSync(fileOf(id, "scenes", `${c.id}.html`)) || readJson<{ key: string }>(stamp).key !== key) return;
     save(stamp, { key, chosen: chosenKey(id, c) }); authors.drawings[c.id] ??= p.providers.scenes;
   });
   saveAuthors(id, authors);
+}
+
+/** Takes the drawings of a finished step as they are, so that changing one doesn't draw the others again because a style was edited since. */
+export function settleDrawings(id: string, p: VideoRequest) {
+  const studio = drawnFor(id, p);
+  studio.r.scenes.forEach((c, i) => {
+    const own = stampOf(id, c.id), opening = stampOf(id, `${c.id}-object`);
+    if (own && c.origin === "code") save(fileOf(id, "scenes", `${c.id}.key.json`), { ...own, key: sceneKey(id, p, studio, i) });
+    if (opening && c.object) save(fileOf(id, "scenes", `${c.id}-object.key.json`), { ...opening, key: openingKey(id, p, studio, i) });
+  });
 }
 
 const scenes: Step = {
@@ -218,8 +258,8 @@ const scenes: Step = {
     };
     /** The object has its own stamp, so that a new one doesn't download the map again. */
     const makeObject = async (c: Script["scenes"][number], i: number) => {
-      const stamp = fileOf(id, "scenes", `${c.id}-object.key.json`), key = keyOf("object", c.object, c.screen.hook ?? "", c.line, t.scenes[i].end - t.scenes[i].start, p.providers.scenes, channel.visual, channel.guide, channel.colors, p.notes?.scenes ?? "", correctionsFor(id, "scenes", c.id));
-      if (fs.existsSync(stamp) && fs.existsSync(objectFile(id, c.id)) && readJson<{ key: string }>(stamp).key === key) return false;
+      const stamp = fileOf(id, "scenes", `${c.id}-object.key.json`), key = openingKey(id, p, studio, i), last = stampOf(id, `${c.id}-object`);
+      if (last && fs.existsSync(objectFile(id, c.id)) && (last.key === key || last.chosen === openingChosen(id, c))) return false;
       notify(`drawing the opening of ${c.id}`); await buildObject(i); save(stamp, { key }); return true;
     };
     /** True when the scene was made now, and not kept from before. */
@@ -277,7 +317,7 @@ const scenes: Step = {
       else { for (const [c, h] of before) save(fileOf(id, "scenes", `${c}.html`), h); await refresh(); }
     }
     save(fileOf(id, "check.json"), findings);
-    const broken = findings.filter((x) => x.serious && !/overlap|occluded|overflow|contrast|safe_zone/.test(x.code));
+    const broken = findings.filter(isBroken);
     if (broken.length) throw new Error(`Some scenes are broken: ${broken.slice(0, 3).map((x) => `${x.scene ?? "general"}: ${x.message}`).join("; ")}`);
     return `${r.scenes.length} scenes, ${findings.filter((x) => x.serious).length} warnings to look at in the preview`;
   },

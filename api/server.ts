@@ -7,14 +7,16 @@ import { learn, decideLesson, listLessons } from "../learning/lessons.ts";
 import { giveScore, result } from "../learning/score.ts";
 import { archive, createChannel, createGroup, listGroups, updateChannel, updateGroup } from "../core/registry.ts";
 import { ROOT, languages, videoFolder } from "../core/config.ts";
-import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, addPlatform, discard, listVideos, schedule } from "../core/factory.ts";
-import { setRhythm } from "../core/calendar.ts";
+import { approve, create, readRequest, limit, estimateVideo, redo, getVideo, publish, addPlatform, discard, listVideos, schedule, stateOf } from "../core/factory.ts";
+import { changePlan, createPilot, planOf, swap } from "../core/plan.ts";
+import { readKey } from "../platforms/buffer.ts";
 import { agenda } from "../core/today.ts";
-import { accountSettings, disconnect, markPosted, finishConnection, listAccounts, startConnection } from "../core/publish.ts";
-import { addAi, checkAis, listAis, removeAi, testAi, updateAi, aiById } from "../core/ais.ts";
-import { configure, dropTry, getTry, isHeld, saveScript, startTry } from "../core/edit.ts";
+import { accountSettings, disconnect, linkAccount, markPosted, finishConnection, listAccounts, startConnection, testOutside } from "../core/publish.ts";
+import { addAi, checkAis, listAis, removeAi, testAi, updateAi, aiById, standIn } from "../core/ais.ts";
+import { configure, doAgain, dropTry, getTry, isHeld, keepReview, saveScript, startTry } from "../core/edit.ts";
 import { changeGeneral, flowOf, general, generalView } from "../core/flow.ts";
-import { authorsOf } from "../core/steps.ts";
+import { scenePictures } from "../core/pictures.ts";
+import { authorsOf, sceneStates } from "../core/steps.ts";
 import { bringScripts, checkScripts } from "../core/bring.ts";
 import { createQueue, listQueue, queueState } from "../core/queue.ts";
 import { getKit, makeKit, markStep } from "../core/kit.ts";
@@ -31,7 +33,7 @@ import { freeModels, freeToday } from "../providers/openrouter.ts";
 
 const PAGE: Record<string, [string, string]> = { "": ["index.html", "text/html"], "app.js": ["app.js", "text/javascript"], "theme.js": ["theme.js", "text/javascript"], "style.css": ["style.css", "text/css"], "themes.css": ["themes.css", "text/css"] };
 type Body = Record<string, unknown>;
-const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg" };
+const TYPES: Record<string, string> = { ".mp4": "video/mp4", ".srt": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg", ".wav": "audio/wav" };
 export const options = () => ({ ais: listAis(), flow: generalView(), groups: listGroups(), styles: listStyles(), languages: languages(), platforms, providers: Object.fromEntries(Object.entries(providers).map(([t, l]) => [t, Object.entries(l).map(([name, p]) => ({ name, missing: p.ready() }))])) });
 
 /** Languages of the screens: each file in web/lang is one, and shows up in the menu by itself. */
@@ -50,6 +52,7 @@ export function createApi() {
   const address = privateAddress();
   // One video at a time in each line: drawing and rendering already use several processor cores.
   const progress = new Map<string, string>(), queue = createQueue((id, m) => (m === null ? progress.delete(id) : progress.set(id, m))), { enqueue } = queue;
+  const pilot = createPilot(queue, (id, m) => (m === null ? progress.delete(id) : progress.set(id, m)));
 
   // What went wrong on the way back from a platform, shown once on the channel's page.
   const problems = new Map<string, string>();
@@ -134,7 +137,11 @@ export function createApi() {
         case "POST /api/time": return respond(200, { ...estimate(prepareRequest({ ...body, topic: "time" })), plan: planNow() });
         case "GET /api/videos": return respond(200, query.has("discarded") ? listVideos(true) : listQueue());
         case "GET /api/agenda": return respond(200, agenda());
-        case "POST /api/agenda/:id": setRhythm(id, body); return respond(200, agenda());
+        case "GET /api/plan/:id": return respond(200, planOf(id));
+        case "POST /api/plan/:id": changePlan(id, body); await pilot.follow(id); void pilot.tick(); return respond(200, planOf(id));
+        case "POST /api/plan/:id/swap": await swap(id, text("a"), text("b"), (v, m) => progress.set(v, m)).finally(() => { progress.delete(text("a")); progress.delete(text("b")); }); return respond(200, planOf(id));
+        case "POST /api/plan/:id/test": { readKey(); const found = await testOutside(id); void pilot.tick(); return respond(200, { found, plan: planOf(id) }); }
+        case "POST /api/accounts/:id/link": await linkAccount(id, text("platform"), text("language"), text("account")); void pilot.tick(); return respond(200, planOf(id));
         case "POST /api/videos": { await assertReady(prepareRequest(body)); const createdId = create(body); enqueue(createdId); return respond(201, { id: createdId }); }
         case "POST /api/topics": {
           const { topics, ...rest } = body;
@@ -152,13 +159,16 @@ export function createApi() {
           if (id === "send") queue.send(body.ids); else if (id === "remove") queue.remove(body.ids); else if (id === "order") queue.order(body.ids); else if (id === "pause") queue.pause(body.paused); else return respond(404, { error: "Address not found" });
           return respond(200, { ...queueState(), videos: listQueue() });
         }
-        case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), ...placeOf(id), progress: progress.get(id) ?? null, flow: flowOf(readRequest(id), isHeld(id)), authors: authorsOf(id), other: getTry(id) });
+        case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), ...placeOf(id), progress: progress.get(id) ?? null, flow: flowOf(readRequest(id), isHeld(id)), authors: authorsOf(id), other: getTry(id), scenes: sceneStates(id, readRequest(id), stateOf(id, "scenes") === "done"), then: standIn()?.id ?? null });
+        case "GET /api/videos/:id/pictures": return respond(200, await scenePictures(id, readRequest(id)));
         case "POST /api/videos/:id/setup": configure(id, body); return respond(200, { id });
         case "POST /api/videos/:id/script": { const r = saveScript(id, body); if (r.again) enqueue(id); return respond(200, r); }
         case "POST /api/videos/:id/try": startTry(id, body).catch((e) => console.error(`${id}: ${(e as Error).message}`)); return respond(202, { id });
+        case "POST /api/videos/:id/keep-review": keepReview(id); return respond(200, { id });
+        case "POST /api/videos/:id/again": doAgain(id, body); enqueue(id); return respond(202, { id });
         case "POST /api/videos/:id/drop-try": dropTry(id); return respond(200, { id });
         case "POST /api/videos/:id/resume": readRequest(id); enqueue(id); return respond(202, { id });
-        case "POST /api/videos/:id/pass": readRequest(id); queue.pass(id); return respond(202, { id });
+        case "POST /api/videos/:id/pass": readRequest(id); queue.pass(id, text("ai")); return respond(202, { id });
         case "POST /api/videos/:id/approve": { const step = approve(id, text("step")); enqueue(id); return respond(202, { id, step }); }
         case "POST /api/videos/:id/redo": redo(id, text("step"), text("correction"), text("scene") || null); enqueue(id); return respond(202, { id });
         case "POST /api/videos/:id/platforms": addPlatform(id, text("platform")); return respond(200, { id });
@@ -183,7 +193,7 @@ export function createApi() {
       console.error(e); respond(500, { error: "Internal error. Check the terminal." });
     }
   });
-  server.on("listening", () => queue.start()); server.on("close", () => queue.close());
+  server.on("listening", () => { queue.start(); pilot.start(); }); server.on("close", () => { queue.close(); pilot.close(); });
   return server;
 }
 

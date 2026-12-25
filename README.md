@@ -6,7 +6,7 @@ You send a request with a channel, a topic, languages and platforms. The factory
 
 **What it does today:** takes a video from script to final files in Portuguese, English and Spanish, with your approval along the way, and publishes it on YouTube.
 
-**What it doesn't do yet:** publish on TikTok and Instagram, or fetch results from any platform. For those two you get files ready to upload.
+**What it doesn't do yet:** fetch results from any platform. TikTok and Instagram need a free Buffer account to be posted to; without it, you get files ready to upload.
 
 **What has been tested for real:** a 15-second video from request to final files, with Claude Code and the Edge voice, on Windows. In a second one, up to the preview, a recurring character looked the same in all three scenes. The style examples and one style imported from GitHub were also drawn for real. Two 60-second portrait videos went to YouTube Shorts as private, one of them with satellite maps and museum pieces. Codex and the free models on OpenRouter did the ready example of the **Test** tab, and a free one translated a script, but neither has made a whole video yet. Waiting for a crowded free AI and everything paid on OpenRouter have only been tested against simulated servers. Pexels hasn't been tested yet.
 
@@ -73,6 +73,7 @@ The window it opens is the factory working: closing it closes the factory. An in
 - **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts and final videos move on while another video is drawn. Each tab also shows who does each step.
 - **Videos**: find a video, follow its progress, edit the script, ask for changes and download the files. A video you don't want can be discarded: it leaves the lists, nothing is erased, and you can bring it back.
 - **AIs**: add the AIs that can be chosen in each step.
+- **Posts**: the plan of each channel. What goes out on each day, how many videos to keep ready and the accounts.
 
 ![Today, with a preview to approve, a video being made and what to post](docs/today.jpg)
 
@@ -100,11 +101,13 @@ Everything comes ready, so you can skip this.
 
 ![Who does what, with the AI and the model that write the script and what is asked of them](docs/who-does-what.jpg)
 
-**4. Change a single video.** On its page, **Who does what** has the same choices, only for that video and for the steps still ahead.
+**4. Follow each video as a line of stations.** Its page has one tab per step: Script, Translation, Narration, Scenes, Preview, Review and Publish. Each one shows how it is going, who does it, what came out, its settings and its approval. What you change there is only for that video.
 
-**Edit the script by hand:** in the **Script** tab, click any text to change it, and move, add or take out scenes. Only what changed is made again: the narration, and the drawings of those scenes.
+**Edit the script by hand:** in the **Script** station, click any text to change it, and move, add or take out scenes. Only what changed is made again: the narration, and the drawings of those scenes.
 
-**Didn't like something?** **Try another AI** rewrites one line or the whole script, or draws a scene again. The current version stays until you compare the two and choose. The new text uses only the facts already found; for new research, use **Ask for a change**.
+**Didn't like something?** **Try another AI** rewrites one line or the whole script, draws one scene or all of them again, or reviews the final video again. The current version stays until you compare the two and choose. The new text uses only the facts already found; for new research, use **Ask for a change**.
+
+**An AI stopped halfway?** Hand only what is missing to another one. The scenes that are ready stay.
 
 **Theme**, in the menu, changes the colors and switches between light and dark.
 
@@ -190,6 +193,29 @@ node factory.ts register my-group.json
 node factory.ts channels
 ```
 
+## A channel with many videos
+
+In **Posts**, turn on **Post by itself** and the factory keeps the channel going:
+
+- **When:** the days, up to 3 videos a day and the time of each one. Each finished video takes the next free place.
+- **Order:** mix the subjects, so two of the same don't come in a row, or finish one series before the next. The subject comes from the name of the script files: `rome-01-roads.json` is about Rome. **Swap** changes two videos.
+- **Days ready:** the factory makes only what is missing to have 3, 7 or 14 days ready. The others wait and use nothing of your AI plan. With 3 videos stopped by an error, it makes no more until you look.
+
+Only what you approved goes out. The plan starts off, and a video that asks for private, unlisted or no publishing keeps that choice. The computer has to be on to make videos and to fill the places that open in Buffer.
+
+## Publish on TikTok and Instagram
+
+TikTok and Instagram only let approved apps post to everyone, so the factory uses [Buffer](https://buffer.com), which has that approval. Its free plan has 3 accounts, with 10 posts waiting in each one.
+
+1. Create an account in Buffer and connect TikTok and Instagram there. Instagram must be a professional account.
+2. In [Settings, API](https://publish.buffer.com/settings/api), create a key with permission to read and write posts and assets.
+3. Paste it in `BUFFER_API_KEY`, in `.env`.
+4. In **Posts**, choose **I pasted it, test**. With one account of each network and one language they are connected at once. Otherwise, choose the account of each language.
+
+The factory sends each video with its date and Buffer posts it, even with the computer off. When one goes out, the next takes its place. On TikTok they always go with the AI label.
+
+Without Buffer, the video shows up in **Today** on the day, with the file and the text ready. On a phone, **Send to** opens the list of apps with the video.
+
 ## Publish on YouTube
 
 You set this up once. YouTube allows up to 100 uploads a day.
@@ -204,7 +230,7 @@ You set this up once. YouTube allows up to 100 uploads a day.
 
 Say whether the videos are made for kids and what happens when one is approved: wait for you, which is the default, or publish by itself as private, unlisted or public. Title, description, tags and captions go along. If the connection drops, trying again continues from where it stopped.
 
-**Calendar:** in **Today**, choose the days and the time of each channel. Each finished video takes the next free day. On YouTube it goes up private and opens to everyone at that time, even with the computer off. For TikTok and Instagram, the video shows up in **Today** on the day, with the file and the text ready. On a phone, **Send to** opens the list of apps with the video. The calendar starts off, and a video that asks for private, unlisted or no publishing keeps that choice.
+On the dates of the plan, a video goes up private and opens to everyone at its time, even with the computer off.
 
 From the terminal:
 
@@ -212,7 +238,7 @@ From the terminal:
 node factory.ts publish <id> youtube en-US --visibility private
 ```
 
-**Why not the others?** TikTok doesn't approve apps made for personal use. Instagram is possible, but needs a Meta business app and isn't done yet.
+**Why not TikTok and Instagram directly?** TikTok doesn't approve apps made for personal use, and Instagram needs a Meta business app. That is why they go through Buffer.
 
 ## Create a video from the terminal
 
@@ -286,17 +312,24 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `POST /api/suggest-style` | Suggest a style from an `idea`: a sentence, a text or a GitHub link. Saves nothing |
 | `POST /api/styles` | Add a style. With `/:id`, change it; with `/:id/archive`, archive or restore it; with `/:id/favorite`, put it first in the lists or not; with `/:id/example`, draw its example. `GET` on the same address returns the picture |
 | `POST /api/videos` | Create and start. The body is the request |
-| `POST /api/scripts` | Bring scripts written outside the factory, without any AI rewriting them. The body is the request without `topic`, with `scripts`, a list of up to 50, and `approved`, true to go straight to the narration. With `/check`, it only says what each one is or what is wrong with it |
+| `POST /api/scripts` | Bring scripts written outside the factory, without any AI rewriting them. The body is the request without `topic`, with `scripts`, a list of up to 50, `series`, the subject of each one, if you want, and `approved`, true to go straight to the narration. With `/check`, it only says what each one is or what is wrong with it |
 | `POST /api/topics` | Prepare many videos at once. The body is the request, with `topics`, a list of up to 50, in place of `topic`. They stop after the narration, until you send them to the line, unless **When it is ready** says to create by itself |
-| `GET /api/agenda` | The finished videos that still have something to post, and the calendar of each channel |
-| `POST /api/agenda/:channel` | Change the calendar of a channel: `on`, `days` (0 is Sunday) and `time` |
+| `GET /api/agenda` | The finished videos that still have something to post, and the plan of each channel |
+| `GET /api/plan/:channel` | The plan of a channel, with the date of every video that didn't go out |
+| `POST /api/plan/:channel` | Change it: `on`, `days` (0 is Sunday), `times` (1 to 3), `order` (`mix` or `series`) and `ahead` (0, 3, 7 or 14 days ready) |
+| `POST /api/plan/:channel/swap` | Two videos, `a` and `b`, change places |
+| `POST /api/plan/:channel/test` | Test the Buffer key and list the accounts there |
+| `POST /api/accounts/:channel/link` | Use a Buffer `account` for a `platform` and `language` |
 | `GET /api/queue` | The lines of work, with the `stage` and `place` of each video |
 | `POST /api/queue/send`, `remove`, `order`, `pause` | Send ready videos to the line, take them out, set the whole order (all with `ids`), or pause it (`paused`) |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
 | `POST /api/videos/:id/approve`, `resume`, `redo`, `limit`, `score`, `result` | Approve, resume, redo, set the limit, score, save results. In `approve`, send the `step` the person saw |
 | `POST /api/videos/:id/setup` | Change who does what in one video |
 | `POST /api/videos/:id/script` | Save the edited script. Goes back only as far as needed |
-| `POST /api/videos/:id/try` | Ask another AI for a `script`, a `line` or a `drawing`. `/drop-try` discards it |
+| `POST /api/videos/:id/try` | Ask another AI for a `script`, a `line`, a `drawing` or a `review`. `/drop-try` discards it, `/keep-review` uses the new review |
+| `POST /api/videos/:id/again` | Record the narration (`voice`) or write the `translation` again. What comes after is made again too |
+| `POST /api/videos/:id/pass` | Hand a stopped step to another AI (`ai`). Only what is missing is made |
+| `GET /api/videos/:id/pictures` | One picture of each scene |
 | `POST /api/videos/:id/publish` | Publish. Send `platform`, `language` and `visibility` |
 | `POST /api/videos/:id/schedule` | Put a finished video on the next free day, or on the date in `at`. Null takes it off the calendar |
 | `POST /api/videos/:id/posted` | Say you posted a version by hand (`platform`, `language`, `done`) |

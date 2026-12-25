@@ -17,7 +17,7 @@ export function agenda(clock = Date.now()) {
     const open = posts.some((x) => !x.done || (x.at && Date.parse(x.at) > clock)) || (slot && Date.parse(slot) > clock);
     return open ? [{ id: v.id, title: v.title ?? v.topic, channel: v.channel, channelId: p.channel, slot, active: v.active, posts }] : [];
   }).sort((a, b) => (a.slot ?? "9").localeCompare(b.slot ?? "9"));
-  const used = new Set(listVideos().map((v) => readRequest(v.id).channel));
+  const used = new Set(listVideos().map((v) => v.channelId));
   const rhythms = listGroups().filter((g) => !g.archived).flatMap((g) => g.channels.filter((c) => !c.archived).map((c) => ({ channel: c.id, name: c.name, automatic: c.platforms.filter((d) => accountOf(d) === "youtube"), ...rhythmOf(c.id) }))).filter((r) => r.on || used.has(r.channel));
   return { items, rhythms };
 }
