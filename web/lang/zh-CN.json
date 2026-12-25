@@ -1114,7 +1114,19 @@
     "Publish on every platform": "在所有平台发布",
     "Unmark the ones you don't want now.": "取消勾选现在不需要的平台。",
     "One platform needs your attention.": "有一个平台需要你处理。",
-    "All done.": "全部完成。"
+    "All done.": "全部完成。",
+    "Change the style of 1 video": "更改 1 个视频的风格",
+    "Change the style of {0} videos": "更改 {0} 个视频的风格",
+    "{0} of {1} videos marked": "已选 {0} 个，共 {1} 个视频",
+    "Mark or unmark all": "全选或取消全选",
+    "Needs another script": "需要另一份脚本",
+    "Change style": "更改风格",
+    "The script and the narration stay the same. Only the drawing changes.": "脚本和旁白保持不变，只有画面会改变。",
+    "Mark at least one video.": "请至少选择一个视频。",
+    "Choose a style different from the current one.": "请选择与当前不同的风格。",
+    "1 video changed style: {0}.": "1 个视频已更改风格：{0}。",
+    "{0} videos changed style: {1}.": "{0} 个视频已更改风格：{1}。",
+    "Use this style": "使用此风格"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".env 文件中缺少 OPENROUTER_API_KEY",
@@ -1268,6 +1280,9 @@
     "The scene this AI made doesn't work. Try again or choose another AI.": "这个AI制作的场景无法运行。请重试或选择其他AI。",
     "This group still has channels, so it can't be deleted.": "该分组仍有频道，无法删除。",
     "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "该频道有视频、账号或启动套件，无法删除。可以保持归档状态。",
-    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube 仍将此视频设为私享。请在 YouTube 工作室中查看。"
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube 仍将此视频设为私享。请在 YouTube 工作室中查看。",
+    "Only videos that are still waiting to be drawn can change style. Check the list again.": "只有仍在等待绘制的视频才能更改风格。请再次查看列表。",
+    "The animated globe needs a script made for it, so these videos can't change to it or from it.": "动画地球仪需要专门的脚本，因此这些视频无法切换到该风格或从该风格切换。",
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "“{0}”的脚本没有手写风格所需的文字。请为它选择其他风格。"
   }
 }

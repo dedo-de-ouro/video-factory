@@ -4,6 +4,7 @@ import { platforms } from "../platforms/index.ts";
 import { ROOT, save, readJson, videoFolder } from "../core/config.ts";
 import { execute, ffmpeg } from "../core/process.ts";
 import { getChannel } from "../core/registry.ts";
+import { plainTexts } from "../core/script.ts";
 import type { Format, VideoRequest, Script, Timings } from "../core/types.ts";
 import { globeLayer, momentsOf, PANEL, panelScene, placeBefore } from "./globe.ts";
 import { objectTime, placeOnScreen, satelliteScene } from "./satellite.ts";
@@ -43,6 +44,7 @@ export async function compose(id: string, p: VideoRequest, language: string, for
   fs.copyFileSync(path.join(base, "voice", language, "full.wav"), path.join(platform, "assets/voice.wav"));
 
   const { handwritten: hand, globe } = getChannel(p.channel, true, p.style);
+  if (!hand) for (const c of r.scenes) c.screen = plainTexts(c.screen);
   if (hand) for (const f of HAND) fs.copyFileSync(path.join(ROOT, "node_modules/@fontsource/patrick-hand/files", f), path.join(platform, "assets", f));
   const faces = hand ? HAND.map((f, i) => `@font-face{font-family:"Patrick Hand";font-weight:400;src:url(assets/${f}) format("woff2")${i ? ";unicode-range:U+0100-02BA,U+1E00-1EFF" : ""}}`).join("") : "";
 

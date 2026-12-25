@@ -1114,7 +1114,19 @@
     "Publish on every platform": "Auf allen Plattformen veröffentlichen",
     "Unmark the ones you don't want now.": "Entferne die, die du jetzt nicht willst.",
     "One platform needs your attention.": "Eine Plattform braucht deine Aufmerksamkeit.",
-    "All done.": "Alles erledigt."
+    "All done.": "Alles erledigt.",
+    "Change the style of 1 video": "Stil von 1 Video ändern",
+    "Change the style of {0} videos": "Stil von {0} Videos ändern",
+    "{0} of {1} videos marked": "{0} von {1} Videos markiert",
+    "Mark or unmark all": "Alle markieren oder abwählen",
+    "Needs another script": "Braucht ein anderes Skript",
+    "Change style": "Stil ändern",
+    "The script and the narration stay the same. Only the drawing changes.": "Skript und Sprecherstimme bleiben gleich. Nur die Zeichnung ändert sich.",
+    "Mark at least one video.": "Markiere mindestens ein Video.",
+    "Choose a style different from the current one.": "Wähle einen anderen Stil als den jetzigen.",
+    "1 video changed style: {0}.": "1 Video hat den Stil gewechselt: {0}.",
+    "{0} videos changed style: {1}.": "{0} Videos haben den Stil gewechselt: {1}.",
+    "Use this style": "Diesen Stil verwenden"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "OPENROUTER_API_KEY fehlt in der Datei .env",
@@ -1268,6 +1280,9 @@
     "The scene this AI made doesn't work. Try again or choose another AI.": "Die Szene dieser KI funktioniert nicht. Versuche es erneut oder wähle eine andere KI.",
     "This group still has channels, so it can't be deleted.": "Diese Gruppe hat noch Kanäle und kann nicht gelöscht werden.",
     "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Dieser Kanal hat Videos, Konten oder ein Startpaket und kann nicht gelöscht werden. Er kann archiviert bleiben.",
-    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube hat dieses Video privat gelassen. Prüfe es in YouTube Studio."
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube hat dieses Video privat gelassen. Prüfe es in YouTube Studio.",
+    "Only videos that are still waiting to be drawn can change style. Check the list again.": "Nur Videos, die noch auf ihre Zeichnung warten, können den Stil wechseln. Prüfe die Liste noch einmal.",
+    "The animated globe needs a script made for it, so these videos can't change to it or from it.": "Der animierte Globus braucht ein eigenes Skript, daher können diese Videos nicht zu ihm oder von ihm wechseln.",
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "Dem Skript von \"{0}\" fehlen die Wörter für einen handgeschriebenen Stil. Wähle dafür einen anderen Stil."
   }
 }

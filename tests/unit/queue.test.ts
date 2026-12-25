@@ -11,17 +11,17 @@ import { ffmpeg } from "../../core/process.ts";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "factory-queue-"));
 Object.assign(process.env, { FACTORY_DATA: data, OPENROUTER_API_KEY: "test", FACTORY_WAIT_MS: "5" });
-const drawn: string[] = []; let hold: Promise<void> | null = null;
+const drawn: string[] = [], onWhiteboard = new Set<string>(), marker = { text: "" }; let hold: Promise<void> | null = null;
 const fake = http.createServer(async (req, res) => {
   let body = ""; for await (const p of req) body += p;
   if (req.url!.includes("/audio/speech")) return void res.end(fs.readFileSync(path.join(data, "v.mp3")));
   const { messages } = JSON.parse(body), about = /(Alpha|Beta|Gamma|Delta)/.exec(JSON.stringify(messages.at(-1)))?.[1] ?? "?";
-  if (!messages[0].content.includes("You write scripts")) { drawn.push(about); await hold; res.statusCode = 400; return void res.end("{}"); }
+  if (!messages[0].content.includes("You write scripts")) { drawn.push(about); if (JSON.stringify(messages).includes(marker.text)) onWhiteboard.add(about); await hold; res.statusCode = 400; return void res.end("{}"); }
   res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ title: about, description: "D", tags: ["a"], sources: [{ claim: "a", url: "math" }], scenes: [{ id: "c0", line: `This is ${about}.`, visual: about, origin: "code", screen: { title: about } }] }) } }], usage: { cost: 0 } }));
 });
 const listen = (s: http.Server) => new Promise<void>((r) => s.listen(0, "127.0.0.1", r)), portOf = (s: http.Server) => (s.address() as AddressInfo).port;
-const { createApi } = await import("../../api/server.ts"), { closeDatabase, run } = await import("../../core/database.ts"), { limitOf } = await import("../../providers/agents.ts"), { create } = await import("../../core/factory.ts");
-interface Item { id: string; topic: string; stage: string | null; queued: boolean; status: string; place: number | null }
+const { createApi } = await import("../../api/server.ts"), { closeDatabase, run } = await import("../../core/database.ts"), { limitOf } = await import("../../providers/agents.ts"), { create } = await import("../../core/factory.ts"), { getChannel } = await import("../../core/registry.ts");
+interface Item { id: string; topic: string; stage: string | null; queued: boolean; status: string; place: number | null; style?: string }
 interface Answer { paused: boolean; until: number | null; videos: Item[]; error?: string }
 let api = createApi();
 const call = async (route: string, body?: object) => { const r = await fetch(`http://127.0.0.1:${portOf(api)}/api/${route}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); return { code: r.status, ...(await r.json()) as Answer }; };
@@ -55,6 +55,14 @@ test("queue: prepares many topics, waits for the person and follows the order", 
   l = (await call("queue/remove", { ids: [id("Alpha")] })).videos; assert.deepEqual(line(l), ["Gamma", "Beta"]); assert.equal(l.find((v) => v.topic === "Alpha")!.stage, "ready");
   assert.equal((await call("queue/remove", { ids: [id("Alpha")] })).code, 400);
 
+  // Ready or in line, what wasn't drawn yet can change its look. When one can't, none changes.
+  const look = (style: string, ...t: string[]) => call("queue/style", { ids: t.map(id), style }), looks = (v: Item[]) => ["Alpha", "Beta", "Gamma"].map((t) => v.find((x) => x.topic === t)!.style ?? "");
+  marker.text = JSON.stringify(getChannel("curiosities", true, "whiteboard").visual).slice(1, -1);
+  const usual = looks(l); l = (await look("whiteboard", "Alpha", "Beta")).videos; assert.deepEqual(looks(l), ["whiteboard", "whiteboard", usual[2]]); assert.deepEqual(line(l), ["Gamma", "Beta"], "the line stays the same");
+  assert.match((await look("animated-globe", "Alpha")).error!, /script made for it/); assert.match((await look("school-chalkboard", "Alpha")).error!, /no words for a handwritten/); assert.match((await look("nothing", "Alpha")).error!, /style from the list/);
+  assert.match((await call("queue/style", { ids: [id("Alpha"), old], style: "flat-shapes" })).error!, /waiting to be drawn/); assert.equal((await look("whiteboard")).code, 400); assert.deepEqual(looks((await call("queue")).videos), ["whiteboard", "whiteboard", usual[2]]);
+  await look("", "Alpha"); assert.deepEqual(looks((await call("queue")).videos), ["", "whiteboard", usual[2]]);
+
   // A video from the New video screen goes to the end of the line by itself.
   await call("videos", { ...request, topic: "Delta" }); l = await until((v) => v.some((x) => x.topic === "Delta" && x.stage === "approve"));
   await call(`videos/${id("Delta")}/approve`, { step: "script" }); l = await until((v) => line(v).includes("Delta")); assert.deepEqual(line(l), ["Gamma", "Beta", "Delta"]);
@@ -66,10 +74,10 @@ test("queue: prepares many topics, waits for the person and follows the order", 
   // The one being made can't be moved or taken out. While it is drawn, scripts go on.
   let free = () => {}; hold = new Promise((r) => { free = r; });
   await call("queue/pause", { paused: false }); await until(() => drawn.length > 0); assert.deepEqual([...new Set(drawn)], ["Gamma"]);
-  assert.equal((await call("queue/remove", { ids: [id("Gamma")] })).code, 400);
+  assert.equal((await call("queue/remove", { ids: [id("Gamma")] })).code, 400); assert.match((await look("whiteboard", "Gamma")).error!, /waiting to be drawn/);
   await call("topics", { ...request, topics: ["Alpha two"] }); await until((v) => v.some((x) => x.topic === "Alpha two" && x.stage === "approve"));
   free(); l = await until((v) => line(v).length === 0 && v.filter((x) => x.status === "error").length === 3);
-  assert.deepEqual([...new Set(drawn)], ["Gamma", "Beta", "Delta"], "a failure doesn't stop the others");
+  assert.deepEqual([...new Set(drawn)], ["Gamma", "Beta", "Delta"], "a failure doesn't stop the others"); assert.deepEqual([...onWhiteboard], ["Beta"]);
 });
 test("queue: a full plan makes the work wait, not fail", async () => {
   const clock = 1_000_000_000_000, soon = clock / 1000 + 3600;

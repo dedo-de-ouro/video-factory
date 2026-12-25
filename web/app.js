@@ -99,9 +99,9 @@ function choice(title, items, checkedOnes, { multiple = false, frames = false, f
   return Object.assign(box, { read });
 }
 /** The styles as cards with their pictures. The chosen one comes first, so it shows without opening the whole list. "first" is how many cards show at once. */
-function styleChoice(title, none, chosen, { except = "", first = 6, changed = () => {} } = {}) {
+function styleChoice(title, none, chosen, { except = "", first = 6, missing = () => null, changed = () => {} } = {}) {
   const mine = styleOf(chosen), list = [...(mine ? [mine] : []), ...options.styles.filter((s) => !s.archived && s !== mine && s.id !== except)];
-  return choice(title, [{ value: "", ...none }, ...list.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s) }))], [mine?.id ?? ""], { frames: true, first: Math.max(first, list.findLastIndex((s) => s.favorite) + 2), changed: ([v]) => changed(v) });
+  return choice(title, [{ value: "", ...none }, ...list.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s), missing: missing(s) }))], [mine?.id ?? ""], { frames: true, first: Math.max(first, list.findLastIndex((s) => s.favorite) + 2), changed: ([v]) => changed(v) });
 }
 /** The style of one video: the first card is the channel's own look. */
 const videoStyle = (channel, chosen, changed, first) => { const usual = styleOf(channel.style); return styleChoice(T`Style`, { name: T`Same as the channel`, hint: usual?.name ?? T`The look written in it`, picture: pictureOf(usual) }, chosen, { except: channel.style, changed, first }); };
@@ -1298,6 +1298,29 @@ async function queueScreen(tab) {
   const waiting = (v) => el("li", { className: "holds" }, el("div", {}, title(v), el("p", { className: "hint" }, `${v.channel} · ${STEPS[v.step]} · ${percent((v.work?.percent ?? 0) / 100)}`)), waitingBox(v, async (go) => { await go(); await refresh(); }));
   const waitText = () => now.until && T`Your Claude plan reached its limit. The work goes on by itself around ${hour(now.until)}.`;
 
+  /** Another look for videos that weren't drawn yet. They come marked, and the list opens to leave some out. */
+  function styleDialog(l) {
+    const uses = (id) => l.filter((v) => (v.style ?? "") === id).length, off = new Set(), same = [...new Set(l.map((v) => v.style ?? ""))].sort((a, b) => uses(b) - uses(a))[0], marked = () => l.filter((v) => !off.has(v.id));
+    let picked = same;
+    const count = el("summary"), show = () => { const n = marked().length; dialog.querySelector("h2").textContent = n === 1 ? T`Change the style of 1 video` : T`Change the style of ${number(n)} videos`; count.textContent = T`${number(n)} of ${number(l.length)} videos marked`; };
+    const all = el("button", { type: "button", className: "quiet", onclick: () => { const none = off.size < l.length; for (const v of l) if (none) off.add(v.id); else off.delete(v.id); for (const x of boxes) x.checked = !none; show(); } }, T`Mark or unmark all`);
+    const boxes = l.map((v) => el("input", { type: "checkbox", checked: true, onchange: (e) => { if (e.target.checked) off.delete(v.id); else off.add(v.id); show(); } })), problem = el("p", { className: "error", role: "alert" });
+    const styles = styleChoice(T`New style`, { name: T`Same as the channel`, hint: T`Style of each channel`, picture: null }, same, { missing: (s) => (s.globe && s.id !== same ? T`Needs another script` : null), changed: (v) => { picked = v; problem.textContent = ""; } });
+    openDialog(T`Change style`, [el("p", { className: "hint" }, T`The script and the narration stay the same. Only the drawing changes.`), styles,
+      l.length > 1 && el("details", { className: "which" }, count, all, el("ul", {}, l.map((v, i) => el("li", {}, el("label", { className: "check" }, boxes[i], nameOf(v)))))), problem],
+    async () => {
+      const ids = marked().map((v) => v.id);
+      if (!ids.length) throw new Error(T`Mark at least one video.`);
+      if (ids.every((id) => (l.find((v) => v.id === id).style ?? "") === picked)) throw new Error(T`Choose a style different from the current one.`);
+      now = await api("queue/style", { ids, style: picked }); ids.forEach((x) => chosen.delete(x));
+      const name = picked ? styleOf(picked).name : T`Same as the channel`;
+      return ids.length === 1 ? T`1 video changed style: ${name}.` : T`${number(ids.length)} videos changed style: ${name}.`;
+    }, null, () => { if (v0 === visit) draw(); }, { save: T`Use this style` });
+    show();
+  }
+  /** What wasn't drawn yet, and isn't being drawn now. */
+  const undrawn = () => queueLine().filter((v) => v.step === "scenes" && v.status === "pending");
+
   const panels = {
     preparing() {
       const l = of("preparing").sort((a, b) => b.active - a.active || old(a, b)), rows = new Map();
@@ -1322,6 +1345,7 @@ async function queueScreen(tab) {
       const send = async () => { const ids = marked.map((v) => v.id); await change("send", { ids }, ids.length === 1 ? T`1 video went to the end of the line.` : T`${ids.length} videos went to the end of the line.`, () => change("remove", { ids })); ids.forEach((x) => chosen.delete(x)); if (v0 === visit) draw(); };
       return el("section", { className: "card" }, head(T`Videos ready to create`, el("p", { className: "hint" }, T`Script approved and narration recorded. Nothing is drawn until you send it.`),
         l.length > 1 && marked.length < l.length && el("button", { type: "button", className: "quiet", "data-key": "mark", onclick: () => { l.forEach((v) => chosen.add(v.id)); draw(); } }, T`Mark all`),
+        l.length > 0 && el("button", { type: "button", "data-key": "style", disabled: !marked.length, onclick: () => styleDialog(marked) }, T`Change style`),
         el("button", { type: "button", "data-key": "send", disabled: !marked.length, onclick: send }, marked.length ? T`Send ${marked.length} to the line` : T`Send to the line`)),
         l.length ? el("ul", { className: "channels pick" }, l.map((v) => el("li", {}, el("label", {}, el("input", { type: "checkbox", checked: chosen.has(v.id), "data-key": `pick ${v.id}`, onchange: (e) => { if (e.target.checked) chosen.add(v.id); else chosen.delete(v.id); draw(); } }), el("span", {}, el("strong", {}, nameOf(v)), el("span", { className: "hint" }, about(v)))), el("a", { className: "button quiet", href: link(v), ariaLabel: T`Open ${nameOf(v)}` }, T`Open`))))
           : none(T`Videos get here after you approve the script.`));
@@ -1335,7 +1359,8 @@ async function queueScreen(tab) {
         for (const v of now.videos) if (moving.has(v.id)) { moving.get(v.id)(v); drawing = Math.max(drawing, v.work?.drawing ?? 0); last = Math.max(last, v.work?.next ?? 0); }
         for (const v of queueLine()) {
           const w = v.work ?? { next: 0, drawing: 0 }, end = (v.step === "scenes" ? drawing : 0) + w.next, t = times.get(v.id); drawing += w.drawing; last = Math.max(last, end);
-          if (t) t.textContent = now.until || (now.paused && v.step === "scenes") ? T`Waiting for the line to continue` : w.stops ? T`Your approval around ${hour(Date.now() + end * 1000)}` : T`Ready around ${hour(Date.now() + end * 1000)}`;
+          const look = styleOf(v.style);
+          if (t) t.textContent = `${look ? `${look.name} · ` : ""}${now.until || (now.paused && v.step === "scenes") ? T`Waiting for the line to continue` : w.stops ? T`Your approval around ${hour(Date.now() + end * 1000)}` : T`Ready around ${hour(Date.now() + end * 1000)}`}`;
         }
         const n = line.length + active.length, ahead = last;
         summary.textContent = waitText() || (now.paused ? active.length ? T`Paused. The video being made finishes, and the next ones wait.` : T`Paused. The next ones wait.` : n ? T`${videoCount(n)}, until around ${hour(Date.now() + ahead * 1000)}` : T`The line is free.`);
@@ -1349,7 +1374,7 @@ async function queueScreen(tab) {
           icon(`out ${v.id}`, "out", T`Take out of the line: ${nameOf(v)}`, () => { const was = line.map((x) => x.id); change("remove", { ids: [v.id] }, T`${nameOf(v)} went back to the ready videos.`, async () => { await change("send", { ids: [v.id] }); await change("order", { ids: was }); }); })));
         draggable(row, grip, v, i, list); return row;
       }));
-      const box = el("section", { className: "card" }, head(T`Creating the videos`, summary, (all.length > 0 || resting) && el("button", { type: "button", "data-key": "pause", onclick: () => change("pause", { paused: !resting }) }, resting ? T`Continue the line` : T`Pause the line`)),
+      const box = el("section", { className: "card" }, head(T`Creating the videos`, summary, undrawn().length > 0 && el("button", { type: "button", "data-key": "style", onclick: () => styleDialog(undrawn()) }, T`Change style`), (all.length > 0 || resting) && el("button", { type: "button", "data-key": "pause", onclick: () => change("pause", { paused: !resting }) }, resting ? T`Continue the line` : T`Pause the line`)),
         active.map((v) => {
           const b = bar(T`Progress`), number = el("strong"), text = el("p", { className: "hint" });
           moving.set(v.id, (a) => { if (!a.work) return; b.set(a.work.percent / 100); number.textContent = percent(a.work.percent / 100); text.textContent = [STEPS[a.step], partText(a), leftText(a)].filter(Boolean).join(" · "); });
@@ -1383,7 +1408,7 @@ async function queueScreen(tab) {
     if (inside) inside.focus({ preventScroll: true });
     if (focus) screen.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
   }
-  const signature = () => JSON.stringify([now.paused, now.until, now.videos.map((v) => [v.id, v.stage, v.step, v.status, v.active, v.queued, v.place, v.waiting])]);
+  const signature = () => JSON.stringify([now.paused, now.until, now.videos.map((v) => [v.id, v.stage, v.step, v.status, v.active, v.queued, v.place, v.waiting, v.style])]);
   async function refresh() {
     const answer = await api("queue");
     if (v0 !== visit || dragging) return;

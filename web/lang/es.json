@@ -1114,7 +1114,19 @@
     "Publish on every platform": "Publicar en todas las redes",
     "Unmark the ones you don't want now.": "Desmarca las que no quieras ahora.",
     "One platform needs your attention.": "Una red necesita tu atención.",
-    "All done.": "Todo listo."
+    "All done.": "Todo listo.",
+    "Change the style of 1 video": "Cambiar el estilo de 1 video",
+    "Change the style of {0} videos": "Cambiar el estilo de {0} videos",
+    "{0} of {1} videos marked": "{0} de {1} videos marcados",
+    "Mark or unmark all": "Marcar o desmarcar todos",
+    "Needs another script": "Necesita otro guion",
+    "Change style": "Cambiar estilo",
+    "The script and the narration stay the same. Only the drawing changes.": "El guion y la narración siguen igual. Solo cambia el dibujo.",
+    "Mark at least one video.": "Marca al menos un video.",
+    "Choose a style different from the current one.": "Elige un estilo distinto del actual.",
+    "1 video changed style: {0}.": "1 video cambió de estilo: {0}.",
+    "{0} videos changed style: {1}.": "{0} videos cambiaron de estilo: {1}.",
+    "Use this style": "Usar este estilo"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Falta OPENROUTER_API_KEY en el archivo .env",
@@ -1268,6 +1280,9 @@
     "The scene this AI made doesn't work. Try again or choose another AI.": "La escena que hizo esta IA no funciona. Reintenta o elige otra IA.",
     "This group still has channels, so it can't be deleted.": "Este grupo todavía tiene canales, así que no se puede eliminar.",
     "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "Este canal tiene videos, cuentas o un kit de lanzamiento, así que no se puede eliminar. Puede quedar archivado.",
-    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube dejó este video en privado. Revísalo en YouTube Studio."
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTube dejó este video en privado. Revísalo en YouTube Studio.",
+    "Only videos that are still waiting to be drawn can change style. Check the list again.": "Solo se puede cambiar el estilo de los videos que aún esperan ser dibujados. Revisa la lista otra vez.",
+    "The animated globe needs a script made for it, so these videos can't change to it or from it.": "El globo animado necesita un guion hecho para él, así que estos videos no pueden entrar ni salir de ese estilo.",
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "El guion de \"{0}\" no tiene las palabras que necesita un estilo escrito a mano. Elige otro estilo para él."
   }
 }

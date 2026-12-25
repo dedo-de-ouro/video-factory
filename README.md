@@ -70,7 +70,7 @@ The window it opens is the factory working: closing it closes the factory. An in
 - **Styles**: choose how the scenes are drawn, or add your own style.
 - **New video**: make a request.
 - **Today**: the page that opens first. It shows, one at a time, the scripts, previews and videos that wait for your decision, what is being made, and what to post.
-- **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts and final videos move on while another video is drawn. Each tab also shows who does each step.
+- **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts and final videos move on while another video is drawn. **Change style** gives another look to videos that were not drawn yet, and keeps the script and the narration. Each tab also shows who does each step.
 - **Videos**: find a video, follow its progress, edit the script, ask for changes and download the files. A video you don't want can be discarded: it leaves the lists, nothing is erased, and you can bring it back.
 - **AIs**: see which ones can do each job, what is free, in your plan or paid, add others and compare them.
 - **Posts**: the plan of each channel. What goes out on each day, how many videos to keep ready and the accounts.
@@ -339,6 +339,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 | `GET /api/doing` | What the factory is doing now and what comes next |
 | `GET /api/queue` | The lines of work, with the `stage` and `place` of each video |
 | `POST /api/queue/send`, `remove`, `order`, `pause` | Send ready videos to the line, take them out, set the whole order (all with `ids`), or pause it (`paused`) |
+| `POST /api/queue/style` | Change the style of videos that were not drawn yet. Send `ids` and `style` (empty for the style of the channel) |
 | `GET /api/videos`, `GET /api/videos/:id` | List and details |
 | `POST /api/videos/:id/approve`, `resume`, `redo`, `limit`, `score`, `result` | Approve, resume, redo, set the limit, score, save results. In `approve`, send the `step` the person saw |
 | `POST /api/videos/:id/setup` | Change who does what in one video |

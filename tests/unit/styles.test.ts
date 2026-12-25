@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "factory-styles-"));
 process.env.FACTORY_DATA = data;
 const { providers } = await import("../../providers/index.ts"), { archiveStyle, baseAddress, createStyle, describeStyle, exampleFile, favoriteStyle, listStyles, readStyle, suggestStyle, updateStyle } = await import("../../core/styles.ts");
-const { createChannel, getChannel, listGroups } = await import("../../core/registry.ts"), { prepareRequest } = await import("../../core/request.ts"), { readCharacter } = await import("../../core/kit.ts"), { closeDatabase, run } = await import("../../core/database.ts");
+const { plainTexts } = await import("../../core/script.ts"), { createChannel, getChannel, listGroups } = await import("../../core/registry.ts"), { prepareRequest } = await import("../../core/request.ts"), { readCharacter } = await import("../../core/kit.ts"), { closeDatabase, run } = await import("../../core/database.ts");
 after(() => { closeDatabase(); fs.rmSync(data, { recursive: true, force: true }); });
 const good = { name: "My pencil anime", visual: "pencil lines", guide: "Line: thin.\nLight: warm.", colors: [] as string[] };
 let replies: unknown[] = [], asked: string[] = [];
@@ -67,6 +67,9 @@ test("styles: a handwritten one writes its words in the drawing, with no caption
   const board = await page("school-chalkboard"), other = await page("whiteboard"), captions = (h: string) => [...h.matchAll(/id="caption-\d+"/g)].length;
   assert.equal(captions(board.html), 1); assert.match(board.html, /caption-0/); assert.match(board.html, /@font-face/); assert.ok(board.font);
   assert.equal(captions(other.html), 2); assert.doesNotMatch(other.html, /@font-face/); assert.ok(!other.font);
+});
+test("styles: the marks of the key words never show up outside a handwritten style", () => {
+  assert.deepEqual(plainTexts({ t1: "Water left *rich mud*", t2: "*Only this*.", sum: "2*3*4 and 3 * 4 * 5" }), { t1: "Water left rich mud", t2: "Only this.", sum: "2*3*4 and 3 * 4 * 5" });
 });
 test("styles: the words of the handwritten scenes take turns, and an old drawing keeps its place", async () => {
   const channel = getChannel("curiosities", true, "school-chalkboard"); assert.match(describeStyle(channel, "above"), /words go at the top/); assert.match(describeStyle(channel), /words go in the middle/);

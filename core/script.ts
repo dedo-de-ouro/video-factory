@@ -76,3 +76,6 @@ export function checkScript(v: unknown, origins: Origin[], base?: Script): Scrip
   // Copies only the known fields.
   return { title: r.title.trim(), description: r.description.trim(), tags: r.tags, sources: base?.sources ?? r.sources.map(({ claim, url }) => ({ claim, url })), scenes: r.scenes.map((c, i) => ({ id: c.id, line: c.line.replace(/\s+/g, " ").trim(), visual: base?.scenes[i].visual ?? c.visual, origin: base?.scenes[i].origin ?? c.origin, screen: c.screen, ...real(base?.scenes[i] ?? c) })) };
 }
+
+/** Handwritten styles mark the key words of a text, as in "Water left *rich mud*". In any other style, the marks would show up on screen. */
+export const plainTexts = (screen: Record<string, string>) => Object.fromEntries(Object.entries(screen).map(([k, t]) => [k, t.replace(/(^|[^\p{Script=Latin}\p{N}*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\p{Script=Latin}\p{N}*])/gu, "$1$2")]));

@@ -1114,7 +1114,19 @@
     "Publish on every platform": "すべてのプラットフォームに公開",
     "Unmark the ones you don't want now.": "今は不要なもののチェックを外してください。",
     "One platform needs your attention.": "確認が必要なプラットフォームがあります。",
-    "All done.": "完了しました。"
+    "All done.": "完了しました。",
+    "Change the style of 1 video": "1本の動画のスタイルを変更",
+    "Change the style of {0} videos": "{0}本の動画のスタイルを変更",
+    "{0} of {1} videos marked": "{1}本中{0}本を選択中",
+    "Mark or unmark all": "すべて選択または解除",
+    "Needs another script": "別の台本が必要です",
+    "Change style": "スタイルを変更",
+    "The script and the narration stay the same. Only the drawing changes.": "台本とナレーションはそのままです。変わるのは絵だけです。",
+    "Mark at least one video.": "動画を1本以上選んでください。",
+    "Choose a style different from the current one.": "現在とは違うスタイルを選んでください。",
+    "1 video changed style: {0}.": "1本の動画のスタイルを変更しました：{0}。",
+    "{0} videos changed style: {1}.": "{0}本の動画のスタイルを変更しました：{1}。",
+    "Use this style": "このスタイルを使う"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".envファイルにOPENROUTER_API_KEYがありません",
@@ -1268,6 +1280,9 @@
     "The scene this AI made doesn't work. Try again or choose another AI.": "このAIが作ったシーンは動きません。もう一度試すか、別のAIを選んでください。",
     "This group still has channels, so it can't be deleted.": "このグループにはまだチャンネルがあるため、削除できません。",
     "This channel has videos, accounts or a launch kit, so it can't be deleted. It can stay archived.": "このチャンネルには動画、アカウント、または開設キットがあるため、削除できません。アーカイブのままにできます。",
-    "YouTube kept this video private. Check it in YouTube Studio.": "YouTubeはこの動画を非公開のままにしました。YouTube Studioで確認してください。"
+    "YouTube kept this video private. Check it in YouTube Studio.": "YouTubeはこの動画を非公開のままにしました。YouTube Studioで確認してください。",
+    "Only videos that are still waiting to be drawn can change style. Check the list again.": "スタイルを変更できるのは、まだ描画待ちの動画だけです。リストをもう一度確認してください。",
+    "The animated globe needs a script made for it, so these videos can't change to it or from it.": "アニメーションの地球儀には専用の台本が必要なため、これらの動画は切り替えられません。",
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "「{0}」の台本には手書きスタイル用の言葉がありません。別のスタイルを選んでください。"
   }
 }

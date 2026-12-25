@@ -8,15 +8,15 @@ import { providers, separate } from "../providers/index.ts";
 import { review, saveReview, type Review } from "../learning/score.ts";
 import { aiFor } from "./ais.ts";
 import { save, readJson, videoFolder } from "./config.ts";
-import { now, one, run } from "./database.ts";
-import { assertFree, readRequest, rewind, stateOf } from "./factory.ts";
+import { now, one, run, stock } from "./database.ts";
+import { assertFree, listVideos, readRequest, rewind, stateOf } from "./factory.ts";
 import { dropSolo, soloPicture, soloProject } from "./pictures.ts";
 import { assertUnscheduled } from "./publish.ts";
-import { getChannel } from "./registry.ts";
+import { getChannel, styleOf } from "./registry.ts";
 import { formatsOf, prepareRequest } from "./request.ts";
 import { asRequest, flowOf, readChanges } from "./flow.ts";
 import { checkScript } from "./script.ts";
-import { authorsOf, chosenKey, drawScene, openStudio, problemsFound, readScript, saveAuthors, settleDrawings, writeLine, writeScript } from "./steps.ts";
+import { authorsOf, checkForStyle, chosenKey, drawScene, openStudio, problemsFound, readScript, saveAuthors, settleDrawings, writeLine, writeScript } from "./steps.ts";
 import { UsageError, type Origin, type ReadyChannel, type Scene, type Script, type Timings, type VideoRequest } from "./types.ts";
 import { inBatches } from "./voice.ts";
 
@@ -38,6 +38,24 @@ export function configure(id: string, x: Record<string, unknown>) {
   const ais = Object.fromEntries(Object.entries(chosen.providers).filter(([r]) => f.ais[r as "script"] !== before.ais[r as "script"]));
   const next = prepareRequest({ ...p, ...chosen, style: f.style, providers: { ...p.providers, ...ais } }, true);
   run("UPDATE videos SET request=?, held=? WHERE id=?", JSON.stringify(next), f.ready === "wait" ? 1 : 0, id);
+}
+/** Another look for videos still waiting to be drawn. The script and the narration stay the same. All of them change, or none. */
+export function restyle(ids: unknown, style: unknown) {
+  if (!Array.isArray(ids) || !ids.length || ids.some((i) => !isText(i)) || new Set(ids).size !== ids.length) throw new UsageError("Send ids, a list of videos without repeats.");
+  const chosen = isText(style) && style ? styleOf(style) : null;
+  if (!isText(style) || (style && (!chosen || chosen.archived))) throw new UsageError("Choose a style from the list.");
+  const videos = listVideos(), changes = (ids as string[]).flatMap((id) => {
+    const v = videos.find((x) => x.id === id), p = v && readRequest(id);
+    if (!v || !p || v.active || v.step !== "scenes" || !["pending", "error"].includes(v.status)) throw new UsageError("Only videos that are still waiting to be drawn can change style. Check the list again.");
+    if ((p.style ?? "") === style) return [];
+    const from = getChannel(p.channel, true, p.style), to = getChannel(p.channel, true, style);
+    if (from.globe !== to.globe) throw new UsageError("The animated globe needs a script made for it, so these videos can't change to it or from it.");
+    // Without captions, every drawing needs its own words, already in the script.
+    if (to.handwritten && !from.handwritten) for (const l of p.languages) try { checkForStyle(readScript(id, l), to); } catch { throw new UsageError(`The script of "${v.title ?? p.topic}" has no words for a handwritten style. Choose another style for it.`); }
+    return [{ id, request: JSON.stringify(prepareRequest({ ...p, style }, true)) }];
+  });
+  const db = stock(); db.exec("BEGIN IMMEDIATE");
+  try { for (const c of changes) run("UPDATE videos SET request=? WHERE id=?", c.request, c.id); db.exec("COMMIT"); } catch (e) { db.exec("ROLLBACK"); throw e; }
 }
 /** A new voice or another translation, after the step was done. What comes after is made again where it changed. */
 export function doAgain(id: string, x: Record<string, unknown>) {

@@ -13,7 +13,7 @@ import { readKey } from "../platforms/buffer.ts";
 import { agenda } from "../core/today.ts";
 import { accountSettings, disconnect, linkAccount, markPosted, finishConnection, listAccounts, startConnection, testOutside } from "../core/publish.ts";
 import { addAi, checkAis, listAis, removeAi, testAi, updateAi, aiById, standIn } from "../core/ais.ts";
-import { configure, doAgain, dropTry, getTry, isHeld, keepReview, saveScript, startTry } from "../core/edit.ts";
+import { configure, doAgain, dropTry, getTry, isHeld, keepReview, restyle, saveScript, startTry } from "../core/edit.ts";
 import { changeGeneral, flowOf, general, generalView } from "../core/flow.ts";
 import { scenePictures } from "../core/pictures.ts";
 import { authorsOf, sceneStates } from "../core/steps.ts";
@@ -167,7 +167,7 @@ export function createApi() {
         case "GET /api/doing": return respond(200, doing());
         case "GET /api/queue": return respond(200, { ...queueState(), videos: listQueue() });
         case "POST /api/queue/:id": {
-          if (id === "send") queue.send(body.ids); else if (id === "remove") queue.remove(body.ids); else if (id === "order") queue.order(body.ids); else if (id === "pause") queue.pause(body.paused); else return respond(404, { error: "Address not found" });
+          if (id === "send") queue.send(body.ids); else if (id === "remove") queue.remove(body.ids); else if (id === "order") queue.order(body.ids); else if (id === "pause") queue.pause(body.paused); else if (id === "style") restyle(body.ids, body.style); else return respond(404, { error: "Address not found" });
           return respond(200, { ...queueState(), videos: listQueue() });
         }
         case "GET /api/videos/:id": return respond(200, { ...await getVideo(id), ...placeOf(id), progress: progress.get(id) ?? null, flow: flowOf(readRequest(id), isHeld(id)), authors: authorsOf(id), other: getTry(id), scenes: sceneStates(id, readRequest(id), stateOf(id, "scenes") === "done"), then: standIn()?.id ?? null });
