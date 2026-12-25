@@ -79,9 +79,9 @@ The window it opens is the factory working: closing it closes the factory. An in
 
 ![New video, with the topic, channel, languages, platforms and style](docs/new-video.jpg)
 
-While a video is made, its page shows how far it is, about how long is left, how long each step took, how full your Claude plan's 5-hour and weekly limits are, and what each paid AI has charged. The times come from the videos already made on your computer, so the first estimate is rough.
+While a video is made, its page shows how far it is, about how long is left and who does each step. **Time and costs** opens how long each step took, how full your Claude plan's 5-hour and weekly limits are, and what each paid AI has charged. The times come from the videos already made on your computer, so the first estimate is rough.
 
-![A video being made, with its progress, the time left, the Claude plan limits and the cost of the other AIs](docs/progress.jpg)
+![A video being made, as a line of seven stations, with its progress, the time left and the AI of each step](docs/progress.jpg)
 
 ## Choose who does each step
 
@@ -194,6 +194,8 @@ node factory.ts channels
 ```
 
 ## A channel with many videos
+
+![Posts, with how long the videos last, the one that waits for approval and what goes out on each day](docs/posts.jpg)
 
 In **Posts**, turn on **Post by itself** and the factory keeps the channel going:
 
