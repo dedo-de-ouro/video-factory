@@ -104,6 +104,15 @@ function choice(title, items, checkedOnes, { multiple = false, frames = false, f
   })), short && el("button", { type: "button", className: "more", onclick: (e) => { box.querySelectorAll(".option").forEach((o) => { o.hidden = false; }); e.target.remove(); inputs[first].focus(); } }, T`Show ${items.length - first} more`));
   return Object.assign(box, { read });
 }
+/** The styles as cards with their pictures. The chosen one comes first, so it shows without opening the whole list. "first" is how many cards show at once. */
+function styleChoice(title, none, chosen, { except = "", first = 6, changed = () => {} } = {}) {
+  const mine = styleOf(chosen), list = [...(mine ? [mine] : []), ...options.styles.filter((s) => !s.archived && s !== mine && s.id !== except)];
+  return choice(title, [{ value: "", ...none }, ...list.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s) }))], [mine?.id ?? ""], { frames: true, first: Math.max(first, list.findLastIndex((s) => s.favorite) + 2), changed: ([v]) => changed(v) });
+}
+/** The style of one video: the first card is the channel's own look. */
+const videoStyle = (channel, chosen, changed, first) => { const usual = styleOf(channel.style); return styleChoice(T`Style`, { name: T`Same as the channel`, hint: usual?.name ?? T`The look written in it`, picture: pictureOf(usual) }, chosen, { except: channel.style, changed, first }); };
+/** The style of the last video, when it was in this channel and can still be chosen. */
+const lastStyle = (channel, r) => (channel.id === r.channel && r.style !== channel.style && styleOf(r.style)?.archived === false ? r.style : "");
 const checkboxes = (title, items, checkedOnes) => {
   const e = items.map(([value, name]) => ({ name, c: el("input", { type: "checkbox", value: value, checked: checkedOnes.includes(value) }) }));
   return Object.assign(el("fieldset", {}, el("legend", {}, title), e.map((x) => el("label", { className: "check" }, x.c, x.name))), { read: () => e.filter((x) => x.c.checked).map((x) => x.c.value), boxes: e.map((x) => x.c) });
@@ -162,10 +171,7 @@ function newVideo() {
   };
   // The draft may name a style that was archived since.
   if (S.style && (!styleOf(S.style) || styleOf(S.style).archived)) S.style = "";
-  const styles = () => {
-    const usual = styleOf(channel.style), others = options.styles.filter((s) => !s.archived && s.id !== channel.style);
-    styleSlot.replaceChildren(choice(T`Style`, [{ value: "", name: T`Same as the channel`, hint: usual?.name ?? T`The look written in it`, picture: pictureOf(usual) }, ...others.map((s) => ({ value: s.id, name: styleName(s), picture: pictureOf(s) }))], [S.style ?? ""], { frames: true, first: Math.max(5, others.filter((s) => s.favorite).length + 1), changed: ([v]) => { S.style = v; summary(); } }));
-  };
+  const styles = () => styleSlot.replaceChildren(videoStyle(channel, S.style, (v) => { S.style = v; summary(); }, 5));
   const useChannel = (c) => { S.style = ""; channel = c; S.channel = c.id; S.languages = [...c.languages]; S.platforms = [...c.platforms]; languages(); networks(); approve(); styles(); summary(); };
   const channels = () => channelSlot.replaceChildren(choice(T`Channel`, group.channels.map((c) => ({ value: c.id, name: c.name })), [channel.id], { changed: ([v]) => useChannel(channelOf(v)) }));
   const groupChoice = choice(T`Group`, groups.map((g) => ({ value: g.id, name: g.name, color: g.colors[0] })), [group.id], { changed: ([v]) => { group = groups.find((g) => g.id === v); channel = group.channels[0]; channels(); useChannel(channel); } });
@@ -746,9 +752,10 @@ function channelDialog(g, c, archiveItem) {
   const group = el("select", {}, activeOnes().map((x) => el("option", { value: x.id, selected: x.id === g.id }, x.name)));
   const languages = choice(T`Usual languages`, languageItems(), c?.languages ?? ["pt-BR"], { multiple: true }), networks = choice(T`Usual platforms`, platformItems(), c?.platforms ?? ["youtube"], { multiple: true });
   const tone = el("input", { type: "text", maxLength: 300, value: c?.tone ?? "", placeholder: g.tone }), visual = el("textarea", { rows: 3, maxLength: 600, value: c?.visual ?? "", placeholder: g.visual }), rules = el("textarea", { rows: 3, value: c?.rules.join("\n") ?? "" });
-  const usual = el("select", {}, el("option", { value: "" }, T`Follow the group, or the look written below`), options.styles.filter((s) => !s.archived || s.id === c?.style).map((s) => el("option", { value: s.id, selected: s.id === c?.style }, styleName(s))));
+  const usual = styleChoice(T`Usual style`, { name: T`Follow the group, or the look written below`, picture: null }, c?.style);
+  usual.append(el("p", { className: "hint" }, T`Each video can use another one.`));
   const character = el("textarea", { rows: 3, maxLength: 1000, value: c?.character ?? "", placeholder: T`Lia, about 10 years old, short curly black hair, round glasses, yellow raincoat, red boots` });
-  const style = el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length || c.style || c.character)) }, el("summary", {}, T`Own style`, " ", el("span", { className: "hint" }, T`empty follows the group`)), el("div", { className: "body" }, field(T`Usual style`, usual, T`Each video can use another one.`), field(T`Character`, character, T`Optional. It is drawn once, and every animated scene uses the same drawing.`), field(T`Tone`, tone), field(T`Visual`, visual, T`Used when there is no usual style.`), field(T`Extra rules`, rules, T`One per line. Added to the group's rules.`)));
+  const style = el("details", { open: Boolean(c && (c.tone || c.visual || c.rules.length || c.style || c.character)) }, el("summary", {}, T`Own style`, " ", el("span", { className: "hint" }, T`empty follows the group`)), el("div", { className: "body" }, usual, field(T`Character`, character, T`Optional. It is drawn once, and every animated scene uses the same drawing.`), field(T`Tone`, tone), field(T`Visual`, visual, T`Used when there is no usual style.`), field(T`Extra rules`, rules, T`One per line. Added to the group's rules.`)));
   openDialog(c ? T`Edit ${c.name}` : T`New channel in ${g.name}`, [
     !c && assistant(T`Only desserts, in under a minute`, name, g.id, (s) => { name.value = s.name; tone.value = s.tone; visual.value = s.visual; rules.value = s.rules.join("\n"); style.open = Boolean(s.tone || s.visual || s.rules.length); }),
     field(T`Channel name`, name), c && field(T`Group`, group), languages, networks,
@@ -757,7 +764,7 @@ function channelDialog(g, c, archiveItem) {
     if (!name.value.trim()) refuse(name, T`Fill in the channel name.`);
     // The language that was already the original stays first.
     const chosen = languages.read(), before = (c?.languages ?? []).filter((x) => chosen.includes(x));
-    await api(c ? `channels/${encodeURIComponent(c.id)}` : "channels", { group: c ? group.value : g.id, name: name.value, languages: [...before, ...chosen.filter((x) => !before.includes(x))], platforms: networks.read(), tone: tone.value, visual: visual.value, rules: rows(rules.value), style: usual.value, character: character.value });
+    await api(c ? `channels/${encodeURIComponent(c.id)}` : "channels", { group: c ? group.value : g.id, name: name.value, languages: [...before, ...chosen.filter((x) => !before.includes(x))], platforms: networks.read(), tone: tone.value, visual: visual.value, rules: rows(rules.value), style: usual.read()[0], character: character.value });
     return c ? T`${name.value.trim()} was updated.` : T`${name.value.trim()} was created.`;
   }, c && (() => archiveItem("channels", c.id, c.name, true)));
 }
@@ -1161,19 +1168,20 @@ async function queueScreen(tab) {
     const groups = activeOnes().filter((g) => g.channels.length), channels = groups.flatMap((g) => g.channels);
     if (!channels.length) { location.hash = "channels"; return; }
     const r = saved(), topics = el("textarea", { rows: 7, placeholder: T`Why ice floats` }), count = el("p", { className: "hint", role: "status" });
-    const channel = el("select", {}, groups.map((g) => el("optgroup", { label: g.name }, g.channels.map((c) => el("option", { value: c.id, selected: c.id === r.channel }, c.name))))), style = el("select", {}), current = () => channels.find((c) => c.id === channel.value);
+    const channel = el("select", {}, groups.map((g) => el("optgroup", { label: g.name }, g.channels.map((c) => el("option", { value: c.id, selected: c.id === r.channel }, c.name))))), styleSlot = el("div"), current = () => channels.find((c) => c.id === channel.value);
     const kinds = [["code", T`Animation`], ["satellite", T`Satellite and museum`]], scenes = el("select", {}, kinds.map(([value, name]) => el("option", { value, selected: value === r.scenes }, name)));
     const time = el("span"), duration = el("input", { type: "range", min: 15, max: 600, step: 15, value: r.duration ?? 90, oninput: () => { time.textContent = lengthText(duration.value); } }), lengthText = (x) => [Math.floor(x / 60) && `${Math.floor(x / 60)} min`, x % 60 && `${x % 60} s`].filter(Boolean).join(" ");
-    const slot = el("div", { className: "two" }); let languages, networks;
+    const slot = el("div", { className: "two" }); let languages, networks, picked = "";
+    const pickStyle = (id) => { picked = id; styleSlot.replaceChildren(videoStyle(current(), id, (v) => { picked = v; })); };
     const useChannel = () => {
-      const c = current(), usual = styleOf(c.style);
-      style.replaceChildren(el("option", { value: "" }, `${T`Same as the channel`}: ${usual?.name ?? T`The look written in it`}`), ...options.styles.filter((s) => !s.archived && s.id !== c.style).map((s) => el("option", { value: s.id, selected: c.id === r.channel && s.id === r.style }, styleName(s))));
+      const c = current();
+      pickStyle(lastStyle(c, r));
       languages = checkboxes(T`Languages`, languageItems().map((i) => [i.value, i.name]), c.languages); networks = checkboxes(T`Where you'll publish`, platformItems().map((i) => [i.value, i.name]), c.platforms);
       slot.replaceChildren(languages, networks);
     };
     channel.addEventListener("change", useChannel); useChannel(); time.textContent = lengthText(duration.value);
     const lines = () => rows(topics.value);
-    openDialog(T`Add topics`, [el("div", {}, field(T`Topics, one per line`, topics), count), el("div", { className: "two" }, field(T`Channel`, channel), field(T`Style`, style)), field(T`How the scenes are made`, scenes),
+    openDialog(T`Add topics`, [el("div", {}, field(T`Topics, one per line`, topics), count), el("div", { className: "two" }, field(T`Channel`, channel), field(T`How the scenes are made`, scenes)), styleSlot,
       el("details", {}, el("summary", {}, T`Languages, platforms and length`), slot, el("div", {}, el("label", { className: "label", htmlFor: (duration.id = "topics-duration") }, T`Length:`, " ", time), duration)),
       el("p", { className: "hint" }, `${T`The AIs, the approvals and the voice follow Who does what, on each tab of the queue.`} ${options.flow.ready === "wait" ? T`The videos are only created when you send them to the line.` : T`After the narration, each one goes to the end of the line.`}`)],
     async () => {
@@ -1184,7 +1192,7 @@ async function queueScreen(tab) {
       if (!languages.read().length) refuse(languages.boxes[0], T`Choose at least one language.`);
       if (!networks.read().length) refuse(networks.boxes[0], T`Choose at least one platform.`);
       const c = current(), own = c.languages.filter((x) => languages.read().includes(x));
-      await api("topics", { topics: l, channel: c.id, duration: Number(duration.value), languages: [...own, ...languages.read().filter((x) => !own.includes(x))], platforms: networks.read(), scenes: scenes.value, ...(style.value ? { style: style.value } : {}) });
+      await api("topics", { topics: l, channel: c.id, duration: Number(duration.value), languages: [...own, ...languages.read().filter((x) => !own.includes(x))], platforms: networks.read(), scenes: scenes.value, ...(picked ? { style: picked } : {}) });
       queueTab = "preparing"; now = await api("queue");
       return l.length === 1 ? T`1 topic is being prepared.` : T`${l.length} topics are being prepared.`;
     }, null, draw);
@@ -1196,22 +1204,23 @@ async function queueScreen(tab) {
   function scriptsDialog() {
     const groups = activeOnes().filter((g) => g.channels.length), channels = groups.flatMap((g) => g.channels);
     if (!channels.length) { location.hash = "channels"; return; }
-    const r = saved(), channel = el("select", {}, groups.map((g) => el("optgroup", { label: g.name }, g.channels.map((c) => el("option", { value: c.id, selected: c.id === r.channel }, c.name))))), style = el("select", {}), current = () => channels.find((c) => c.id === channel.value);
+    const r = saved(), channel = el("select", {}, groups.map((g) => el("optgroup", { label: g.name }, g.channels.map((c) => el("option", { value: c.id, selected: c.id === r.channel }, c.name))))), styleSlot = el("div"), current = () => channels.find((c) => c.id === channel.value);
     const spoken = el("select", {}, languageItems().map((i) => el("option", { value: i.value }, i.name))), slot = el("div"), nets = el("div"), list = el("div", { className: "bringing" }), approved = el("input", { type: "checkbox", role: "switch", checked: true }), approvedHint = el("small");
     // files: { name, script, found, on, open }. "found" is what the factory said about it.
-    let files = [], all = false, others, networks, asked = 0, reading = false;
+    let files = [], all = false, picked = "", others, networks, asked = 0, reading = false;
     const good = () => files.filter((f) => f.found && !f.found.error), chosenOnes = () => good().filter((f) => f.on);
+    const pickStyle = (id) => { picked = id; styleSlot.replaceChildren(videoStyle(current(), id, (v) => { picked = v; check(); })); };
     const useLanguage = () => { others = checkboxes(T`Also translate to`, languageItems().filter((i) => i.value !== spoken.value).map((i) => [i.value, i.name]), current().languages); slot.replaceChildren(others); };
     const useChannel = () => {
-      const c = current(), usual = styleOf(c.style);
-      style.replaceChildren(el("option", { value: "" }, `${T`Same as the channel`}: ${usual?.name ?? T`The look written in it`}`), ...options.styles.filter((s) => !s.archived && s.id !== c.style).map((s) => el("option", { value: s.id, selected: c.id === r.channel && s.id === r.style }, styleName(s))));
+      const c = current();
+      pickStyle(lastStyle(c, r));
       spoken.value = c.languages[0]; useLanguage(); networks = checkboxes(T`Where you'll publish`, platformItems().map((i) => [i.value, i.name]), c.platforms); nets.replaceChildren(networks);
     };
-    const choices = () => ({ channel: channel.value, languages: [spoken.value, ...others.read()], platforms: networks.read(), ...(style.value ? { style: style.value } : {}) });
+    const choices = () => ({ channel: channel.value, languages: [spoken.value, ...others.read()], platforms: networks.read(), ...(picked ? { style: picked } : {}) });
     /** Scripts made for a board have only its short texts, so the style must be one with a board. */
     const suitStyle = () => {
       const board = files.some((f) => f.script?.scenes.every((c) => c?.origin !== "code" || /\*.+\*/.test(c.screen?.t1 ?? ""))), fits = (id) => Boolean(styleOf(id)?.handwritten);
-      if (board && !fits(style.value || current().style)) style.value = options.styles.find((s) => s.handwritten && !s.archived)?.id ?? style.value;
+      if (board && !fits(picked || current().style)) pickStyle(options.styles.find((s) => s.handwritten && !s.archived)?.id ?? picked);
     };
     const check = async () => {
       const mine = ++asked, l = files.filter((f) => f.script), problem = dialog.querySelector("form .error"); problem.textContent = "";
@@ -1254,11 +1263,11 @@ async function queueScreen(tab) {
       dialog.scrollTop = y; if (here) list.querySelector(`[data-key="${CSS.escape(here)}"]`)?.focus({ preventScroll: true });
     }
     const asIs = el("p", { className: "hint" }, T`The text comes in as it is. No AI rewrites it.`);
-    const where = el("div", { className: "bringing" }, el("div", { className: "two" }, field(T`Channel`, channel), field(T`Style`, style)),
+    const where = el("div", { className: "bringing" }, field(T`Channel`, channel), styleSlot,
       el("label", { className: "switch" }, el("span", {}, el("b", {}, T`I've read and approved these scripts`), approvedHint), approved),
       el("details", {}, el("summary", {}, T`Languages and platforms`), el("div", { className: "bringing" }, field(T`Language of the scripts`, spoken), el("div", { className: "two" }, slot, nets))),
       el("p", { className: "hint" }, options.flow.ready === "wait" ? T`After the narration, they stop in Ready. No video is drawn until you send it.` : T`After the narration, each one goes to the end of the line.`));
-    channel.addEventListener("change", () => { useChannel(); suitStyle(); check(); }); style.addEventListener("change", check); spoken.addEventListener("change", useLanguage); approved.addEventListener("change", draw); useChannel();
+    channel.addEventListener("change", () => { useChannel(); suitStyle(); check(); }); spoken.addEventListener("change", useLanguage); approved.addEventListener("change", draw); useChannel();
     openDialog(T`Bring ready scripts`, [drop, asIs, list, where], async () => {
       const l = chosenOnes();
       if (!networks.read().length) refuse(networks.boxes[0], T`Choose at least one platform.`);
