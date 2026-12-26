@@ -1,5 +1,5 @@
 // Who does each step and how. The general choices are the starting point of every new video, and each video can have its own.
-import { aiFor, aiOf, BEST_FREE, choiceOf, defaultAi, freeProblem, standIn } from "./ais.ts";
+import { aiFor, aiOf, BEST_FREE, choiceOf, defaultAi, fits, freeProblem, standIn } from "./ais.ts";
 import { languages } from "./config.ts";
 import { one, run } from "./database.ts";
 import { styleOf } from "./registry.ts";
@@ -37,6 +37,7 @@ export function readChanges(x: Record<string, unknown>, now: Flow): Flow {
         const text = typeof value === "string" ? value.trim() : value === null ? "" : fail(`${k} accepts only texts.`) as never;
         if (k === "voices" ? !languages()[name] || (text && !Object.hasOwn(languages()[name].voices, text)) : !ROLES.includes(name as Role)) fail(`${k} doesn't accept ${name}.`);
         if (k === "ais" && text && !aiFor(text)) fail("This AI isn't on the list.");
+        if (k === "ais" && text && text !== now.ais[name as Role] && !fits(aiFor(text)!, name)) fail("This AI is kept for another kind of job. Change what it is for on the AIs screen.");
         if (text.length > 4000) fail("The text can have up to 4000 characters.");
         if (text) (f[k] as Record<string, string>)[name] = text; else delete (f[k] as Record<string, string>)[name];
       }
@@ -61,6 +62,7 @@ function readEconomy(x: unknown, now: Economy): Economy {
 }
 export function changeGeneral(x: Record<string, unknown>) {
   const { economy, ...rest } = x, was = general(), f = { ...readChanges(rest, was), economy: economy === undefined ? was.economy : readEconomy(economy, was.economy) };
+  if (economy !== undefined && f.economy.on && !freeProblem() && f.economy.roles.some((r) => !fits(aiOf(BEST_FREE)!, r))) throw new UsageError("This AI is kept for another kind of job. Change what it is for on the AIs screen.");
   // Choosing an AI by hand in a step takes that step out of the free ones.
   if (object(rest.ais) && economy === undefined) f.economy = { ...f.economy, roles: f.economy.roles.filter((r) => !Object.hasOwn(rest.ais as object, r) || aiFor(f.ais[r])?.provider === BEST_FREE) };
   run("INSERT INTO settings VALUES ('flow',?) ON CONFLICT DO UPDATE SET value=excluded.value", JSON.stringify(f));

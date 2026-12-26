@@ -1126,7 +1126,23 @@
     "Choose a style different from the current one.": "Escolha um estilo diferente do atual.",
     "1 video changed style: {0}.": "1 vídeo mudou de estilo: {0}.",
     "{0} videos changed style: {1}.": "{0} vídeos mudaram de estilo: {1}.",
-    "Use this style": "Usar este estilo"
+    "Use this style": "Usar este estilo",
+    "Post now": "Postar agora",
+    "Post now: {0}": "Postar agora: {0}",
+    "Its date is {0}. If it goes out everywhere, that date is free for the next video you approve.": "A data dele é {0}. Se ele sair em todas, essa data fica livre para o próximo vídeo que você aprovar.",
+    "Your approval: {0}": "Sua aprovação: {0}",
+    "Ready: {0}": "Pronto: {0}",
+    "{0}, until about this date: {1}": "{0}, previsão de terminar: {1}",
+    "Kept for another kind of job": "Reservada para outro tipo de trabalho",
+    "The default AI does every job": "A IA padrão faz todos os trabalhos",
+    "What it is for": "Para que ela serve",
+    "Script and translation": "Roteiro e tradução",
+    "Drawing of the scenes and review": "Desenho das cenas e revisão",
+    "Both": "Os dois",
+    "Shows up in the two lists": "Aparece nas duas listas",
+    "They write the script and translate.": "Escrevem o roteiro e traduzem.",
+    "They draw the scenes and review the video.": "Desenham as cenas e revisam o vídeo.",
+    "not in use now": "não usada agora"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Falta OPENROUTER_API_KEY no arquivo .env",
@@ -1283,6 +1299,9 @@
     "YouTube kept this video private. Check it in YouTube Studio.": "O YouTube manteve este vídeo privado. Confira no YouTube Studio.",
     "Only videos that are still waiting to be drawn can change style. Check the list again.": "Só dá para mudar o estilo de vídeos que ainda esperam para ser desenhados. Confira a lista de novo.",
     "The animated globe needs a script made for it, so these videos can't change to it or from it.": "O globo animado precisa de um roteiro feito para ele, por isso estes vídeos não podem entrar nem sair desse estilo.",
-    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "O roteiro de \"{0}\" não tem as palavras que um estilo escrito à mão precisa. Escolha outro estilo para ele."
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "O roteiro de \"{0}\" não tem as palavras que um estilo escrito à mão precisa. Escolha outro estilo para ele.",
+    "The default AI does every job, so it stays in both lists.": "A IA padrão faz todos os trabalhos, então ela fica nas duas listas.",
+    "This AI still does a step of the other list. In By job, choose another AI for that step first.": "Esta IA ainda faz uma etapa da outra lista. Em Por trabalho, escolha antes outra IA para essa etapa.",
+    "This AI is kept for another kind of job. Change what it is for on the AIs screen.": "Esta IA está reservada para outro tipo de trabalho. Mude para que ela serve na tela de IAs."
   }
 }

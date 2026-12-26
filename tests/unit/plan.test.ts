@@ -148,3 +148,9 @@ test("pilot: sends to the line what the plan needs", async () => {
 test("scripts: bring the subject of each one", async () => {
   assert.equal((await send("scripts", { channel: C, scripts: [{}], series: [] })).status, 400); assert.equal(all("SELECT id FROM videos WHERE series='Rome' LIMIT 1").length, 1);
 });
+test("Buffer: a video posted now, before its day, isn't sent twice and leaves the plan", async () => {
+  await link(); setRhythm(C, { on: true, ahead: 0 }); const id = add(); await (await f.schedule(id, undefined)).sending; assert.deepEqual(plan.planOf(C).items.map((v) => [v.id, v.state, v.active]), [[id, "ready", false]]);
+  const going = send(`videos/${id}/publish-all`, { visibility: "public", targets: ["tiktok", "instagram"].map((platform) => ({ platform, language: "en-US" })) }); assert.equal((await going).status, 202);
+  for (let i = 0; i < 200 && plan.planOf(C).items.length; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(slotOf(id), null); assert.deepEqual(plan.planOf(C).items, []); assert.deepEqual(plan.planOf(C).undated, []); assert.equal(bf.posts.length, 2, "what waited there for its date is gone or went out");
+});

@@ -31,6 +31,7 @@ export function stock(): DatabaseSync {
   const columns = (db.prepare("PRAGMA table_info(videos)").all() as { name: string }[]).map((c) => c.name);
   for (const [name, type] of [["queued", "INTEGER NOT NULL DEFAULT 0"], ["held", "INTEGER NOT NULL DEFAULT 0"], ["place", "REAL"], ["wait", "TEXT"], ["archived", "INTEGER NOT NULL DEFAULT 0"], ["slot", "TEXT"], ["series", "TEXT"]]) if (!columns.includes(name)) db.exec(`ALTER TABLE videos ADD COLUMN ${name} ${type}`);
   if (!(db.prepare("PRAGMA table_info(posts)").all() as { name: string }[]).some((c) => c.name === "at")) db.exec("ALTER TABLE posts ADD COLUMN at TEXT");
+  if (!(db.prepare("PRAGMA table_info(ais)").all() as { name: string }[]).some((c) => c.name === "kind")) db.exec("ALTER TABLE ais ADD COLUMN kind TEXT");
   opened = { file, db, ready: new Map() };
   return db;
 }

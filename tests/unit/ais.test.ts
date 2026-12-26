@@ -48,6 +48,16 @@ test("AIs: one only gets in after answering, and paid ones need a limit", async 
   const r = await call("ais", { name: "Writer", provider: "openrouter/a/b", limit_usd: 1 }); assert.equal(r.code, 201); writer = r.id;
   assert.match((await call("ais", { name: "writer", provider: "openrouter/a/c", limit_usd: 1 })).error, /this name/); assert.match((await call("ais", { name: "Other", provider: "openrouter/a/b", limit_usd: 1 })).error, /already on the list/);
 });
+test("AIs: one kept for text isn't offered for video, and the default does everything", async () => {
+  const kinds = async () => Object.fromEntries((await call("options")).ais.map((a: { id: string; kind: string | null }) => [a.id, a.kind])), free = { name: "Best free", provider: "openrouter/best:free" }, change = (id: string, x: object) => call(`ais/${id}`, x);
+  assert.deepEqual(Object.values(await kinds()), [null, null, null, null], "what was there before does both");
+  assert.equal((await change("free", { ...free, kind: "text" })).code, 200); assert.equal((await kinds()).free, "text"); await change("free", free); assert.equal((await kinds()).free, "text", "it stays when nothing is said");
+  assert.match((await call("flow", { ais: { scenes: "free" } })).error, /another kind of job/); assert.match((await call("flow", { economy: { on: true, roles: ["review"], wait: "hour" } })).error, /another kind of job/);
+  assert.equal((await call("flow", { ais: { translation: "free" } })).code, 200); assert.match((await change("free", { ...free, kind: "video" })).error, /other list/); assert.equal((await kinds()).free, "text");
+  assert.equal((await call("flow", { ais: { translation: "" } })).code, 200); assert.equal((await change("free", { ...free, kind: "video" })).code, 200); assert.match((await change("free", { ...free, isDefault: true, kind: "video" })).error, /every job/);
+  assert.match((await change("claude", { name: "Claude", provider: "claude-code", kind: "text" })).error, /every job/); assert.equal((await change("free", { ...free, kind: "x" })).code, 400);
+  assert.equal((await change("free", { ...free, isDefault: true })).code, 400, "one kept for a kind can't become the default"); assert.equal((await change("free", { ...free, kind: "both" })).code, 200); assert.equal((await kinds()).free, null);
+});
 test("AIs: the best free one gives its place to the next when it is busy", async () => {
   const { providers } = await import("../../providers/index.ts"); refuse = "a/busy:free"; asked.length = 0;
   assert.equal(providers.text.openrouter.isPaid("best:free"), false);

@@ -73,7 +73,7 @@ The window it opens is the factory working: closing it closes the factory. An in
 - **Queue**: prepare many videos at once, approve the scripts, and choose which ones are created first. Scripts and final videos move on while another video is drawn. **Change style** gives another look to videos that were not drawn yet, and keeps the script and the narration. Each tab also shows who does each step.
 - **Videos**: find a video, follow its progress, edit the script, ask for changes and download the files. A video you don't want can be discarded: it leaves the lists, nothing is erased, and you can bring it back.
 - **AIs**: see which ones can do each job, what is free, in your plan or paid, add others and compare them.
-- **Posts**: the plan of each channel. What goes out on each day, how many videos to keep ready and the accounts.
+- **Posts**: the plan of each channel. What goes out on each day, how many videos to keep ready and the accounts. **Post now** sends a finished video without waiting for its day.
 
 At the foot of the menu, a notice always shows what the factory is doing now and how far it is. Tap it to see everything in progress and what comes next. On a phone, it is at the top.
 
@@ -89,7 +89,7 @@ While a video is made, its page shows how far it is, about how long is left and 
 
 Everything comes ready, so you can skip this.
 
-**1. Add your AIs.** In **AIs**, **By job** shows only the ones that can do each job, separated into free, in your plan and paid. To add one, open **Registered** and choose **Register AI**, then Claude, Codex or an OpenRouter model, free or paid. The factory asks it for one word before saving, so only an AI that works gets in. A paid one has the most it may spend per video. **Best free of the day** picks the best free model each time it is used.
+**1. Add your AIs.** In **AIs**, **By job** shows only the ones that can do each job, separated into free, in your plan and paid. To add one, open **Registered** and choose **Register AI**, then what it is for (text, video or both) and where it comes from: Claude, Codex or an OpenRouter model, free or paid. An AI kept for text isn't offered for the drawings, and the other way around. The factory asks it for one word before saving, so only an AI that works gets in. A paid one has the most it may spend per video. **Best free of the day** picks the best free model each time it is used.
 
 ![AIs by job, with the one that does each part and whether it is free, in the plan or paid](docs/ais.jpg)
 
@@ -318,7 +318,7 @@ A group can always require your approval. In the examples, Kids and Religion req
 |---|---|
 | `GET /api/setup` | What is ready and what is missing on this computer |
 | `GET /api/options` | Styles, groups with channels, languages, platforms and providers |
-| `GET /api/ais`, `POST /api/ais` | The registered AIs, and add one after testing it. With `/:id`, change it; with `/:id/test`, test it; with `/:id/remove`, take it off the list or put it back |
+| `GET /api/ais`, `POST /api/ais` | The registered AIs, and add one after testing it. `kind` is `text`, `video` or `both`. With `/:id`, change it; with `/:id/test`, test it; with `/:id/remove`, take it off the list or put it back |
 | `GET /api/tests`, `POST /api/tests` | The last result of each AI in the ready example, and run it again with `job` and `ais` |
 | `GET /api/lab`, `POST /api/lab` | The AIs that can answer your own request, with prices, and the last answers. `POST` runs it. `GET /:id/file` returns a picture or video that was made |
 | `POST /api/flow` | Change who does what in the next videos |

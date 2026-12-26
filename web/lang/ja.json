@@ -1126,7 +1126,23 @@
     "Choose a style different from the current one.": "現在とは違うスタイルを選んでください。",
     "1 video changed style: {0}.": "1本の動画のスタイルを変更しました：{0}。",
     "{0} videos changed style: {1}.": "{0}本の動画のスタイルを変更しました：{1}。",
-    "Use this style": "このスタイルを使う"
+    "Use this style": "このスタイルを使う",
+    "Post now": "今すぐ投稿",
+    "Post now: {0}": "今すぐ投稿：{0}",
+    "Its date is {0}. If it goes out everywhere, that date is free for the next video you approve.": "予定日は{0}です。すべてに公開されると、その日は次に承認する動画のために空きます。",
+    "Your approval: {0}": "承認待ち：{0}",
+    "Ready: {0}": "完成：{0}",
+    "{0}, until about this date: {1}": "{0}、終了予定：{1}",
+    "Kept for another kind of job": "別の種類の作業用です",
+    "The default AI does every job": "既定のAIはすべての作業をします",
+    "What it is for": "用途",
+    "Script and translation": "台本と翻訳",
+    "Drawing of the scenes and review": "シーンの作画と確認",
+    "Both": "両方",
+    "Shows up in the two lists": "両方のリストに表示されます",
+    "They write the script and translate.": "台本を書き、翻訳します。",
+    "They draw the scenes and review the video.": "シーンを描き、動画を確認します。",
+    "not in use now": "現在は未使用"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": ".envファイルにOPENROUTER_API_KEYがありません",
@@ -1283,6 +1299,9 @@
     "YouTube kept this video private. Check it in YouTube Studio.": "YouTubeはこの動画を非公開のままにしました。YouTube Studioで確認してください。",
     "Only videos that are still waiting to be drawn can change style. Check the list again.": "スタイルを変更できるのは、まだ描画待ちの動画だけです。リストをもう一度確認してください。",
     "The animated globe needs a script made for it, so these videos can't change to it or from it.": "アニメーションの地球儀には専用の台本が必要なため、これらの動画は切り替えられません。",
-    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "「{0}」の台本には手書きスタイル用の言葉がありません。別のスタイルを選んでください。"
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "「{0}」の台本には手書きスタイル用の言葉がありません。別のスタイルを選んでください。",
+    "The default AI does every job, so it stays in both lists.": "既定のAIはすべての作業をするため、両方のリストに残ります。",
+    "This AI still does a step of the other list. In By job, choose another AI for that step first.": "このAIはもう一方のリストの工程をまだ担当しています。先に作業別の画面で別のAIを選んでください。",
+    "This AI is kept for another kind of job. Change what it is for on the AIs screen.": "このAIは別の種類の作業用です。AI画面で用途を変えてください。"
   }
 }

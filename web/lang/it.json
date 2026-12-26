@@ -1126,7 +1126,23 @@
     "Choose a style different from the current one.": "Scegli uno stile diverso da quello attuale.",
     "1 video changed style: {0}.": "1 video ha cambiato stile: {0}.",
     "{0} videos changed style: {1}.": "{0} video hanno cambiato stile: {1}.",
-    "Use this style": "Usa questo stile"
+    "Use this style": "Usa questo stile",
+    "Post now": "Pubblica adesso",
+    "Post now: {0}": "Pubblica adesso: {0}",
+    "Its date is {0}. If it goes out everywhere, that date is free for the next video you approve.": "La sua data è {0}. Se esce ovunque, quella data resta libera per il prossimo video che approvi.",
+    "Your approval: {0}": "La tua approvazione: {0}",
+    "Ready: {0}": "Pronto: {0}",
+    "{0}, until about this date: {1}": "{0}, fine prevista: {1}",
+    "Kept for another kind of job": "Riservata a un altro tipo di lavoro",
+    "The default AI does every job": "L'IA predefinita fa tutti i lavori",
+    "What it is for": "A cosa serve",
+    "Script and translation": "Copione e traduzione",
+    "Drawing of the scenes and review": "Disegno delle scene e revisione",
+    "Both": "Entrambi",
+    "Shows up in the two lists": "Compare in entrambe le liste",
+    "They write the script and translate.": "Scrivono il copione e traducono.",
+    "They draw the scenes and review the video.": "Disegnano le scene e controllano il video.",
+    "not in use now": "non in uso ora"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "Manca OPENROUTER_API_KEY nel file .env",
@@ -1283,6 +1299,9 @@
     "YouTube kept this video private. Check it in YouTube Studio.": "YouTube ha lasciato il video privato. Controllalo in YouTube Studio.",
     "Only videos that are still waiting to be drawn can change style. Check the list again.": "Solo i video ancora in attesa di essere disegnati possono cambiare stile. Ricontrolla l'elenco.",
     "The animated globe needs a script made for it, so these videos can't change to it or from it.": "Il globo animato ha bisogno di un copione fatto apposta, quindi questi video non possono passare a questo stile né lasciarlo.",
-    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "Il copione di \"{0}\" non ha le parole che servono a uno stile scritto a mano. Scegli un altro stile."
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "Il copione di \"{0}\" non ha le parole che servono a uno stile scritto a mano. Scegli un altro stile.",
+    "The default AI does every job, so it stays in both lists.": "L'IA predefinita fa tutti i lavori, quindi resta in entrambe le liste.",
+    "This AI still does a step of the other list. In By job, choose another AI for that step first.": "Questa IA fa ancora un passaggio dell'altra lista. In Per compito, scegli prima un'altra IA per quel passaggio.",
+    "This AI is kept for another kind of job. Change what it is for on the AIs screen.": "Questa IA è riservata a un altro tipo di lavoro. Cambia a cosa serve nella schermata delle IA."
   }
 }

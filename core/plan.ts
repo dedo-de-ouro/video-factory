@@ -50,7 +50,7 @@ const stateOf = (v: Item): State => (v.status === "ready" ? "ready" : v.status =
 
 export function planOf(channel: string, clock = Date.now()) {
   const { name } = getChannel(channel, true), rhythm = rhythmOf(channel), { dated, working, undated, stock } = sort(channel, clock), slots = freeSlots(channel, clock);
-  const row = (v: Item, slot: string | null, swap: string | null) => ({ id: v.id, title: v.title ?? v.topic, series: v.series, state: stateOf(v), slot, swap, stopped: v.status === "ready" && listPosts(v.id, readRequest(v.id), v.active).some((x) => x.state === "error") });
+  const row = (v: Item, slot: string | null, swap: string | null) => ({ id: v.id, title: v.title ?? v.topic, series: v.series, state: stateOf(v), active: v.active, slot, swap, stopped: v.status === "ready" && listPosts(v.id, readRequest(v.id), v.active).some((x) => x.state === "error") });
   // A swap is with the next one of the same kind, and the last one goes with the one before it.
   const beside = (l: Item[], i: number) => (l[i + 1] ?? l[i - 1])?.id ?? null;
   const items = [...dated.map((v, i) => row(v, v.slot, beside(dated, i))), ...working.filter((v) => v.status !== "error").map((v) => row(v, slots.next().value, null)), ...stock.map((v, i) => row(v, slots.next().value, beside(stock, i)))].sort((a, b) => a.slot!.localeCompare(b.slot!));

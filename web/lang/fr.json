@@ -1126,7 +1126,23 @@
     "Choose a style different from the current one.": "Choisissez un style différent de l'actuel.",
     "1 video changed style: {0}.": "1 vidéo a changé de style : {0}.",
     "{0} videos changed style: {1}.": "{0} vidéos ont changé de style : {1}.",
-    "Use this style": "Utiliser ce style"
+    "Use this style": "Utiliser ce style",
+    "Post now": "Poster maintenant",
+    "Post now: {0}": "Poster maintenant : {0}",
+    "Its date is {0}. If it goes out everywhere, that date is free for the next video you approve.": "Sa date est {0}. S'il sort partout, cette date est libre pour la prochaine vidéo que vous approuverez.",
+    "Your approval: {0}": "Votre approbation : {0}",
+    "Ready: {0}": "Prête : {0}",
+    "{0}, until about this date: {1}": "{0}, fin prévue : {1}",
+    "Kept for another kind of job": "Réservée à un autre type de travail",
+    "The default AI does every job": "L'IA par défaut fait tous les travaux",
+    "What it is for": "À quoi elle sert",
+    "Script and translation": "Script et traduction",
+    "Drawing of the scenes and review": "Dessin des scènes et relecture",
+    "Both": "Les deux",
+    "Shows up in the two lists": "Apparaît dans les deux listes",
+    "They write the script and translate.": "Elles écrivent le script et traduisent.",
+    "They draw the scenes and review the video.": "Elles dessinent les scènes et relisent la vidéo.",
+    "not in use now": "pas utilisée pour l'instant"
   },
   "messages": {
     "OPENROUTER_API_KEY is missing from the .env file": "OPENROUTER_API_KEY manque dans le fichier .env",
@@ -1283,6 +1299,9 @@
     "YouTube kept this video private. Check it in YouTube Studio.": "YouTube a gardé cette vidéo privée. Vérifiez-la dans YouTube Studio.",
     "Only videos that are still waiting to be drawn can change style. Check the list again.": "Seules les vidéos qui attendent encore d'être dessinées peuvent changer de style. Vérifiez à nouveau la liste.",
     "The animated globe needs a script made for it, so these videos can't change to it or from it.": "Le globe animé demande un script fait pour lui : ces vidéos ne peuvent ni le prendre ni le quitter.",
-    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "Le script de \"{0}\" n'a pas les mots qu'il faut pour un style manuscrit. Choisissez un autre style."
+    "The script of \"{0}\" has no words for a handwritten style. Choose another style for it.": "Le script de \"{0}\" n'a pas les mots qu'il faut pour un style manuscrit. Choisissez un autre style.",
+    "The default AI does every job, so it stays in both lists.": "L'IA par défaut fait tous les travaux, elle reste donc dans les deux listes.",
+    "This AI still does a step of the other list. In By job, choose another AI for that step first.": "Cette IA fait encore une étape de l'autre liste. Dans Par tâche, choisissez d'abord une autre IA pour cette étape.",
+    "This AI is kept for another kind of job. Change what it is for on the AIs screen.": "Cette IA est réservée à un autre type de travail. Changez son usage dans l'écran des IA."
   }
 }
